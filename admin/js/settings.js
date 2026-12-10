@@ -1,0 +1,292 @@
+let allPolicies = [];
+let customerChannels = [];
+let announcementItems = [];
+let hasCustomerServiceChannelsCol = false;
+
+const settingFields = [
+    'store_name_ar', 'store_name_en', 'store_description_ar', 'store_description_en',
+    'logo_url', 'dark_logo_url', 'favicon_url', 'app_icon_url', 'footer_store_icon_url',
+    'primary_color', 'secondary_color', 'background_color', 'surface_color',
+    'text_primary_color', 'text_secondary_color', 'font_family_ar', 'font_family_en',
+    'announcement_text_ar', 'announcement_text_en', 'announcement_bg_color',
+    'announcement_text_color', 'announcement_link', 'footer_bg_color',
+    'footer_text_color', 'footer_about_ar', 'contact_email', 'address_ar', 'location_map_url'
+];
+
+const SOCIAL_SVGS = {
+    facebook: '<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M13.5 22v-8.2h2.8l.4-3.2h-3.2V8.5c0-.9.3-1.6 1.6-1.6h1.7V4.1c-.3 0-1.3-.1-2.5-.1-2.5 0-4.1 1.5-4.1 4.2v2.4H7v3.2h2.7V22h3.8z"/></svg>',
+    instagram: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4"/><circle cx="17.5" cy="6.5" r="1" fill="currentColor" stroke="none"/></svg>',
+    tiktok: '<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M19.6 7.4a4.8 4.8 0 0 1-3.1-4.5h-3.2v12.4a2.9 2.9 0 1 1-2.9-2.9c.3 0 .6 0 .8.1V9.6a6.1 6.1 0 1 0 5.3 6V9.2a8 8 0 0 0 4.7 1.5V7.5c-.6 0-1.1 0-1.6-.1z"/></svg>',
+    snapchat: '<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M12 3c-3.1 0-5.1 2.2-5.1 5.2 0 .8.2 1.6.4 2.2-.3.2-.7.3-1.1.3-.4 0-.8-.1-1-.2-.2.6 0 1.3.6 1.7.4.3.9.5 1.3.7-.3.9-1.2 2-2.9 2.5-.3.1-.4.4-.3.7.2.4 1.1.7 2.4.9.2.7.5 1.2.9 1.4.4.2 1 .1 1.8-.1.8-.2 1.8-.4 2.1.3.3.6 1 1 2.2 1s1.9-.4 2.2-1c.3-.7 1.3-.5 2.1-.3.8.2 1.4.3 1.8.1.4-.2.7-.7.9-1.4 1.3-.2 2.2-.5 2.4-.9.1-.3 0-.6-.3-.7-1.7-.5-2.6-1.6-2.9-2.5.4-.2.9-.4 1.3-.7.6-.4.8-1.1.6-1.7-.2.1-.6.2-1 .2-.4 0-.8-.1-1-.3.2-.6.4-1.4.4-2.2C17.1 5.2 15.1 3 12 3z"/></svg>',
+    youtube: '<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M21.6 7.2a2.9 2.9 0 0 0-2-2C17.8 4.7 12 4.7 12 4.7s-5.8 0-7.6.5a2.9 2.9 0 0 0-2 2A30 30 0 0 0 2 12a30 30 0 0 0 .4 4.8 2.9 2.9 0 0 0 2 2c1.8.5 7.6.5 7.6.5s5.8 0 7.6-.5a2.9 2.9 0 0 0 2-2A30 30 0 0 0 22 12a30 30 0 0 0-.4-4.8zM10 15V9l5.2 3-5.2 3z"/></svg>',
+    x: '<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M18.2 3h3l-6.6 7.5L22.3 21h-6l-4.7-6.1L6.2 21h-3l7-8L2.7 3h6.1l4.2 5.6L18.2 3zm-1 16.2h1.7L7.9 4.7H6.1l11.1 14.5z"/></svg>',
+};
+
+const CHANNEL_SVGS = {
+    whatsapp: '<svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2zm5.2 14.3c-.2.6-1.3 1.1-1.8 1.2-.5.1-1.1.1-1.8-.1-.4-.1-.9-.3-1.6-.6-2.8-1.2-4.6-4-4.8-4.2-.1-.2-1.1-1.5-1.1-2.8s.7-2 1-2.3c.2-.3.5-.3.7-.3h.5c.2 0 .4 0 .6.4.2.5.7 1.8.8 1.9.1.2.1.3 0 .5-.1.2-.2.3-.3.5l-.3.4c-.1.1-.3.3-.1.6.2.3.7 1.2 1.6 2 1.1 1 2 1.3 2.3 1.4.3.1.5.1.6-.1.2-.2.7-.8.9-1.1.2-.3.3-.2.6-.1.2.1 1.5.7 1.8.8.2.1.4.2.5.3.1.2.1.9-.1 1.5z"/></svg>',
+    phone: '<svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><path d="M6.6 10.8a15.1 15.1 0 0 0 6.6 6.6l2.2-2.2c.3-.3.7-.4 1.1-.3 1.2.4 2.5.6 3.9.6.6 0 1 .4 1 1V20c0 .6-.4 1-1 1C10.6 21 3 13.4 3 4c0-.6.4-1 1-1h3.5c.6 0 1 .4 1 1 0 1.4.2 2.7.6 3.9.1.4 0 .8-.3 1.1l-2.2 1.8z"/></svg>',
+    email: '<svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><path d="M4 6h16a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2zm8 5L4.8 6.8l-.8 1.2L12 13l8-5-.8-1.2L12 11z"/></svg>',
+    location: '<svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2a7 7 0 0 0-7 7c0 5.3 7 13 7 13s7-7.7 7-13a7 7 0 0 0-7-7zm0 9.5A2.5 2.5 0 1 1 12 6.5a2.5 2.5 0 0 1 0 5z"/></svg>',
+};
+
+function addAnnouncementItem() {
+    const inp = document.getElementById('s_new_announcement_text');
+    const txt = (inp?.value || '').trim();
+    if (!txt) return;
+    announcementItems.push(txt);
+    inp.value = '';
+    renderAnnouncementItems();
+}
+
+function renderAnnouncementItems() {
+    const wrap = document.getElementById('announcementItemsList');
+    if (!wrap) return;
+    wrap.innerHTML = announcementItems.map((t, i) => `
+    <span class="badge">${i + 1}: ${t} <a href="#" onclick="event.preventDefault();announcementItems.splice(${i},1);renderAnnouncementItems()">✕</a></span>
+  `).join('');
+}
+
+function buildChannelHref(ch) {
+    const val = (ch.value || '').trim();
+    if (!val) return '#';
+    if (ch.type === 'phone') return `tel:${val.replace(/[^+\d]/g, '')}`;
+    if (ch.type === 'whatsapp') return `https://wa.me/${val.replace(/[^\d]/g, '')}`;
+    if (ch.type === 'email') return `mailto:${val}`;
+    if (ch.type === 'location') {
+        if (val.startsWith('http://') || val.startsWith('https://')) return val;
+        return `https://maps.google.com/?q=${encodeURIComponent(val)}`;
+    }
+    return val;
+}
+
+function addCustomerChannel() {
+    const type = document.getElementById('cs_type').value;
+    const label = document.getElementById('cs_label').value.trim() || type;
+    const value = document.getElementById('cs_value').value.trim();
+    if (!value) { showToast('أدخل الرقم أو البريد أو رابط/عنوان الموقع'); return; }
+    customerChannels.push({ id: String(Date.now()), type, label, value });
+    document.getElementById('cs_label').value = '';
+    document.getElementById('cs_value').value = '';
+    renderCustomerChannels();
+    renderFooterPreview();
+}
+
+function removeCustomerChannel(id) {
+    customerChannels = customerChannels.filter(x => x.id !== id);
+    renderCustomerChannels();
+    renderFooterPreview();
+}
+
+function renderCustomerChannels() {
+    const wrap = document.getElementById('csChannelsList');
+    if (!wrap) return;
+    if (!customerChannels.length) {
+        wrap.innerHTML = '<div style="font-size:12.5px;color:#777">لم تُضف قنوات خدمة عملاء بعد.</div>';
+        return;
+    }
+    const names = { whatsapp: 'واتساب', phone: 'هاتف', email: 'بريد', location: 'موقع/خريطة' };
+    wrap.innerHTML = customerChannels.map(ch => `
+    <div class="channel-item">
+      <div><span class="badge">${names[ch.type] || ch.type}</span></div>
+      <div><strong>${ch.label}</strong></div>
+      <div style="direction:ltr;text-align:right">${ch.value}</div>
+      <button type="button" class="btn btn-danger" onclick="removeCustomerChannel('${ch.id}')">حذف</button>
+    </div>
+  `).join('');
+}
+
+function renderFooterPreview() {
+    const box = document.getElementById('footerLivePreview');
+    if (!box) return;
+    const bg = document.getElementById('s_footer_bg_color')?.value.trim() || '#0D0D0D';
+    const fg = document.getElementById('s_footer_text_color')?.value.trim() || '#FFFFFF';
+    const nameAr = document.getElementById('s_store_name_ar')?.value.trim() || 'أوفرا ستور';
+    const iconUrl = document.getElementById('s_footer_store_icon_url')?.value.trim() || document.getElementById('s_logo_url')?.value.trim() || '';
+    const aboutAr = document.getElementById('s_footer_about_ar')?.value.trim() || '';
+    const addressAr = document.getElementById('s_address_ar')?.value.trim() || '';
+    const mapUrl = document.getElementById('s_location_map_url')?.value.trim() || '';
+    const email = document.getElementById('s_contact_email')?.value.trim() || '';
+
+    const extraChannels = [...customerChannels];
+    if (email && !extraChannels.some(c => c.type === 'email')) {
+        extraChannels.push({ id: 'auto_email', type: 'email', label: 'مراسلة المتجر', value: email });
+    }
+    if ((mapUrl || addressAr) && !extraChannels.some(c => c.type === 'location')) {
+        extraChannels.push({ id: 'auto_loc', type: 'location', label: addressAr || 'الموقع والخريطة', value: mapUrl || addressAr });
+    }
+
+    const socials = [
+        { key: 'facebook', name: 'Facebook', url: document.getElementById('soc_facebook')?.value.trim() },
+        { key: 'instagram', name: 'Instagram', url: document.getElementById('soc_instagram')?.value.trim() },
+        { key: 'tiktok', name: 'TikTok', url: document.getElementById('soc_tiktok')?.value.trim() },
+        { key: 'snapchat', name: 'Snapchat', url: document.getElementById('soc_snapchat')?.value.trim() },
+        { key: 'youtube', name: 'YouTube', url: document.getElementById('soc_youtube')?.value.trim() },
+        { key: 'x', name: 'X', url: document.getElementById('soc_x')?.value.trim() },
+    ].filter(s => s.url);
+
+    const footerPolicies = allPolicies.filter(p => p.is_active !== false && p.show_in_footer !== false);
+
+    box.style.background = bg;
+    box.style.color = fg;
+    box.innerHTML = `
+    <div style="font-size:12px;opacity:.75;margin-bottom:10px">معاينة التذييل كما سيظهر للعملاء:</div>
+    <div class="footer-preview-grid">
+      <div>
+        <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px">
+          ${iconUrl ? `<img src="${iconUrl}" alt="" style="width:32px;height:32px;object-fit:contain;border-radius:6px;background:#fff;padding:2px" />` : ''}
+          <strong>${nameAr}</strong>
+        </div>
+        <div style="font-size:12.5px;opacity:.88">${aboutAr || 'معلومات المتجر ونبذة عن العلامة التجارية.'}</div>
+      </div>
+      <div>
+        <strong style="display:block;margin-bottom:6px">السياسات</strong>
+        ${footerPolicies.length ? footerPolicies.map(p => `<div style="font-size:12.5px;margin-bottom:4px">• ${p.title_ar}</div>`).join('') : '<div style="font-size:12px;opacity:.7">لا توجد سياسات مفعلة للفوتر</div>'}
+      </div>
+      <div>
+        <strong style="display:block;margin-bottom:6px">خدمة العملاء</strong>
+        ${extraChannels.length ? extraChannels.map(ch => `
+          <a class="footer-icon-btn" style="color:${fg}" href="${buildChannelHref(ch)}" target="_blank" rel="noopener">
+            ${CHANNEL_SVGS[ch.type] || ''}
+            <span>${ch.label}</span>
+          </a>
+        `).join('') : '<div style="font-size:12px;opacity:.7">أضف أرقام الهاتف والواتساب والبريد والموقع</div>'}
+      </div>
+      <div>
+        <strong style="display:block;margin-bottom:6px">تابعنا</strong>
+        ${socials.length ? socials.map(s => `
+          <a class="social-icon-link" style="color:${fg}" href="${s.url}" target="_blank" rel="noopener" title="${s.name}">
+            ${SOCIAL_SVGS[s.key] || s.name}
+          </a>
+        `).join('') : '<div style="font-size:12px;opacity:.7">أدخل روابط التواصل الاجتماعي</div>'}
+      </div>
+    </div>
+  `;
+}
+
+async function loadStoreSettings() {
+    const { data } = await sbReq('store_settings?select=*&limit=1');
+    if (!Array.isArray(data) || !data[0]) return;
+    const row = data[0];
+    hasCustomerServiceChannelsCol = Object.prototype.hasOwnProperty.call(row, 'customer_service_channels');
+
+    settingFields.forEach(f => {
+        const el = document.getElementById('s_' + f);
+        if (el && row[f] !== undefined && row[f] !== null) el.value = row[f];
+    });
+    document.getElementById('s_announcement_active').value = String(Boolean(row.announcement_active));
+    document.getElementById('s_announcement_interval_sec').value = row.announcement_interval_sec || 5;
+    document.getElementById('s_announcement_display_mode').value = row.announcement_display_mode || 'rotate';
+    announcementItems = Array.isArray(row.announcement_items) ? [...row.announcement_items] : [];
+    renderAnnouncementItems();
+
+    if (typeof hydratePaymentAccounts === 'function') hydratePaymentAccounts(row.payment_accounts);
+
+    const soc = (row.social_links && typeof row.social_links === 'object') ? row.social_links : {};
+    document.getElementById('soc_facebook').value = soc.facebook || '';
+    document.getElementById('soc_instagram').value = soc.instagram || '';
+    document.getElementById('soc_tiktok').value = soc.tiktok || '';
+    document.getElementById('soc_snapchat').value = soc.snapchat || '';
+    document.getElementById('soc_youtube').value = soc.youtube || '';
+    document.getElementById('soc_x').value = soc.x || soc.twitter || '';
+
+    customerChannels = Array.isArray(row.customer_service_channels) ? row.customer_service_channels : [];
+    if (!customerChannels.length) {
+        if (row.contact_whatsapp) customerChannels.push({ id: 'init_wa', type: 'whatsapp', label: 'واتساب', value: row.contact_whatsapp });
+        if (row.contact_phone) customerChannels.push({ id: 'init_ph', type: 'phone', label: 'هاتف', value: row.contact_phone });
+    }
+    renderCustomerChannels();
+    renderFooterPreview();
+}
+
+async function saveStoreSettings() {
+    const firstWa = customerChannels.find(c => c.type === 'whatsapp')?.value || null;
+    const firstPh = customerChannels.find(c => c.type === 'phone')?.value || null;
+    const socialLinks = {
+        facebook: document.getElementById('soc_facebook').value.trim() || null,
+        instagram: document.getElementById('soc_instagram').value.trim() || null,
+        tiktok: document.getElementById('soc_tiktok').value.trim() || null,
+        snapchat: document.getElementById('soc_snapchat').value.trim() || null,
+        youtube: document.getElementById('soc_youtube').value.trim() || null,
+        x: document.getElementById('soc_x').value.trim() || null,
+    };
+    const payload = {
+        announcement_active: document.getElementById('s_announcement_active').value === 'true',
+        announcement_interval_sec: parseInt(document.getElementById('s_announcement_interval_sec').value || '5', 10),
+        announcement_display_mode: document.getElementById('s_announcement_display_mode').value || 'rotate',
+        announcement_items: announcementItems,
+        payment_accounts: typeof getPaymentAccountsPayload === 'function' ? getPaymentAccountsPayload() : [],
+        social_links: socialLinks,
+        contact_whatsapp: firstWa,
+        contact_phone: firstPh,
+        updated_at: new Date().toISOString(),
+    };
+    if (hasCustomerServiceChannelsCol) {
+        payload.customer_service_channels = customerChannels;
+    }
+    settingFields.forEach(f => {
+        const el = document.getElementById('s_' + f);
+        if (el) payload[f] = el.value.trim() || null;
+    });
+    await sbReq('store_settings?id=eq.1', 'PATCH', payload, { Prefer: 'return=representation' });
+    renderFooterPreview();
+    showToast('تم حفظ إعدادات الهوية والتذييل وحسابات البنوك والمحافظ');
+}
+
+async function loadPolicies() {
+    const { data } = await sbReq('store_policies?select=*&order=sort_order.asc.nullslast');
+    allPolicies = Array.isArray(data) ? data : [];
+    const tableEl = document.getElementById('policiesTable');
+    if (tableEl) {
+        tableEl.innerHTML = allPolicies.map(p => `
+      <tr>
+        <td><strong>${p.title_ar}</strong></td>
+        <td>${p.slug}</td>
+        <td>${p.show_in_footer ? 'نعم' : 'لا'}</td>
+        <td>${p.sort_order ?? 1}</td>
+        <td class="row-actions">
+          <button class="btn btn-outline" onclick='editPolicy(${JSON.stringify(p)})'>تعديل</button>
+          <button class="btn btn-danger" onclick="deleteRow('store_policies','${p.id}',loadPolicies)">حذف</button>
+        </td>
+      </tr>
+    `).join('');
+    }
+    renderFooterPreview();
+}
+
+function editPolicy(p) {
+    document.getElementById('pol_id').value = p.id;
+    document.getElementById('pol_title_ar').value = p.title_ar || '';
+    document.getElementById('pol_slug').value = p.slug || '';
+    document.getElementById('pol_content_ar').value = p.content_ar || '';
+    document.getElementById('pol_sort_order').value = p.sort_order ?? 1;
+    document.getElementById('pol_show_in_footer').value = String(Boolean(p.show_in_footer));
+    document.getElementById('pol_is_active').value = String(Boolean(p.is_active));
+}
+
+function resetPolicyForm() {
+    ['pol_id', 'pol_title_ar', 'pol_slug', 'pol_content_ar'].forEach(id => {
+        const el = document.getElementById(id);
+        if (el) el.value = '';
+    });
+    document.getElementById('pol_sort_order').value = 1;
+    document.getElementById('pol_show_in_footer').value = 'true';
+    document.getElementById('pol_is_active').value = 'true';
+}
+
+async function savePolicy() {
+    const id = document.getElementById('pol_id').value.trim();
+    const payload = {
+        title_ar: document.getElementById('pol_title_ar').value.trim(),
+        slug: document.getElementById('pol_slug').value.trim(),
+        content_ar: document.getElementById('pol_content_ar').value.trim(),
+        sort_order: parseInt(document.getElementById('pol_sort_order').value || '1', 10),
+        show_in_footer: document.getElementById('pol_show_in_footer').value === 'true',
+        is_active: document.getElementById('pol_is_active').value === 'true',
+        updated_at: new Date().toISOString(),
+    };
+    if (id) await sbReq(`store_policies?id=eq.${encodeURIComponent(id)}`, 'PATCH', payload);
+    else await sbReq('store_policies', 'POST', payload);
+    resetPolicyForm();
+    await loadPolicies();
+    showToast('تم حفظ السياسة');
+}
