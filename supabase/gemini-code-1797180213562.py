@@ -1,4 +1,5 @@
--- ============================================================================
+# Rebuild clean 01_to_04_unified_store_schema.sql in current working directory so it is exported with a file tag
+part1 = """-- ============================================================================
 -- OFRA STORE (أوفرا ستور) - FULL SUPABASE SCHEMA, MIGRATIONS, RLS & STORAGE
 -- Safe to run multiple times in Supabase SQL Editor.
 -- ============================================================================
@@ -395,4 +396,234 @@ on conflict (id) do update set public = true;
 
 drop policy if exists "public_read_store_media" on storage.objects;
 create policy "public_read_store_media" on storage.objects
-for select using (bucket_id = 'store-media');
+for select using (bucket_id = 'store-media');"""
+
+part2 = """-- ============================================================================
+-- STRICT ADMIN RLS & STORAGE HARDENING FOR OFRA STORE
+-- Replace 'admin@ofrastore.com' with your real Supabase Admin account email.
+-- ============================================================================
+
+create or replace function public.is_ofra_admin()
+returns boolean
+language plpgsql
+stable
+security definer
+set search_path = public
+as $$
+declare
+  email_val text;
+  role_val text;
+  profile_admin boolean := false;
+begin
+  if auth.role() is distinct from 'authenticated' then
+    return false;
+  end if;
+
+  email_val := lower(coalesce(auth.jwt() ->> 'email', ''));
+  role_val := coalesce(auth.jwt() -> 'app_metadata' ->> 'role', '');
+
+  if email_val = 'admin@ofrastore.com' or role_val in ('admin', 'ofra_admin') then
+    return true;
+  end if;
+
+  if to_regclass('public.profiles') is not null and auth.uid() is not null then
+    execute
+      'select exists(select 1 from public.profiles where id = $1 and coalesce(role, '''') in (''admin'', ''ofra_admin''))'
+      into profile_admin
+      using auth.uid();
+  end if;
+
+  return coalesce(profile_admin, false);
+end;
+$$;
+
+drop policy if exists "authenticated_manage_store_settings" on public.store_settings;
+drop policy if exists "authenticated_manage_categories" on public.categories;
+drop policy if exists "authenticated_manage_brands" on public.brands;
+drop policy if exists "authenticated_manage_banners" on public.banners;
+drop policy if exists "authenticated_manage_home_sections" on public.home_sections;
+drop policy if exists "authenticated_manage_products" on public.products;
+drop policy if exists "authenticated_manage_coupons" on public.coupons;
+drop policy if exists "authenticated_manage_policies" on public.policies;
+drop policy if exists "authenticated_manage_orders" on public.orders;
+drop policy if exists "authenticated_manage_order_items" on public.order_items;
+
+drop policy if exists "public_read_orders" on public.orders;
+drop policy if exists "public_read_order_items" on public.order_items;
+
+drop policy if exists "admin_all_store_settings" on public.store_settings;
+create policy "admin_all_store_settings" on public.store_settings
+for all to authenticated using (public.is_ofra_admin()) with check (public.is_ofra_admin());
+
+drop policy if exists "admin_all_categories" on public.categories;
+create policy "admin_all_categories" on public.categories
+for all to authenticated using (public.is_ofra_admin()) with check (public.is_ofra_admin());
+
+drop policy if exists "admin_all_brands" on public.brands;
+create policy "admin_all_brands" on public.brands
+for all to authenticated using (public.is_ofra_admin()) with check (public.is_ofra_admin());
+
+drop policy if exists "admin_all_banners" on public.banners;
+create policy "admin_all_banners" on public.banners
+for all to authenticated using (public.is_ofra_admin()) with check (public.is_ofra_admin());
+
+drop policy if exists "admin_all_home_sections" on public.home_sections;
+create policy "admin_all_home_sections" on public.home_sections
+for all to authenticated using (public.is_ofra_admin()) with check (public.is_ofra_admin());
+
+drop policy if exists "admin_all_products" on public.products;
+create policy "admin_all_products" on public.products
+for all to authenticated using (public.is_ofra_admin()) with check (public.is_ofra_admin());
+
+drop policy if exists "admin_all_coupons" on public.coupons;
+create policy "admin_all_coupons" on public.coupons
+for all to authenticated using (public.is_ofra_admin()) with check (public.is_ofra_admin());
+
+drop policy if exists "admin_all_policies" on public.policies;
+create policy "admin_all_policies" on public.policies
+for all to authenticated using (public.is_ofra_admin()) with check (public.is_ofra_admin());
+
+drop policy if exists "admin_all_orders" on public.orders;
+create policy "admin_all_orders" on public.orders
+for all to authenticated using (public.is_ofra_admin()) with check (public.is_ofra_admin());
+
+drop policy if exists "admin_all_order_items" on public.order_items;
+create policy "admin_all_order_items" on public.order_items
+for all to authenticated using (public.is_ofra_admin()) with check (public.is_ofra_admin());
+
+drop policy if exists "public_upload_receipts_and_media" on storage.objects;
+drop policy if exists "authenticated_update_store_media" on storage.objects;
+drop policy if exists "authenticated_delete_store_media" on storage.objects;
+drop policy if exists "public_upload_receipts_only" on storage.objects;
+
+create policy "public_upload_receipts_only" on storage.objects
+for insert
+with check (
+  bucket_id = 'store-media'
+  and name like 'receipts/%'
+);
+
+drop policy if exists "admin_update_store_media" on storage.objects;
+create policy "admin_update_store_media" on storage.objects
+for update to authenticated
+using (bucket_id = 'store-media' and public.is_ofra_admin())
+with check (bucket_id = 'store-media' and public.is_ofra_admin());
+
+drop policy if exists "admin_delete_store_media" on storage.objects;
+create policy "admin_delete_store_media" on storage.objects
+for delete to authenticated
+using (bucket_id = 'store-media' and public.is_ofra_admin());"""
+
+part3 = """-- ============================================================================
+-- OFRA STORE: SUB-SECTIONS, PRODUCT TAG FILTER & EXCHANGE RATES (YER BASE)
+-- ============================================================================
+
+alter table if exists public.home_sections
+  add column if not exists parent_section_id uuid references public.home_sections(id) on delete cascade,
+  add column if not exists tag_slug text,
+  add column if not exists title_color text default '#D4AF37';
+
+alter table if exists public.products
+  add column if not exists tags text[] default '{}'::text[];
+
+alter table if exists public.store_settings
+  add column if not exists base_currency text default 'YER',
+  add column if not exists sar_to_yer numeric(12,4) default 140,
+  add column if not exists usd_to_yer numeric(12,4) default 530;"""
+
+part4 = """-- ============================================================================
+-- OFRA STORE: 04  unify policies table + create customers tables if missing
+-- Safe to run more than once. Run AFTER 01, 02, 03 and after 00_schema_check.sql.
+-- ============================================================================
+
+do $$
+begin
+  if to_regclass('public.store_policies') is not null and to_regclass('public.policies') is null then
+    alter table public.store_policies rename to policies;
+    raise notice 'store_policies renamed to policies';
+  elsif to_regclass('public.store_policies') is not null and to_regclass('public.policies') is not null then
+    raise notice 'BOTH store_policies and policies exist. Rows were NOT merged: compare them, copy what you need into policies, then drop store_policies manually.';
+  end if;
+end $$;
+
+create table if not exists public.policies (
+  id uuid primary key default gen_random_uuid(),
+  title_ar text not null default '',
+  title_en text,
+  content_ar text not null default '',
+  content_en text,
+  slug text,
+  show_in_footer boolean not null default true,
+  sort_order integer not null default 0,
+  is_active boolean not null default true,
+  updated_at timestamptz not null default now(),
+  created_at timestamptz not null default now()
+);
+
+alter table public.policies add column if not exists title_en text;
+alter table public.policies add column if not exists content_en text;
+alter table public.policies add column if not exists slug text;
+alter table public.policies add column if not exists show_in_footer boolean not null default true;
+alter table public.policies add column if not exists sort_order integer not null default 0;
+alter table public.policies add column if not exists is_active boolean not null default true;
+alter table public.policies add column if not exists updated_at timestamptz not null default now();
+alter table public.policies add column if not exists created_at timestamptz not null default now();
+
+create table if not exists public.customers (
+  id uuid primary key default gen_random_uuid(),
+  full_name text,
+  email text,
+  phone text,
+  phones text[] not null default '{}',
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create table if not exists public.customer_addresses (
+  id uuid primary key default gen_random_uuid(),
+  customer_id uuid references public.customers(id) on delete cascade,
+  governorate text,
+  city text,
+  street text,
+  full_address text,
+  is_default boolean not null default false,
+  created_at timestamptz not null default now()
+);
+
+create index if not exists idx_customer_addresses_customer on public.customer_addresses(customer_id);
+
+alter table public.customers enable row level security;
+alter table public.customer_addresses enable row level security;
+
+do $$
+begin
+  if to_regprocedure('public.is_ofra_admin()') is not null then
+    execute 'drop policy if exists "admin_all_customers" on public.customers';
+    execute 'create policy "admin_all_customers" on public.customers for all to authenticated using (public.is_ofra_admin()) with check (public.is_ofra_admin())';
+    execute 'drop policy if exists "admin_all_customer_addresses" on public.customer_addresses';
+    execute 'create policy "admin_all_customer_addresses" on public.customer_addresses for all to authenticated using (public.is_ofra_admin()) with check (public.is_ofra_admin())';
+  else
+    raise notice 'public.is_ofra_admin() not found: run 02_rls_admin_hardening.sql first, then run this file again.';
+  end if;
+end $$;"""
+
+full_text = f"""-- ============================================================================
+-- OFRA STORE: COMBINED SQL (01 + 02 + 03 + 04)
+-- Safe to run multiple times in Supabase SQL Editor.
+-- ============================================================================
+
+{part1}
+
+{part2}
+
+{part3}
+
+{part4}
+
+notify pgrst, 'reload schema';
+"""
+
+with open("01_to_04_unified_store_schema.sql", "w", encoding="utf-8") as f:
+    f.write(full_text.strip() + "\n")
+
+print("Wrote 01_to_04_unified_store_schema.sql successfully")

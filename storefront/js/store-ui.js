@@ -69,10 +69,31 @@ function resolveStoreNameText(s = {}) {
     return raw || (currentLang === 'en' ? 'OFRA STORE' : 'اوفرا ستور');
 }
 
+function getActiveExchangeRates() {
+    const dbRates = storeData.settings && storeData.settings.social_links && storeData.settings.social_links.__exchange_rates;
+    if (dbRates && (Number(dbRates.sar_to_yer) > 0 || Number(dbRates.usd_to_yer) > 0)) {
+        return {
+            sar_to_yer: Number(dbRates.sar_to_yer) || 140,
+            usd_to_yer: Number(dbRates.usd_to_yer) || 530,
+        };
+    }
+    try {
+        const local = JSON.parse(localStorage.getItem('ofra_exchange_rates_yer_v1') || 'null');
+        if (local) {
+            return {
+                sar_to_yer: Number(local.sar_to_yer) || 140,
+                usd_to_yer: Number(local.usd_to_yer) || 530,
+            };
+        }
+    } catch (_) {}
+    return { sar_to_yer: 140, usd_to_yer: 530 };
+}
+
 function formatPrice(yerVal) {
     const n = Number(yerVal || 0);
-    if (currentCurrency === 'SAR') return `${(n / 140).toFixed(2)} ر.س`;
-    if (currentCurrency === 'USD') return `${(n / 530).toFixed(2)} $`;
+    const rates = getActiveExchangeRates();
+    if (currentCurrency === 'SAR') return `${(n / rates.sar_to_yer).toFixed(2)} ر.س`;
+    if (currentCurrency === 'USD') return `${(n / rates.usd_to_yer).toFixed(2)} $`;
     return `${Math.round(n).toLocaleString()} ر.ي`;
 }
 
@@ -577,10 +598,8 @@ function drawProductModal() {
         </div>
         <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:16px">
             <div>
-                ${imgs[0] ? `<img src="${storeSync.safeUrl(imgs[0])}" style="width:100%;max-height:300px;object-fit:cover;border-radius:12px" />` : ''}
-                <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px">
-                    ${imgs.map(u => `<img src="${storeSync.safeUrl(u)}" onclick="selectedProduct.main_image_url='${storeSync.safeUrl(u)}';drawProductModal()" style="width:52px;height:52px;object-fit:cover;border-radius:8px;cursor:pointer;border:1px solid #ddd" />`).join('')}
-                </div>
+                ${imgs[0] ? `<img id="modalMainProductImg" src="${storeSync.safeUrl(imgs[0])}" style="width:100%;max-height:300px;object-fit:cover;border-radius:12px" />` : ''}
+                <div id="modalThumbsRow" style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px"></div>
             </div>
             <div>
                 <div style="font-size:18px;font-weight:800;margin-bottom:8px">${formatPrice(priceVal)}</div>
@@ -610,6 +629,22 @@ function drawProductModal() {
             </div>
         ` : ''}
     `;
+
+    const thumbsRow = document.getElementById('modalThumbsRow');
+    const mainImgEl = document.getElementById('modalMainProductImg');
+    if (thumbsRow && mainImgEl) {
+        imgs.forEach(u => {
+            const safeU = storeSync.safeUrl(u);
+            if (!safeU) return;
+            const thumb = document.createElement('img');
+            thumb.src = safeU;
+            thumb.style.cssText = 'width:52px;height:52px;object-fit:cover;border-radius:8px;cursor:pointer;border:1px solid #ddd';
+            thumb.addEventListener('click', () => {
+                mainImgEl.src = safeU;
+            });
+            thumbsRow.appendChild(thumb);
+        });
+    }
 
     const sugGrid = document.getElementById('modalSuggestionsGrid');
     if (sugGrid) {
@@ -749,7 +784,7 @@ function normalizeSocialEntries(s) {
         });
     } else if (raw && typeof raw === 'object') {
         Object.entries(raw).forEach(([k, v]) => {
-            if (k === '__button_controls') return;
+            if (k.startsWith('__')) return;
             if (typeof v === 'string' && v.trim()) list.push([k, v.trim()]);
             else if (v && typeof v === 'object' && v.url) list.push([k, String(v.url).trim()]);
         });

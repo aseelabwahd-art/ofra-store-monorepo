@@ -126,7 +126,7 @@ class OfraStoreSync {
             this.fetchTable('banners?select=*&is_active=eq.true&order=sort_order.asc.nullslast'),
             this.fetchTable('categories?select=*&is_active=eq.true&order=sort_order.asc.nullslast'),
             this.fetchTable('brands?select=*&is_active=eq.true&order=sort_order.asc.nullslast'),
-            this.fetchTable('store_policies?select=*&is_active=eq.true&show_in_footer=eq.true&order=sort_order.asc.nullslast'),
+            this.fetchTable('policies?select=*&is_active=eq.true&show_in_footer=eq.true&order=sort_order.asc.nullslast'),
         ]);
 
         const settings = settingsRows[0] || {};

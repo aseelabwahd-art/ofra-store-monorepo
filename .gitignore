@@ -86,3 +86,8 @@
 !**/.env.example
 **/*.local
 **/Thumbs.db
+# Cleanup archive (local only)
+_archive/
+*.zip
+*.bak
+_backups/

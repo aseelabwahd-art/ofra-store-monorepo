@@ -249,7 +249,7 @@ async function saveStoreSettings() {
 
 async function loadPolicies() {
     try {
-        const { data } = await sbReq('store_policies?select=*&order=sort_order.asc.nullslast');
+        const { data } = await sbReq('policies?select=*&order=sort_order.asc.nullslast');
         allPolicies = Array.isArray(data) ? data : [];
         const tableEl = document.getElementById('policiesTable');
         if (tableEl) {
@@ -261,7 +261,7 @@ async function loadPolicies() {
                 <td>${escapeHtml(p.sort_order ?? 1)}</td>
                 <td class="row-actions">
                   <button type="button" class="btn btn-outline" onclick='editPolicy(${JSON.stringify(p)})'>تعديل</button>
-                  <button type="button" class="btn btn-danger" onclick="deleteRow('store_policies','${escapeHtml(String(p.id))}',loadPolicies)">حذف</button>
+                  <button type="button" class="btn btn-danger" onclick="deleteRow('policies','${escapeHtml(String(p.id))}',loadPolicies)">حذف</button>
                 </td>
               </tr>
             `).join('');
@@ -303,8 +303,8 @@ async function savePolicy() {
         is_active: document.getElementById('pol_is_active').value === 'true',
         updated_at: new Date().toISOString(),
     };
-    if (id) await sbReq(`store_policies?id=eq.${encodeURIComponent(id)}`, 'PATCH', payload);
-    else await sbReq('store_policies', 'POST', payload);
+    if (id) await sbReq(`policies?id=eq.${encodeURIComponent(id)}`, 'PATCH', payload);
+    else await sbReq('policies', 'POST', payload);
     resetPolicyForm();
     await loadPolicies();
     showToast('تم حفظ السياسة');

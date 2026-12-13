@@ -277,6 +277,9 @@ function renderBannerElement(b) {
 function renderProductCard(p) {
     const card = document.createElement('div');
     card.className = 'prod-card';
+    card.dataset.productId = String(p.id || '');
+    const tagsList = Array.isArray(p.tags) ? p.tags.join(',') : String(p.tags || p.badge_text || '');
+    card.dataset.tags = tagsList;
     card.onclick = () => openProductModal(p);
 
     const imgSrc = (Array.isArray(p.gallery_images) && p.gallery_images[0]) || p.main_image_url || '';
@@ -284,13 +287,18 @@ function renderProductCard(p) {
     const effPrice = p.sale_price != null && Number(p.sale_price) > 0 ? Number(p.sale_price) : Number(p.base_price || 0);
     const hasDisc = p.sale_price != null && Number(p.sale_price) > 0 && Number(p.sale_price) < Number(p.base_price || 0);
 
+    const titleStyle = [
+        p.text_color ? `color:${storeSync.escapeHtml(p.text_color)};` : '',
+        p.font_family ? `font-family:'${storeSync.escapeHtml(p.font_family)}',var(--font-ar);` : ''
+    ].join('');
+
     card.innerHTML = `
         <div class="prod-card-img-wrap">
             ${safeImg ? `<img src="${safeImg}" alt="${storeSync.escapeHtml(p.name_ar || '')}" loading="lazy" />` : ''}
             ${p.badge_text ? `<span class="prod-badge">${storeSync.escapeHtml(p.badge_text)}</span>` : (hasDisc ? `<span class="prod-badge">عرض</span>` : '')}
         </div>
         <div class="prod-card-body">
-            <div class="prod-card-title">${storeSync.escapeHtml(p.name_ar || p.name_en || '')}</div>
+            <div class="prod-card-title" style="${titleStyle}">${storeSync.escapeHtml(p.name_ar || p.name_en || '')}</div>
             <div class="prod-price">${formatPrice(effPrice)}</div>
             ${hasDisc ? `<div class="prod-old-price">${formatPrice(p.base_price)}</div>` : ''}
         </div>
@@ -483,6 +491,8 @@ async function renderAllStorefront() {
         const titleEl = document.createElement('h2');
         titleEl.className = 'section-title';
         titleEl.textContent = sec.title_ar || sec.title_en || '';
+        if (sec.text_color) titleEl.style.color = sec.text_color;
+        if (sec.font_family) titleEl.style.fontFamily = `'${sec.font_family}', var(--font-ar)`;
 
         const viewAllBtn = document.createElement('button');
         viewAllBtn.type = 'button';
@@ -531,5 +541,8 @@ async function renderAllStorefront() {
         secBox.appendChild(secEl);
     }
 
+    if (window.OfraCustomizationPatch && typeof window.OfraCustomizationPatch.applyHeaderStateToDom === 'function') {
+        window.OfraCustomizationPatch.applyHeaderStateToDom(null);
+    }
     renderFooter();
 }

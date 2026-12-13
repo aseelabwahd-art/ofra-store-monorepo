@@ -9,6 +9,7 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="css/admin.css" />
+    <link rel="stylesheet" href="css/ofra-customization-patch.css" />
 </head>
 
 <body>
@@ -834,7 +835,10 @@
     <input id="hiddenFilePicker" type="file" style="display:none" />
     <div id="toast" class="toast"></div>
 
+    <div id="header-icons-customizer"></div>
+
     <script src="js/config.js"></script>
+    <script src="js/auth.js"></script>
     <script src="js/visual-controls.js"></script>
     <script src="js/ui.js"></script>
     <script src="js/payments.js"></script>
@@ -973,6 +977,7 @@
                 .subscribe();
         })();
     </script>
+    <script defer src="js/ofra-customization-patch.js"></script>
 </body>
 
 </html>
