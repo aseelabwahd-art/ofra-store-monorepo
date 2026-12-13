@@ -1,0 +1,102 @@
+.ofra-picker-popover {
+  position: fixed;
+  z-index: 99999;
+  width: 320px;
+  max-width: calc(100vw - 24px);
+  background: #141418;
+  color: #ffffff;
+  border: 1px solid #c6a15b;
+  border-radius: 12px;
+  padding: 12px;
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.55);
+  direction: rtl;
+}
+
+.ofra-picker-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 10px;
+  font-weight: 700;
+  color: #e3c78d;
+  font-size: 13px;
+}
+
+.ofra-color-columns {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+.ofra-color-swatch {
+  height: 26px;
+  border-radius: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  cursor: pointer;
+  transition: transform 0.12s ease;
+}
+
+.ofra-color-swatch:hover {
+  transform: scale(1.08);
+  border-color: #e3c78d;
+}
+
+.ofra-color-eyedropper-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.ofra-color-eyedropper-row input[type="color"] {
+  width: 44px;
+  height: 36px;
+  padding: 0;
+  border: 1px solid #c6a15b;
+  border-radius: 6px;
+  background: transparent;
+  cursor: pointer;
+}
+
+.ofra-font-test-box {
+  margin-top: 8px;
+  padding: 10px;
+  border-radius: 8px;
+  background: #0d0d0f;
+  border: 1px dashed rgba(198, 161, 91, 0.6);
+}
+
+.ofra-font-test-input {
+  width: 100%;
+  margin-top: 6px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  border: 1px solid #3a3a42;
+  background: #1b1b20;
+  color: #ffffff;
+  font-size: 12px;
+}
+
+.ofra-customizer-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: 12px;
+  margin-top: 10px;
+}
+
+.ofra-customizer-card {
+  background: #141418;
+  border: 1px solid rgba(198, 161, 91, 0.35);
+  border-radius: 10px;
+  padding: 10px;
+  color: #fff;
+}
+
+.ofra-btn-close {
+  background: transparent;
+  border: none;
+  color: #e3c78d;
+  cursor: pointer;
+  font-size: 15px;
+}

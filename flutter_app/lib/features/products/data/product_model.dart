@@ -13,6 +13,8 @@ class ProductModel {
   final int stockQuantity;
   final bool manageStock;
   final bool isFeatured;
+  final String? textColor;
+  final String? fontFamily;
 
   const ProductModel({
     required this.id,
@@ -29,6 +31,8 @@ class ProductModel {
     required this.stockQuantity,
     this.manageStock = true,
     this.isFeatured = false,
+    this.textColor,
+    this.fontFamily,
   });
 
   double get effectivePrice {
@@ -60,7 +64,7 @@ class ProductModel {
   static double _parseDouble(dynamic value, {double fallback = 0.0}) {
     if (value == null) return fallback;
     if (value is num) return value.toDouble();
-    return double.tryParse(value.toString().trim()) ?? fallback;
+    return double.tryParse(value.toString().replaceAll(',', '').trim()) ?? fallback;
   }
 
   static double? _parseNullableDouble(dynamic value) {
@@ -69,7 +73,7 @@ class ProductModel {
       final d = value.toDouble();
       return d > 0 ? d : null;
     }
-    final parsed = double.tryParse(value.toString().trim());
+    final parsed = double.tryParse(value.toString().replaceAll(',', '').trim());
     if (parsed == null || parsed <= 0) return null;
     return parsed;
   }
@@ -159,6 +163,12 @@ class ProductModel {
       ),
       isFeatured: _parseBool(
         json['is_featured'] ?? json['isFeatured'],
+      ),
+      textColor: _parseNullableString(
+        json['text_color'] ?? json['textColor'],
+      ),
+      fontFamily: _parseNullableString(
+        json['font_family'] ?? json['fontFamily'],
       ),
     );
   }

@@ -1,4 +1,4 @@
-﻿import 'dart:convert';
+import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 
@@ -89,17 +89,18 @@ class OfraStoreSyncService {
     final buffer = StringBuffer(
       'products?select=*&is_active=eq.true&order=sku.asc.nullslast,name_ar.asc.nullslast',
     );
-    final cleanSearch = search.trim().replaceAll(RegExp(r'[%*,]'), '');
+    final cleanSearch = search.trim().replaceAll(RegExp(r'[%*,()]'), '');
     if (cleanSearch.isNotEmpty) {
+      final encodedSearch = Uri.encodeComponent(cleanSearch);
       buffer.write(
-        '&or=(name_ar.ilike.*$cleanSearch*,sku.ilike.*$cleanSearch*)',
+        '&or=(name_ar.ilike.*$encodedSearch*,sku.ilike.*$encodedSearch*)',
       );
     }
     if (categoryId != null && categoryId.isNotEmpty) {
-      buffer.write('&category_id=eq.$categoryId');
+      buffer.write('&category_id=eq.${Uri.encodeComponent(categoryId)}');
     }
     if (brandId != null && brandId.isNotEmpty) {
-      buffer.write('&brand_id=eq.$brandId');
+      buffer.write('&brand_id=eq.${Uri.encodeComponent(brandId)}');
     }
 
     return fetchList(buffer.toString(), headers: {'Range': '$from-$to'});

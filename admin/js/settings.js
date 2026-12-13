@@ -34,6 +34,8 @@ function addAnnouncementItem() {
     const txt = (inp?.value || '').trim();
     if (!txt) return;
     announcementItems.push(txt);
+    window.state = window.state || {};
+    window.state.announcementItems = [...announcementItems];
     inp.value = '';
     renderAnnouncementItems();
 }
@@ -42,7 +44,7 @@ function renderAnnouncementItems() {
     const wrap = document.getElementById('announcementItemsList');
     if (!wrap) return;
     wrap.innerHTML = announcementItems.map((t, i) => `
-    <span class="badge">${i + 1}: ${t} <a href="#" onclick="event.preventDefault();announcementItems.splice(${i},1);renderAnnouncementItems()">✕</a></span>
+    <span class="badge">${i + 1}: ${escapeHtml(t)} <a href="#" onclick="event.preventDefault();announcementItems.splice(${i},1);if(window.state)window.state.announcementItems=[...announcementItems];renderAnnouncementItems()">✕</a></span>
   `).join('');
 }
 
@@ -87,10 +89,10 @@ function renderCustomerChannels() {
     const names = { whatsapp: 'واتساب', phone: 'هاتف', email: 'بريد', location: 'موقع/خريطة' };
     wrap.innerHTML = customerChannels.map(ch => `
     <div class="channel-item">
-      <div><span class="badge">${names[ch.type] || ch.type}</span></div>
-      <div><strong>${ch.label}</strong></div>
-      <div style="direction:ltr;text-align:right">${ch.value}</div>
-      <button type="button" class="btn btn-danger" onclick="removeCustomerChannel('${ch.id}')">حذف</button>
+      <div><span class="badge">${escapeHtml(names[ch.type] || ch.type)}</span></div>
+      <div><strong>${escapeHtml(ch.label)}</strong></div>
+      <div style="direction:ltr;text-align:right">${escapeHtml(ch.value)}</div>
+      <button type="button" class="btn btn-danger" onclick="removeCustomerChannel('${escapeHtml(String(ch.id))}')">حذف</button>
     </div>
   `).join('');
 }
@@ -128,34 +130,35 @@ function renderFooterPreview() {
 
     box.style.background = bg;
     box.style.color = fg;
+    const safeIcon = typeof safeUrl === 'function' ? safeUrl(iconUrl) : iconUrl;
     box.innerHTML = `
     <div style="font-size:12px;opacity:.75;margin-bottom:10px">معاينة التذييل كما سيظهر للعملاء:</div>
     <div class="footer-preview-grid">
       <div>
         <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px">
-          ${iconUrl ? `<img src="${iconUrl}" alt="" style="width:32px;height:32px;object-fit:contain;border-radius:6px;background:#fff;padding:2px" />` : ''}
-          <strong>${nameAr}</strong>
+          ${safeIcon ? `<img src="${escapeHtml(safeIcon)}" alt="" style="width:32px;height:32px;object-fit:contain;border-radius:6px;background:#fff;padding:2px" />` : ''}
+          <strong>${escapeHtml(nameAr)}</strong>
         </div>
-        <div style="font-size:12.5px;opacity:.88">${aboutAr || 'معلومات المتجر ونبذة عن العلامة التجارية.'}</div>
+        <div style="font-size:12.5px;opacity:.88">${escapeHtml(aboutAr || 'معلومات المتجر ونبذة عن العلامة التجارية.')}</div>
       </div>
       <div>
         <strong style="display:block;margin-bottom:6px">السياسات</strong>
-        ${footerPolicies.length ? footerPolicies.map(p => `<div style="font-size:12.5px;margin-bottom:4px">• ${p.title_ar}</div>`).join('') : '<div style="font-size:12px;opacity:.7">لا توجد سياسات مفعلة للفوتر</div>'}
+        ${footerPolicies.length ? footerPolicies.map(p => `<div style="font-size:12.5px;margin-bottom:4px">• ${escapeHtml(p.title_ar)}</div>`).join('') : '<div style="font-size:12px;opacity:.7">لا توجد سياسات مفعلة للفوتر</div>'}
       </div>
       <div>
         <strong style="display:block;margin-bottom:6px">خدمة العملاء</strong>
         ${extraChannels.length ? extraChannels.map(ch => `
-          <a class="footer-icon-btn" style="color:${fg}" href="${buildChannelHref(ch)}" target="_blank" rel="noopener">
+          <a class="footer-icon-btn" style="color:${escapeHtml(fg)}" href="${escapeHtml(buildChannelHref(ch))}" target="_blank" rel="noopener">
             ${CHANNEL_SVGS[ch.type] || ''}
-            <span>${ch.label}</span>
+            <span>${escapeHtml(ch.label)}</span>
           </a>
         `).join('') : '<div style="font-size:12px;opacity:.7">أضف أرقام الهاتف والواتساب والبريد والموقع</div>'}
       </div>
       <div>
         <strong style="display:block;margin-bottom:6px">تابعنا</strong>
         ${socials.length ? socials.map(s => `
-          <a class="social-icon-link" style="color:${fg}" href="${s.url}" target="_blank" rel="noopener" title="${s.name}">
-            ${SOCIAL_SVGS[s.key] || s.name}
+          <a class="social-icon-link" style="color:${escapeHtml(fg)}" href="${escapeHtml(s.url)}" target="_blank" rel="noopener" title="${escapeHtml(s.name)}">
+            ${SOCIAL_SVGS[s.key] || escapeHtml(s.name)}
           </a>
         `).join('') : '<div style="font-size:12px;opacity:.7">أدخل روابط التواصل الاجتماعي</div>'}
       </div>
@@ -164,38 +167,50 @@ function renderFooterPreview() {
 }
 
 async function loadStoreSettings() {
-    const { data } = await sbReq('store_settings?select=*&limit=1');
-    if (!Array.isArray(data) || !data[0]) return;
-    const row = data[0];
-    hasCustomerServiceChannelsCol = Object.prototype.hasOwnProperty.call(row, 'customer_service_channels');
+    try {
+        const { data } = await sbReq('store_settings?select=*&limit=1');
+        if (!Array.isArray(data) || !data[0]) return;
+        const row = data[0];
+        hasCustomerServiceChannelsCol = Object.prototype.hasOwnProperty.call(row, 'customer_service_channels');
 
-    settingFields.forEach(f => {
-        const el = document.getElementById('s_' + f);
-        if (el && row[f] !== undefined && row[f] !== null) el.value = row[f];
-    });
-    document.getElementById('s_announcement_active').value = String(Boolean(row.announcement_active));
-    document.getElementById('s_announcement_interval_sec').value = row.announcement_interval_sec || 5;
-    document.getElementById('s_announcement_display_mode').value = row.announcement_display_mode || 'rotate';
-    announcementItems = Array.isArray(row.announcement_items) ? [...row.announcement_items] : [];
-    renderAnnouncementItems();
+        settingFields.forEach(f => {
+            const el = document.getElementById('s_' + f);
+            if (el && row[f] !== undefined && row[f] !== null) el.value = row[f];
+        });
+        if (document.getElementById('s_announcement_active')) {
+            document.getElementById('s_announcement_active').value = String(Boolean(row.announcement_active));
+        }
+        if (document.getElementById('s_announcement_interval_sec')) {
+            document.getElementById('s_announcement_interval_sec').value = row.announcement_interval_sec || 5;
+        }
+        if (document.getElementById('s_announcement_display_mode')) {
+            document.getElementById('s_announcement_display_mode').value = row.announcement_display_mode || 'rotate';
+        }
+        announcementItems = Array.isArray(row.announcement_items) ? [...row.announcement_items] : [];
+        window.state = window.state || {};
+        window.state.announcementItems = [...announcementItems];
+        renderAnnouncementItems();
 
-    if (typeof hydratePaymentAccounts === 'function') hydratePaymentAccounts(row.payment_accounts);
+        if (typeof hydratePaymentAccounts === 'function') hydratePaymentAccounts(row.payment_accounts);
 
-    const soc = (row.social_links && typeof row.social_links === 'object') ? row.social_links : {};
-    document.getElementById('soc_facebook').value = soc.facebook || '';
-    document.getElementById('soc_instagram').value = soc.instagram || '';
-    document.getElementById('soc_tiktok').value = soc.tiktok || '';
-    document.getElementById('soc_snapchat').value = soc.snapchat || '';
-    document.getElementById('soc_youtube').value = soc.youtube || '';
-    document.getElementById('soc_x').value = soc.x || soc.twitter || '';
+        const soc = (row.social_links && typeof row.social_links === 'object') ? row.social_links : {};
+        if (document.getElementById('soc_facebook')) document.getElementById('soc_facebook').value = soc.facebook || '';
+        if (document.getElementById('soc_instagram')) document.getElementById('soc_instagram').value = soc.instagram || '';
+        if (document.getElementById('soc_tiktok')) document.getElementById('soc_tiktok').value = soc.tiktok || '';
+        if (document.getElementById('soc_snapchat')) document.getElementById('soc_snapchat').value = soc.snapchat || '';
+        if (document.getElementById('soc_youtube')) document.getElementById('soc_youtube').value = soc.youtube || '';
+        if (document.getElementById('soc_x')) document.getElementById('soc_x').value = soc.x || soc.twitter || '';
 
-    customerChannels = Array.isArray(row.customer_service_channels) ? row.customer_service_channels : [];
-    if (!customerChannels.length) {
-        if (row.contact_whatsapp) customerChannels.push({ id: 'init_wa', type: 'whatsapp', label: 'واتساب', value: row.contact_whatsapp });
-        if (row.contact_phone) customerChannels.push({ id: 'init_ph', type: 'phone', label: 'هاتف', value: row.contact_phone });
+        customerChannels = Array.isArray(row.customer_service_channels) ? row.customer_service_channels : [];
+        if (!customerChannels.length) {
+            if (row.contact_whatsapp) customerChannels.push({ id: 'init_wa', type: 'whatsapp', label: 'واتساب', value: row.contact_whatsapp });
+            if (row.contact_phone) customerChannels.push({ id: 'init_ph', type: 'phone', label: 'هاتف', value: row.contact_phone });
+        }
+        renderCustomerChannels();
+        renderFooterPreview();
+    } catch (err) {
+        console.error('loadStoreSettings error:', err);
     }
-    renderCustomerChannels();
-    renderFooterPreview();
 }
 
 async function saveStoreSettings() {
@@ -233,24 +248,28 @@ async function saveStoreSettings() {
 }
 
 async function loadPolicies() {
-    const { data } = await sbReq('store_policies?select=*&order=sort_order.asc.nullslast');
-    allPolicies = Array.isArray(data) ? data : [];
-    const tableEl = document.getElementById('policiesTable');
-    if (tableEl) {
-        tableEl.innerHTML = allPolicies.map(p => `
-      <tr>
-        <td><strong>${p.title_ar}</strong></td>
-        <td>${p.slug}</td>
-        <td>${p.show_in_footer ? 'نعم' : 'لا'}</td>
-        <td>${p.sort_order ?? 1}</td>
-        <td class="row-actions">
-          <button class="btn btn-outline" onclick='editPolicy(${JSON.stringify(p)})'>تعديل</button>
-          <button class="btn btn-danger" onclick="deleteRow('store_policies','${p.id}',loadPolicies)">حذف</button>
-        </td>
-      </tr>
-    `).join('');
+    try {
+        const { data } = await sbReq('store_policies?select=*&order=sort_order.asc.nullslast');
+        allPolicies = Array.isArray(data) ? data : [];
+        const tableEl = document.getElementById('policiesTable');
+        if (tableEl) {
+            tableEl.innerHTML = allPolicies.map(p => `
+              <tr>
+                <td><strong>${escapeHtml(p.title_ar)}</strong></td>
+                <td>${escapeHtml(p.slug)}</td>
+                <td>${p.show_in_footer ? 'نعم' : 'لا'}</td>
+                <td>${escapeHtml(p.sort_order ?? 1)}</td>
+                <td class="row-actions">
+                  <button type="button" class="btn btn-outline" onclick='editPolicy(${JSON.stringify(p)})'>تعديل</button>
+                  <button type="button" class="btn btn-danger" onclick="deleteRow('store_policies','${escapeHtml(String(p.id))}',loadPolicies)">حذف</button>
+                </td>
+              </tr>
+            `).join('');
+        }
+        renderFooterPreview();
+    } catch (err) {
+        console.error('loadPolicies error:', err);
     }
-    renderFooterPreview();
 }
 
 function editPolicy(p) {

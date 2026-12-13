@@ -41,6 +41,69 @@ class OfraStoreSync {
         return '';
     }
 
+    decodeEntitiesOnce(str) {
+        const ta = document.createElement('textarea');
+        ta.innerHTML = String(str ?? '');
+        return ta.value;
+    }
+
+    isImageUrl(rawUrl) {
+        const u = String(rawUrl || '').trim().replace(/^["'()]+|["'(),;]+$/g, '');
+        if (!/^(https?:\/\/|data:image\/|\/)/i.test(u)) return false;
+        if (/\.(mp4|webm|ogg|mov|avi|m3u8)(\?|$)/i.test(u)) return false;
+        return /(\.(png|jpe?g|webp|gif|svg|avif)(\?.*)?$|\/cdn\/shop\/files\/|\/cdn\/shop\/products\/|\/storage\/v1\/object\/public\/|image|photo|img|media)/i.test(u);
+    }
+
+    formatProductDescriptionHtml(rawDesc) {
+        let html = this.decodeEntitiesOnce(rawDesc);
+        html = this.decodeEntitiesOnce(html);
+
+        html = html
+            .replace(/["']?\s*;?\s*\/?\s*p\s+style\s*=\s*["'][^"']*["']\s*>/gi, '<br>')
+            .replace(/<\/?\s*p\s+style\s*=\s*["'][^"']*["']\s*\/?>/gi, '<br>')
+            .replace(/style\s*=\s*["'][^"']*text-align[^"']*$/gi, '')
+            .replace(/\s*["']\s*>\s*(?=[A-Za-z\u0600-\u06FF\d\p{Emoji}])/gu, '<br>')
+            .replace(/(?:^|[\s>])["']\s*;\s*$/gm, '');
+
+        const seen = new Set();
+        html = html.replace(/(https?:\/\/[^\s<>"']+|\/[^\s<>"']+\.(?:png|jpe?g|webp|gif|svg|avif)(?:\?[^\s<>"']*)?)/gi, (match) => {
+            const cleaned = match.replace(/[),.;]+$/, '');
+            if (!this.isImageUrl(cleaned)) return match;
+            const safeSrc = this.safeUrl(cleaned);
+            if (!safeSrc || seen.has(safeSrc)) return '';
+            seen.add(safeSrc);
+            return `<div style="margin:10px 0;text-align:center"><img src="${safeSrc}" alt="صورة الوصف" loading="lazy" style="max-width:100%;max-height:300px;border-radius:10px;border:1px solid #eee;object-fit:contain;background:#fafafa" /></div>`;
+        });
+
+        const allowed = new Set(['BR', 'SPAN', 'DIV', 'P', 'STRONG', 'B', 'EM', 'I', 'U', 'UL', 'OL', 'LI', 'IMG', 'H1', 'H2', 'H3', 'H4']);
+        const holder = document.createElement('div');
+        holder.innerHTML = html;
+
+        holder.querySelectorAll('*').forEach((node) => {
+            if (!allowed.has(node.tagName)) {
+                node.replaceWith(document.createTextNode(node.textContent || ''));
+                return;
+            }
+            if (node.tagName === 'IMG') {
+                const src = node.getAttribute('src') || '';
+                const safeSrc = this.safeUrl(src);
+                if (!safeSrc) {
+                    node.remove();
+                    return;
+                }
+                node.setAttribute('src', safeSrc);
+                node.style.maxWidth = '100%';
+                node.style.borderRadius = '8px';
+            } else {
+                Array.from(node.attributes).forEach((attr) => {
+                    if (attr.name.toLowerCase().startsWith('on')) node.removeAttribute(attr.name);
+                });
+            }
+        });
+
+        return holder.innerHTML.trim();
+    }
+
     async fetchTable(query) {
         if (!this.url || !this.anonKey) return [];
         try {
@@ -68,7 +131,6 @@ class OfraStoreSync {
 
         const settings = settingsRows[0] || {};
         this.applyThemeAndIdentity(settings);
-        this.renderAnnouncementBar(settings);
 
         return { settings, sections, banners, categories, brands, policies };
     }
@@ -99,7 +161,7 @@ class OfraStoreSync {
             if (safeFav) favicon.href = safeFav;
         }
 
-        const safeLogo = this.safeUrl(s.logo_url);
+        const safeLogo = this.safeUrl(s.logo_url || s.dark_logo_url || '');
         if (safeLogo) {
             const byId = document.getElementById('storeLogoImg');
             if (byId) {
@@ -121,50 +183,7 @@ class OfraStoreSync {
         }
     }
 
-    renderAnnouncementBar(s) {
-        const bar = document.getElementById('storeAnnouncementBar');
-        if (!bar || !s) return;
-        if (s.announcement_active === false || s.announcement_active === 'false') {
-            bar.style.display = 'none';
-            return;
-        }
-
-        const items = Array.isArray(s.announcement_items) && s.announcement_items.length
-            ? s.announcement_items.map(x => (typeof x === 'string' ? x : x?.text)).filter(Boolean)
-            : [s.announcement_text_ar || s.announcement_text].filter(Boolean);
-
-        if (!items.length) {
-            bar.style.display = 'none';
-            return;
-        }
-
-        bar.style.display = 'block';
-        if (s.announcement_bg_color) bar.style.background = s.announcement_bg_color;
-        if (s.announcement_text_color) bar.style.color = s.announcement_text_color;
-
-        const mode = s.announcement_display_mode || 'rotate';
-        const intervalMs = Math.max(1, Number(s.announcement_interval_sec || 5)) * 1000;
-        const safeLink = this.safeUrl(s.announcement_link) || '#';
-
-        if (mode === 'marquee_rtl') {
-            const joined = items.map(t => this.escapeHtml(t)).join('  ✦  ');
-            bar.innerHTML = `<marquee behavior="scroll" direction="right" scrollamount="3"><a href="${safeLink}" style="color:inherit;text-decoration:none">${joined}</a></marquee>`;
-            return;
-        }
-
-        let idx = 0;
-        const draw = () => {
-            const text = this.escapeHtml(items[idx]);
-            bar.innerHTML = `<a href="${safeLink}" style="color:inherit;text-decoration:none;font-weight:700">${text}</a>`;
-            idx = (idx + 1) % items.length;
-        };
-        draw();
-        if (items.length > 1) {
-            this.announcementTimer = setInterval(draw, intervalMs);
-        }
-    }
-
-    async fetchProducts({ page = 1, limit = 24, search = '', categoryId = '', brandId = '', featuredOnly = false } = {}) {
+    async fetchProducts({ page = 1, limit = 24, search = '', categoryId = '', brandId = '', featuredOnly = false, filterRule = '' } = {}) {
         const from = (Math.max(1, page) - 1) * limit;
         const to = from + limit - 1;
         let q = `products?select=*&is_active=eq.true&order=sku.asc.nullslast,name_ar.asc.nullslast`;
@@ -174,7 +193,7 @@ class OfraStoreSync {
         }
         if (categoryId) q += `&category_id=eq.${encodeURIComponent(String(categoryId))}`;
         if (brandId) q += `&brand_id=eq.${encodeURIComponent(String(brandId))}`;
-        if (featuredOnly) q += `&is_featured=eq.true`;
+        if (featuredOnly || String(filterRule).toLowerCase() === 'featured') q += `&is_featured=eq.true`;
 
         try {
             const res = await fetch(`${this.url}/rest/v1/${q}`, {

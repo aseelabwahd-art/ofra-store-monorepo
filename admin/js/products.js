@@ -5,28 +5,43 @@ let prodDescImages = [];
 let prodVariants = [];
 let editingVariantIndex = -1;
 let productsCacheById = new Map();
+let selectedProductIds = new Set();
 
 function syncProductSelectors() {
+    const cats = (typeof allCategories !== 'undefined' && Array.isArray(allCategories) && allCategories.length)
+        ? allCategories
+        : (Array.isArray(window.state?.categories) ? window.state.categories : []);
+    const brands = (typeof allBrands !== 'undefined' && Array.isArray(allBrands) && allBrands.length)
+        ? allBrands
+        : (Array.isArray(window.state?.brands) ? window.state.brands : []);
+    const secs = (typeof allSections !== 'undefined' && Array.isArray(allSections) && allSections.length)
+        ? allSections
+        : (Array.isArray(window.state?.sections) ? window.state.sections : []);
+
     const catSel = document.getElementById('p_category_id');
-    if (catSel && Array.isArray(allCategories)) {
+    if (catSel) {
         const cur = catSel.value;
         catSel.innerHTML = '<option value="">-- اختر الفئة --</option>' +
-            allCategories.map(c => `<option value="${c.id}">${c.name_ar}</option>`).join('');
+            cats.map(c => `<option value="${escapeHtml(String(c.id))}">${escapeHtml(c.name_ar || '')}</option>`).join('');
         if (cur) catSel.value = cur;
     }
     const brSel = document.getElementById('p_brand_id');
-    if (brSel && Array.isArray(allBrands)) {
+    if (brSel) {
         const cur = brSel.value;
         brSel.innerHTML = '<option value="">-- اختر البراند --</option>' +
-            allBrands.map(b => `<option value="${b.id}">${b.name_ar}</option>`).join('');
+            brands.map(b => `<option value="${escapeHtml(String(b.id))}">${escapeHtml(b.name_ar || '')}</option>`).join('');
         if (cur) brSel.value = cur;
     }
     const hsSel = document.getElementById('p_home_sections');
-    if (hsSel && Array.isArray(allSections)) {
+    if (hsSel) {
         const selectedSet = new Set(Array.from(hsSel.selectedOptions).map(o => String(o.value)));
-        hsSel.innerHTML = allSections.map(s => `<option value="${s.id}">${s.title_ar}</option>`).join('');
+        hsSel.innerHTML = secs.map(s => `<option value="${escapeHtml(String(s.id))}">${escapeHtml(s.title_ar || '')}</option>`).join('');
         Array.from(hsSel.options).forEach(opt => { opt.selected = selectedSet.has(String(opt.value)); });
     }
+}
+
+function refreshProductSectionMultiSelect() {
+    syncProductSelectors();
 }
 
 function addProductGalleryImage() {
@@ -52,12 +67,12 @@ function renderProductMediaLists() {
     const descEl = document.getElementById('p_desc_images_list');
     if (galEl) {
         galEl.innerHTML = prodGalleryImages.map((img, i) => `
-      <span class="badge">صورة ${i + 1}: ${img.slice(0, 28)}... <a href="#" onclick="event.preventDefault();prodGalleryImages.splice(${i},1);renderProductMediaLists()">✕</a></span>
+      <span class="badge">صورة ${i + 1}: ${escapeHtml(String(img).slice(0, 28))}... <a href="#" onclick="event.preventDefault();prodGalleryImages.splice(${i},1);renderProductMediaLists()">✕</a></span>
     `).join('');
     }
     if (descEl) {
         descEl.innerHTML = prodDescImages.map((img, i) => `
-      <span class="badge">وصف ${i + 1}: ${img.slice(0, 28)}... <a href="#" onclick="event.preventDefault();prodDescImages.splice(${i},1);renderProductMediaLists()">✕</a></span>
+      <span class="badge">وصف ${i + 1}: ${escapeHtml(String(img).slice(0, 28))}... <a href="#" onclick="event.preventDefault();prodDescImages.splice(${i},1);renderProductMediaLists()">✕</a></span>
     `).join('');
     }
 }
@@ -100,37 +115,48 @@ function selectVariantPreview(idx) {
     box.style.display = 'flex';
     box.style.gap = '12px';
     box.style.alignItems = 'center';
+    const safeImg = typeof safeUrl === 'function' ? safeUrl(v.image_url) : v.image_url;
     box.innerHTML = `
-    ${v.image_url ? `<img src="${v.image_url}" alt="" style="width:64px;height:64px;object-fit:cover;border-radius:8px;border:1px solid #ddd" />` : ''}
+    ${safeImg ? `<img src="${escapeHtml(safeImg)}" alt="" style="width:64px;height:64px;object-fit:cover;border-radius:8px;border:1px solid #ddd" />` : ''}
     <div>
-      <div><strong>${v.option_name}</strong> ${v.badge_text ? `<span class="badge">${v.badge_text}</span>` : ''}</div>
-      <div style="font-size:12.5px;color:#555;margin-top:4px">${v.description_ar || 'لا يوجد وصف خاص بهذا المتغير'}</div>
+      <div><strong>${escapeHtml(v.option_name)}</strong> ${v.badge_text ? `<span class="badge">${escapeHtml(v.badge_text)}</span>` : ''}</div>
+      <div style="font-size:12.5px;color:#555;margin-top:4px">${escapeHtml(v.description_ar || 'لا يوجد وصف خاص بهذا المتغير')}</div>
     </div>
   `;
 }
 
 function renderVariantsUI(activeIdx = 0) {
-    document.getElementById('v_selector_chips').innerHTML = prodVariants.map((v, idx) => `
-    <button type="button" class="file-pick-btn" onclick="selectVariantPreview(${idx})">
-      <span style="display:inline-block;width:12px;height:12px;border-radius:50%;background:${v.color_hex || '#c6a15b'};vertical-align:middle;margin-left:4px"></span>
-      ${v.icon_url ? `<img src="${v.icon_url}" alt="" style="width:16px;height:16px;object-fit:contain;vertical-align:middle;margin-left:4px" />` : ''}
-      <span>${v.option_name}</span>
-    </button>
-  `).join('');
-    document.getElementById('variantsTable').innerHTML = prodVariants.map((v, idx) => `
-    <tr>
-      <td>${v.option_name}</td>
-      <td>${v.attribute_type}</td>
-      <td>${v.badge_text || '-'}</td>
-      <td>${v.price ?? '-'}</td>
-      <td class="row-actions">
-        <button type="button" class="btn btn-outline" onclick="editVariantAt(${idx})">تعديل</button>
-        <button type="button" class="btn btn-danger" onclick="prodVariants.splice(${idx},1);renderVariantsUI(0)">حذف</button>
-      </td>
-    </tr>
-  `).join('');
+    const chipsEl = document.getElementById('v_selector_chips');
+    const tableEl = document.getElementById('variantsTable');
+    if (chipsEl) {
+        chipsEl.innerHTML = prodVariants.map((v, idx) => {
+            const safeIcon = typeof safeUrl === 'function' ? safeUrl(v.icon_url) : v.icon_url;
+            return `
+            <button type="button" class="file-pick-btn" onclick="selectVariantPreview(${idx})">
+              <span style="display:inline-block;width:12px;height:12px;border-radius:50%;background:${escapeHtml(v.color_hex || '#c6a15b')};vertical-align:middle;margin-left:4px"></span>
+              ${safeIcon ? `<img src="${escapeHtml(safeIcon)}" alt="" style="width:16px;height:16px;object-fit:contain;vertical-align:middle;margin-left:4px" />` : ''}
+              <span>${escapeHtml(v.option_name)}</span>
+            </button>
+          `;
+        }).join('');
+    }
+    if (tableEl) {
+        tableEl.innerHTML = prodVariants.map((v, idx) => `
+            <tr>
+              <td>${escapeHtml(v.option_name)}</td>
+              <td>${escapeHtml(v.attribute_type)}</td>
+              <td>${escapeHtml(v.badge_text || '-')}</td>
+              <td>${escapeHtml(v.price ?? '-')}</td>
+              <td class="row-actions">
+                <button type="button" class="btn btn-outline" onclick="editVariantAt(${idx})">تعديل</button>
+                <button type="button" class="btn btn-danger" onclick="prodVariants.splice(${idx},1);renderVariantsUI(0)">حذف</button>
+              </td>
+            </tr>
+          `).join('');
+    }
+    const prevEl = document.getElementById('v_active_preview');
     if (prodVariants.length > 0) selectVariantPreview(Math.max(0, Math.min(activeIdx, prodVariants.length - 1)));
-    else document.getElementById('v_active_preview').style.display = 'none';
+    else if (prevEl) prevEl.style.display = 'none';
 }
 
 function editVariantAt(idx) {
@@ -149,37 +175,267 @@ function editVariantAt(idx) {
     selectVariantPreview(idx);
 }
 
-async function loadProducts(page = 1) {
-    currentProductsPage = Math.max(1, page);
-    const from = (currentProductsPage - 1) * productsLimit;
-    const to = from + productsLimit - 1;
-    const q = (document.getElementById('p_search')?.value || '').trim().replace(/[%*,]/g, '');
-    let path = `products?select=*&order=sku.asc.nullslast,name_ar.asc.nullslast`;
-    if (q) path += `&or=(name_ar.ilike.*${q}*,sku.ilike.*${q}*)`;
-    const { data } = await sbReq(path, 'GET', null, { Range: `${from}-${to}` });
-    const list = Array.isArray(data) ? data : [];
-    productsCacheById.clear();
-    list.forEach(p => { if (p && p.id !== undefined) productsCacheById.set(String(p.id), p); });
-
-    const pageInfo = document.getElementById('p_page_info');
-    if (pageInfo) pageInfo.textContent = `صفحة ${currentProductsPage}`;
+function ensureBulkToolbarAndModal() {
     const tableEl = document.getElementById('productsTable');
     if (!tableEl) return;
-    tableEl.innerHTML = list.map(p => {
-        const thumb = (Array.isArray(p.gallery_images) && p.gallery_images[0]) || p.main_image_url || '';
-        const price = p.sale_price ?? p.base_price ?? 0;
-        return `
-      <tr>
-        <td><strong>${p.name_ar || '-'}</strong></td>
-        <td>${thumb ? `<img class="prod-thumb" src="${thumb}" alt="" />` : '<span class="prod-empty-thumb">بدون</span>'}</td>
-        <td><strong>${price}</strong></td>
-        <td class="row-actions">
-          <button type="button" class="btn btn-outline" onclick="editProductById('${String(p.id)}')">تعديل</button>
-          <button type="button" class="btn btn-danger" onclick="deleteRow('products','${p.id}',()=>loadProducts(currentProductsPage))">حذف</button>
-        </td>
-      </tr>
+
+    const tblRoot = tableEl.closest('table') || tableEl.parentElement;
+    if (tblRoot) {
+        const thead = tblRoot.querySelector('thead tr');
+        if (thead && !thead.querySelector('.bulk-select-all-th')) {
+            const th = document.createElement('th');
+            th.className = 'bulk-select-all-th';
+            th.style.width = '36px';
+            th.innerHTML = `<input type="checkbox" id="bulkSelectAllProducts" onchange="toggleSelectAllProducts(this.checked)" title="تحديد الكل" />`;
+            thead.prepend(th);
+        }
+    }
+
+    const barHtml = (pos) => `
+        <div id="bulkProductsBar_${pos}" style="display:none;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;padding:10px 12px;margin:8px 0;background:#fffdf7;border:1px solid #e2c78c;border-radius:10px">
+            <span style="font-size:13px;font-weight:800">تم تحديد <span id="bulkSelectedCount_${pos}">0</span> منتج</span>
+            <div style="display:flex;gap:8px;flex-wrap:wrap">
+                <button type="button" class="btn btn-gold" onclick="openBulkEditModal()">✏️ تحرير جماعي</button>
+                <button type="button" class="btn btn-danger" onclick="bulkDeleteSelectedProducts()">🗑️ حذف</button>
+            </div>
+        </div>
     `;
-    }).join('');
+
+    if (!document.getElementById('bulkProductsBar_top') && tblRoot && tblRoot.parentElement) {
+        const topWrap = document.createElement('div');
+        topWrap.innerHTML = barHtml('top');
+        tblRoot.parentElement.insertBefore(topWrap.firstElementChild, tblRoot);
+    }
+
+    if (!document.getElementById('bulkProductsBar_bottom') && tblRoot && tblRoot.parentElement) {
+        const botWrap = document.createElement('div');
+        botWrap.innerHTML = barHtml('bottom');
+        tblRoot.insertAdjacentElement('afterend', botWrap.firstElementChild);
+    }
+
+    if (!document.getElementById('bulkEditProductsModal')) {
+        const modal = document.createElement('div');
+        modal.id = 'bulkEditProductsModal';
+        modal.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.65);z-index:9999;display:none;align-items:center;justify-content:center;padding:14px';
+        modal.innerHTML = `
+            <div style="background:#fff;color:#111;border-radius:14px;max-width:520px;width:100%;max-height:90vh;overflow-y:auto;padding:18px;box-shadow:0 12px 32px rgba(0,0,0,.28)">
+                <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #eee;padding-bottom:10px;margin-bottom:12px">
+                    <strong>تحرير جماعي للمنتجات المحددة (<span id="bulkModalCount">0</span>)</strong>
+                    <button type="button" class="btn btn-outline" onclick="closeBulkEditModal()">✕</button>
+                </div>
+                <div style="display:grid;gap:10px">
+                    <div>
+                        <label style="display:block;font-size:12.5px;font-weight:700;margin-bottom:4px">فئة المنتج:</label>
+                        <select id="be_category_id" style="width:100%;padding:8px;border:1px solid #ccc;border-radius:8px;font-family:inherit">
+                            <option value="">-- عدم التغيير --</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label style="display:block;font-size:12.5px;font-weight:700;margin-bottom:4px">ماركة المنتج (البراند):</label>
+                        <select id="be_brand_id" style="width:100%;padding:8px;border:1px solid #ccc;border-radius:8px;font-family:inherit">
+                            <option value="">-- عدم التغيير --</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label style="display:block;font-size:12.5px;font-weight:700;margin-bottom:4px">ربط بأقسام الواجهة الرئيسية:</label>
+                        <select id="be_home_sections" multiple style="width:100%;min-height:84px;padding:6px;border:1px solid #ccc;border-radius:8px;font-family:inherit"></select>
+                        <small style="color:#666">اتركه فارغاً لعدم تغيير الأقسام المرتبطة</small>
+                    </div>
+                    <div>
+                        <label style="display:block;font-size:12.5px;font-weight:700;margin-bottom:4px">وسم المنتج:</label>
+                        <input id="be_badge_text" type="text" placeholder="مثال: جديد، الأكثر مبيعاً (اتركه فارغاً لعدم التغيير)" style="width:100%;padding:8px;border:1px solid #ccc;border-radius:8px;font-family:inherit" />
+                    </div>
+                    <div>
+                        <label style="display:block;font-size:12.5px;font-weight:700;margin-bottom:4px">المخزون:</label>
+                        <input id="be_stock_quantity" type="number" min="0" placeholder="أدخل الكمية (اتركه فارغاً لعدم التغيير)" style="width:100%;padding:8px;border:1px solid #ccc;border-radius:8px;font-family:inherit" />
+                    </div>
+                    <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:8px">
+                        <button type="button" class="btn btn-outline" onclick="closeBulkEditModal()">إلغاء</button>
+                        <button type="button" class="btn btn-gold" onclick="applyBulkEditProducts()">تطبيق على المنتجات المحددة</button>
+                    </div>
+                </div>
+            </div>
+        `;
+        document.body.appendChild(modal);
+    }
+}
+
+function updateBulkSelectionUi() {
+    ensureBulkToolbarAndModal();
+    const count = selectedProductIds.size;
+    ['top', 'bottom'].forEach(pos => {
+        const bar = document.getElementById(`bulkProductsBar_${pos}`);
+        const cntEl = document.getElementById(`bulkSelectedCount_${pos}`);
+        if (bar) bar.style.display = count > 0 ? 'flex' : 'none';
+        if (cntEl) cntEl.textContent = String(count);
+    });
+    const allChk = document.getElementById('bulkSelectAllProducts');
+    const rowChks = Array.from(document.querySelectorAll('.prod-row-checkbox'));
+    if (allChk) {
+        allChk.checked = rowChks.length > 0 && rowChks.every(c => c.checked);
+    }
+}
+
+function toggleSelectAllProducts(checked) {
+    document.querySelectorAll('.prod-row-checkbox').forEach(chk => {
+        chk.checked = Boolean(checked);
+        const id = String(chk.value || '');
+        if (checked && id) selectedProductIds.add(id);
+        else if (id) selectedProductIds.delete(id);
+    });
+    updateBulkSelectionUi();
+}
+
+function toggleProductSelection(id, checked) {
+    const key = String(id || '');
+    if (!key) return;
+    if (checked) selectedProductIds.add(key);
+    else selectedProductIds.delete(key);
+    updateBulkSelectionUi();
+}
+
+async function bulkDeleteSelectedProducts() {
+    const ids = Array.from(selectedProductIds);
+    if (!ids.length) return;
+    if (!confirm(`هل أنت متأكد من حذف ${ids.length} منتج محدد؟`)) return;
+    try {
+        for (const id of ids) {
+            await sbReq(`products?id=eq.${encodeURIComponent(id)}`, 'DELETE');
+            selectedProductIds.delete(id);
+        }
+        await loadProducts(currentProductsPage);
+        updateBulkSelectionUi();
+        showToast(`تم حذف ${ids.length} منتج بنجاح`);
+    } catch (err) {
+        showToast('تعذر حذف بعض المنتجات المحددة');
+    }
+}
+
+function openBulkEditModal() {
+    const ids = Array.from(selectedProductIds);
+    if (!ids.length) return;
+    ensureBulkToolbarAndModal();
+
+    const cats = (typeof allCategories !== 'undefined' && Array.isArray(allCategories) && allCategories.length)
+        ? allCategories
+        : (Array.isArray(window.state?.categories) ? window.state.categories : []);
+    const brands = (typeof allBrands !== 'undefined' && Array.isArray(allBrands) && allBrands.length)
+        ? allBrands
+        : (Array.isArray(window.state?.brands) ? window.state.brands : []);
+    const secs = (typeof allSections !== 'undefined' && Array.isArray(allSections) && allSections.length)
+        ? allSections
+        : (Array.isArray(window.state?.sections) ? window.state.sections : []);
+
+    const catSel = document.getElementById('be_category_id');
+    if (catSel) {
+        catSel.innerHTML = '<option value="">-- عدم التغيير --</option>' +
+            cats.map(c => `<option value="${escapeHtml(String(c.id))}">${escapeHtml(c.name_ar || '')}</option>`).join('');
+    }
+    const brSel = document.getElementById('be_brand_id');
+    if (brSel) {
+        brSel.innerHTML = '<option value="">-- عدم التغيير --</option>' +
+            brands.map(b => `<option value="${escapeHtml(String(b.id))}">${escapeHtml(b.name_ar || '')}</option>`).join('');
+    }
+    const hsSel = document.getElementById('be_home_sections');
+    if (hsSel) {
+        hsSel.innerHTML = secs.map(s => `<option value="${escapeHtml(String(s.id))}">${escapeHtml(s.title_ar || '')}</option>`).join('');
+    }
+
+    document.getElementById('be_badge_text').value = '';
+    document.getElementById('be_stock_quantity').value = '';
+    document.getElementById('bulkModalCount').textContent = String(ids.length);
+    document.getElementById('bulkEditProductsModal').style.display = 'flex';
+}
+
+function closeBulkEditModal() {
+    const modal = document.getElementById('bulkEditProductsModal');
+    if (modal) modal.style.display = 'none';
+}
+
+async function applyBulkEditProducts() {
+    const ids = Array.from(selectedProductIds);
+    if (!ids.length) return closeBulkEditModal();
+
+    const catVal = (document.getElementById('be_category_id')?.value || '').trim();
+    const brVal = (document.getElementById('be_brand_id')?.value || '').trim();
+    const hsSel = document.getElementById('be_home_sections');
+    const secVals = hsSel ? Array.from(hsSel.selectedOptions).map(o => o.value) : [];
+    const badgeVal = (document.getElementById('be_badge_text')?.value || '').trim();
+    const stockRaw = (document.getElementById('be_stock_quantity')?.value ?? '').trim();
+
+    const patch = {};
+    if (catVal) patch.category_id = catVal;
+    if (brVal) patch.brand_id = brVal;
+    if (secVals.length) patch.home_section_ids = secVals;
+    if (badgeVal) patch.badge_text = badgeVal;
+    if (stockRaw !== '') patch.stock_quantity = Math.max(0, parseInt(stockRaw, 10) || 0);
+
+    if (!Object.keys(patch).length) {
+        showToast('أدخل أو اختر حقلاً واحداً على الأقل للتعديل الجماعي');
+        return;
+    }
+
+    try {
+        for (const id of ids) {
+            await sbReq(`products?id=eq.${encodeURIComponent(id)}`, 'PATCH', patch);
+        }
+        closeBulkEditModal();
+        await loadProducts(currentProductsPage);
+        updateBulkSelectionUi();
+        showToast(`تم تحديث ${ids.length} منتج بنجاح`);
+    } catch (err) {
+        showToast('تعذر تطبيق التحرير الجماعي');
+    }
+}
+
+async function loadProducts(page = 1) {
+    try {
+        ensureBulkToolbarAndModal();
+        currentProductsPage = Math.max(1, page);
+        const from = (currentProductsPage - 1) * productsLimit;
+        const to = from + productsLimit - 1;
+        const q = (document.getElementById('p_search')?.value || '').trim().replace(/[%*,]/g, '');
+        let path = `products?select=*&order=sku.asc.nullslast,name_ar.asc.nullslast`;
+        if (q) path += `&or=(name_ar.ilike.*${q}*,sku.ilike.*${q}*)`;
+        const { data } = await sbReq(path, 'GET', null, { Range: `${from}-${to}` });
+        const list = Array.isArray(data) ? data : [];
+        productsCacheById.clear();
+        list.forEach(p => { if (p && p.id !== undefined) productsCacheById.set(String(p.id), p); });
+
+        const pageInfo = document.getElementById('p_page_info');
+        if (pageInfo) pageInfo.textContent = `صفحة ${currentProductsPage}`;
+        const tableEl = document.getElementById('productsTable');
+        if (!tableEl) return;
+
+        if (!list.length) {
+            tableEl.innerHTML = '<tr><td colspan="5" style="text-align:center;padding:16px;color:#777">لا توجد منتجات مطابقة حالياً.</td></tr>';
+            updateBulkSelectionUi();
+            return;
+        }
+
+        tableEl.innerHTML = list.map(p => {
+            const idStr = String(p.id || '');
+            const checkedAttr = selectedProductIds.has(idStr) ? 'checked' : '';
+            const rawThumb = (Array.isArray(p.gallery_images) && p.gallery_images[0]) || p.main_image_url || '';
+            const thumb = typeof safeUrl === 'function' ? safeUrl(rawThumb) : rawThumb;
+            const price = p.sale_price ?? p.base_price ?? 0;
+            return `
+              <tr>
+                <td><input type="checkbox" class="prod-row-checkbox" value="${escapeHtml(idStr)}" ${checkedAttr} onchange="toggleProductSelection('${escapeHtml(idStr)}', this.checked)" /></td>
+                <td><strong>${escapeHtml(p.name_ar || '-')}</strong></td>
+                <td>${thumb ? `<img class="prod-thumb" src="${escapeHtml(thumb)}" alt="" />` : '<span class="prod-empty-thumb">بدون</span>'}</td>
+                <td><strong>${escapeHtml(price)}</strong></td>
+                <td class="row-actions">
+                  <button type="button" class="btn btn-outline" onclick="editProductById('${escapeHtml(idStr)}')">تعديل</button>
+                  <button type="button" class="btn btn-danger" onclick="deleteRow('products','${escapeHtml(idStr)}',()=>loadProducts(currentProductsPage))">حذف</button>
+                </td>
+              </tr>
+            `;
+        }).join('');
+        updateBulkSelectionUi();
+    } catch (err) {
+        console.error('loadProducts error:', err);
+    }
 }
 
 function changeProductsPage(delta) { loadProducts(currentProductsPage + delta); }
@@ -248,6 +504,7 @@ async function saveProduct() {
     const saleVal = document.getElementById('p_sale_price').value.trim();
     const hsSel = document.getElementById('p_home_sections');
     const selectedSectionIds = hsSel ? Array.from(hsSel.selectedOptions).map(o => o.value) : [];
+    const resolvedMainImg = prodGalleryImages[0] || 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
     const payload = {
         name_ar: document.getElementById('p_name_ar').value.trim(),
         name_en: document.getElementById('p_name_en').value.trim() || null,
@@ -261,7 +518,7 @@ async function saveProduct() {
         category_id: document.getElementById('p_category_id').value || null,
         brand_id: document.getElementById('p_brand_id').value || null,
         home_section_ids: selectedSectionIds,
-        main_image_url: prodGalleryImages[0] || null,
+        main_image_url: resolvedMainImg,
         gallery_images: prodGalleryImages,
         description_images: prodDescImages,
         variants: prodVariants,
@@ -308,7 +565,7 @@ function normalizeImportedRows(rawRows) {
             const basePrice = parseFloat(r.base_price || r.price || r.regular_price || r['السعر'] || '0') || 0;
             const saleRaw = r.sale_price || r.discount_price || r['سعر التخفيض'] || '';
             const salePrice = saleRaw !== '' ? parseFloat(saleRaw) : null;
-            const mainImg = (r.main_image_url || r.image_url || r.image || r['الصورة'] || '').trim() || null;
+            const mainImg = (r.main_image_url || r.image_url || r.image || r['الصورة'] || '').trim() || 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
             mapByProductKey.set(key, {
                 name_ar: nameAr,
                 name_en: (r.name_en || r.title_en || '').trim() || null,
@@ -320,7 +577,7 @@ function normalizeImportedRows(rawRows) {
                 description_ar: (r.description_ar || r.description || r['الوصف'] || '').trim() || null,
                 stock_quantity: parseInt(r.stock_quantity || r.stock || r['المخزون'] || '50', 10) || 50,
                 main_image_url: mainImg,
-                gallery_images: mainImg ? [mainImg] : [],
+                gallery_images: mainImg.startsWith('data:image/gif') ? [] : [mainImg],
                 description_images: [],
                 variants: [],
                 has_variants: false,
@@ -397,36 +654,4 @@ async function exportProductsCsv() {
     a.href = URL.createObjectURL(blob);
     a.download = 'ofra-products.csv';
     a.click();
-}
-
-async function loadCoupons() {
-    const { data } = await sbReq('coupons?select=*&order=created_at.desc.nullslast');
-    const tableEl = document.getElementById('couponsTable');
-    if (!tableEl) return;
-    tableEl.innerHTML = (data || []).map(c => `
-    <tr>
-      <td><strong>${c.code}</strong></td>
-      <td>${c.discount_type === 'percent' ? 'نسبة %' : 'مبلغ ر.ي'}</td>
-      <td>${c.discount_value}</td>
-      <td>${c.used_count ?? 0}</td>
-      <td>${c.is_active ? 'فعال' : 'متوقف'}</td>
-      <td><button class="btn btn-danger" onclick="deleteRow('coupons','${c.id}',loadCoupons)">حذف</button></td>
-    </tr>
-  `).join('');
-}
-
-async function addCoupon() {
-    const maxVal = document.getElementById('cp_max_discount_yer').value.trim();
-    const limitVal = document.getElementById('cp_usage_limit').value.trim();
-    await sbReq('coupons', 'POST', {
-        code: document.getElementById('cp_code').value.trim().toUpperCase(),
-        discount_type: document.getElementById('cp_discount_type').value,
-        discount_value: parseFloat(document.getElementById('cp_discount_value').value || '0'),
-        min_subtotal_yer: parseFloat(document.getElementById('cp_min_subtotal_yer').value || '0'),
-        max_discount_yer: maxVal ? parseFloat(maxVal) : null,
-        usage_limit: limitVal ? parseInt(limitVal, 10) : null,
-        is_active: true,
-    });
-    await loadCoupons();
-    showToast('تمت إضافة كود الخصم');
 }

@@ -1,0 +1,20 @@
+دليل تجهيز الهيكل والاستخراج المباشر داخل مجلد المشروع
+========================================================
+
+بعد فك ضغط الملف المضغوط، ستحصل على المجلدات الجاهزة التالية:
+- supabase/
+- admin_and_storefront_patch/
+- flutter_app/lib/...
+
+لتجهيز الهيكل ونسخ الملفات مباشرة داخل مجلد المشروع الفعلي (مثلاً ofra-store-monorepo):
+
+1. على نظام Windows (بواسطة Command Prompt / PowerShell):
+   شغّل ملف `prepare_folders.bat` وأعطِه مسار مجلد المشروع (أو ضعه داخل مجلد المشروع وشغّله مباشرة):
+   prepare_folders.bat "D:\path\to\ofra-store-monorepo"
+
+2. على نظام macOS / Linux / Git Bash:
+   bash prepare_folders.sh "/path/to/ofra-store-monorepo"
+
+ملاحظة:
+- السكربتات تنشئ المجلدات الناقصة تلقائياً دون حذف ملفاتك الأخرى في المشروع.
+- تأكد من استبدال البريد التجريبي `admin@ofrastore.com` داخل `supabase/02_rls_admin_hardening.sql` ببريد حساب الإدارة الحقيقي قبل تشغيله في Supabase SQL Editor.

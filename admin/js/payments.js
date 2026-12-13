@@ -1,23 +1,62 @@
+function hydratePaymentAccounts(rawAccounts) {
+    window.state = window.state || {};
+    const list = Array.isArray(rawAccounts) ? rawAccounts : [];
+    window.state.paymentAccounts = list.map(acc => ({
+        name: acc?.name || acc?.bank_name || '',
+        logo: acc?.logo || acc?.logo_url || '',
+        logo_url: acc?.logo_url || acc?.logo || '',
+        account: acc?.account || acc?.account_number || '',
+        account_number: acc?.account_number || acc?.account || '',
+        holder: acc?.holder || acc?.holder_name || '',
+        holder_name: acc?.holder_name || acc?.holder || '',
+    }));
+    renderPaymentAccounts();
+}
+
+function getPaymentAccountsPayload() {
+    const list = Array.isArray(window.state?.paymentAccounts) ? window.state.paymentAccounts : [];
+    return list.map(acc => ({
+        name: acc.name || '',
+        logo: acc.logo_url || acc.logo || '',
+        logo_url: acc.logo_url || acc.logo || '',
+        account: acc.account_number || acc.account || '',
+        account_number: acc.account_number || acc.account || '',
+        holder: acc.holder_name || acc.holder || '',
+        holder_name: acc.holder_name || acc.holder || '',
+    }));
+}
+
 function addAnnouncementItem() {
     const inp = document.getElementById('s_new_announcement_text');
     const val = (inp?.value || '').trim();
     if (!val) return;
-    if (!Array.isArray(state.announcementItems)) state.announcementItems = [];
-    state.announcementItems.push(val);
+    window.state = window.state || {};
+    if (!Array.isArray(window.state.announcementItems)) window.state.announcementItems = [];
+    window.state.announcementItems.push(val);
+    if (typeof announcementItems !== 'undefined' && Array.isArray(announcementItems)) {
+        announcementItems.push(val);
+    }
     inp.value = '';
     renderAnnouncementItems();
 }
 
 function removeAnnouncementItem(index) {
-    if (!Array.isArray(state.announcementItems)) return;
-    state.announcementItems.splice(index, 1);
+    window.state = window.state || {};
+    if (Array.isArray(window.state.announcementItems)) {
+        window.state.announcementItems.splice(index, 1);
+    }
+    if (typeof announcementItems !== 'undefined' && Array.isArray(announcementItems)) {
+        announcementItems.splice(index, 1);
+    }
     renderAnnouncementItems();
 }
 
 function renderAnnouncementItems() {
     const box = document.getElementById('announcementItemsList');
     if (!box) return;
-    const items = Array.isArray(state.announcementItems) ? state.announcementItems : [];
+    const items = Array.isArray(window.state?.announcementItems) && window.state.announcementItems.length
+        ? window.state.announcementItems
+        : (typeof announcementItems !== 'undefined' && Array.isArray(announcementItems) ? announcementItems : []);
     if (!items.length) {
         box.innerHTML = '<span style="font-size:12px;color:#666">لم تُضف نصوص إعلانية متعددة بعد (سيُستخدم النص الإعلاني الأساسي).</span>';
         return;
@@ -37,8 +76,9 @@ function addPaymentAccount() {
     const holder = (document.getElementById('pa_holder')?.value || '').trim();
     if (!name || !account) return showToast('أدخل اسم البنك/المحفظة ورقم الحساب');
 
-    if (!Array.isArray(state.paymentAccounts)) state.paymentAccounts = [];
-    state.paymentAccounts.push({
+    window.state = window.state || {};
+    if (!Array.isArray(window.state.paymentAccounts)) window.state.paymentAccounts = [];
+    window.state.paymentAccounts.push({
         name,
         logo,
         logo_url: logo,
@@ -56,15 +96,17 @@ function addPaymentAccount() {
 }
 
 function removePaymentAccount(index) {
-    if (!Array.isArray(state.paymentAccounts)) return;
-    state.paymentAccounts.splice(index, 1);
+    if (!Array.isArray(window.state?.paymentAccounts)) return;
+    window.state.paymentAccounts.splice(index, 1);
     renderPaymentAccounts();
 }
 
 function renderPaymentAccounts() {
     const box = document.getElementById('paymentAccountsList');
     if (!box) return;
-    const list = Array.isArray(state.paymentAccounts) ? state.paymentAccounts : [];
+    const list = Array.isArray(window.state?.paymentAccounts)
+        ? window.state.paymentAccounts
+        : [];
     if (!list.length) {
         box.innerHTML = '<div style="font-size:12.5px;color:#666">لا توجد حسابات بنكية أو محافظ مضافة بعد.</div>';
         return;
@@ -73,18 +115,13 @@ function renderPaymentAccounts() {
         const logoSrc = acc.logo_url || acc.logo || '';
         const accNum = acc.account_number || acc.account || '';
         const holderName = acc.holder_name || acc.holder || '';
+        const safeLogo = typeof safeUrl === 'function' ? safeUrl(logoSrc) : logoSrc;
         return `
         <div class="channel-item">
             <div>
-                ${safeUrl(logoSrc)
-                ? `<img src="${safeUrl(logoSrc)}" alt="${escapeHtml(acc.name)}" style="width:42px;height:42px;object-fit:contain;border-radius:8px;border:1px solid #e5e5e5;background:#fff" />`
-                : `<span class="badge">${escapeHtml(acc.name)}</span>`}
-            </div>
-            <div>
-                <strong>${escapeHtml(acc.name)}</strong>
-                <div style="font-size:12px;color:#444">رقم الحساب/المحفظة: ${escapeHtml(accNum)}</div>
-            </div>
-            <div style="font-size:12px;color:#666">${holderName ? `المستفيد: ${escapeHtml(holderName)}` : ''}</div>
+                ${safeLogo
+                ? `<img src="${escapeHtml(safeLogo)}" alt="${escapeHtml(acc.name)}" style="width:42px;height:42px;object-fit:contain;border-radius:8px;border:1px solid #e5e5e5;background:#fff" />`
+                : `<span class="badge">${escapeHtml(acc.name)}</span>`} </div> <div> <strong>${escapeHtml(acc.name)}</strong> <div style="font-size:12px;color:#444">رقم الحساب/المحفظة: ${escapeHtml(accNum)}</div> </div> <div style="font-size:12px;color:#666">${holderName ? `المستفيد: ${escapeHtml(holderName)}` : ''}</div>
             <div><button type="button" class="btn btn-danger" onclick="removePaymentAccount(${idx})">حذف</button></div>
         </div>
     `;
@@ -92,19 +129,28 @@ function renderPaymentAccounts() {
 }
 
 async function loadCoupons() {
-    const rows = await sbFetch('coupons?select=*&order=id.desc');
-    const tb = document.getElementById('couponsTable');
-    if (!tb) return;
-    tb.innerHTML = rows.map(c => `
-        <tr>
-            <td><strong>${escapeHtml(c.code)}</strong></td>
-            <td>${c.discount_type === 'percent' ? 'نسبة مئوية (%)' : 'مبلغ ثابت (ر.ي)'}</td>
-            <td>${escapeHtml(c.discount_value)}</td>
-            <td>${escapeHtml(c.used_count ?? 0)}${c.usage_limit ? ` / ${escapeHtml(c.usage_limit)}` : ''}</td>
-            <td>${c.is_active ? '<span class="badge">نشط</span>' : 'معطل'}</td>
-            <td><button class="btn btn-danger" onclick="deleteCoupon('${escapeHtml(String(c.id))}')">حذف</button></td>
-        </tr>
-    `).join('');
+    try {
+        const rows = await sbFetch('coupons?select=*&order=id.desc');
+        const tb = document.getElementById('couponsTable');
+        if (!tb) return;
+        const list = Array.isArray(rows) ? rows : [];
+        if (!list.length) {
+            tb.innerHTML = '<tr><td colspan="6" style="text-align:center;padding:14px;color:#666">لا توجد أكواد خصم حالياً.</td></tr>';
+            return;
+        }
+        tb.innerHTML = list.map(c => `
+            <tr>
+                <td><strong>${escapeHtml(c.code)}</strong></td>
+                <td>${c.discount_type === 'percent' ? 'نسبة مئوية (%)' : 'مبلغ ثابت (ر.ي)'}</td>
+                <td>${escapeHtml(c.discount_value)}</td>
+                <td>${escapeHtml(c.used_count ?? 0)}${c.usage_limit ? ` / ${escapeHtml(c.usage_limit)}` : ''}</td>
+                <td>${c.is_active !== false ? '<span class="badge">نشط</span>' : 'معطل'}</td>
+                <td><button type="button" class="btn btn-danger" onclick="deleteCoupon('${escapeHtml(String(c.id))}')">حذف</button></td>
+            </tr>
+        `).join('');
+    } catch (err) {
+        console.error('loadCoupons error:', err);
+    }
 }
 
 async function addCoupon() {
@@ -137,7 +183,7 @@ async function addCoupon() {
         const el = document.getElementById(id);
         if (el) el.value = '';
     });
-    loadCoupons();
+    await loadCoupons();
 }
 
 async function deleteCoupon(id) {
@@ -147,5 +193,5 @@ async function deleteCoupon(id) {
     });
     if (!res.ok) return showToast('تعذر حذف الكود');
     showToast('تم حذف الكود');
-    loadCoupons();
+    await loadCoupons();
 }

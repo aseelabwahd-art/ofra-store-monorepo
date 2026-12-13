@@ -237,10 +237,19 @@ textarea {
     background: var(--gold-light);
 }
 
-.table-wrap {
-    width: 100%;
+.table-wrap,
+.orders-table-wrap,
+table {
     max-width: 100%;
+}
+
+.table-wrap,
+.table-responsive,
+.table-scroll,
+#ordersTableContainer {
+    width: 100%;
     overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
 }
 
 table {
@@ -252,11 +261,13 @@ table {
 
 th,
 td {
-    padding: 10px 8px;
+    padding: 10px 12px;
     border-bottom: 1px solid var(--border);
     text-align: right;
     vertical-align: middle;
-    word-break: break-word;
+    white-space: nowrap;
+    word-break: keep-all;
+    overflow-wrap: normal;
 }
 
 th {
@@ -375,6 +386,21 @@ th {
     margin-left: 6px;
 }
 
+.admin-modal-backdrop {
+    position: fixed;
+    inset: 0;
+    background: rgba(0, 0, 0, .75);
+    z-index: 200;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    padding: 16px;
+}
+
+.admin-modal-backdrop.open {
+    display: flex;
+}
+
 @media (max-width: 850px) {
     .layout {
         grid-template-columns: 1fr;
@@ -392,5 +418,13 @@ th {
 
     .channel-item {
         grid-template-columns: 1fr;
+    }
+}
+
+@media (max-width: 600px) {
+    table th,
+    table td {
+        padding: 8px 10px;
+        font-size: 12px;
     }
 }

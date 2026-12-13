@@ -1,4 +1,3 @@
-import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
@@ -6,19 +5,40 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/constants/api_constants.dart';
 import '../../../products/presentation/viewmodels/products_viewmodel.dart';
+import '../../data/ofra_order_submit_service.dart';
 import '../../data/order_model.dart';
 import '../../data/order_repository.dart';
+
+const String kSupabaseUrl = String.fromEnvironment(
+  'SUPABASE_URL',
+  defaultValue: '',
+);
+const String kSupabaseAnonKey = String.fromEnvironment(
+  'SUPABASE_ANON_KEY',
+  defaultValue: '',
+);
 
 final orderRepositoryProvider = Provider<OrderRepository>(
   (ref) => OrderRepository(ref.watch(dioProvider)),
 );
+
+final orderSubmitServiceProvider = Provider<OfraOrderSubmitService?>((ref) {
+  if (kSupabaseUrl.trim().isEmpty || kSupabaseAnonKey.trim().isEmpty) {
+    return null;
+  }
+  return OfraOrderSubmitService(
+    supabaseUrl: kSupabaseUrl.trim(),
+    anonKey: kSupabaseAnonKey.trim(),
+    bucket: 'store-media',
+  );
+});
 
 class CheckoutState {
   final String customerName;
   final String phone;
   final String governorate;
   final String addressDetails;
-  final String paymentMethod; // 'cod' | 'transfer_wallet'
+  final String paymentMethod;
   final String receiptUrl;
   final Uint8List? receiptBytes;
   final String? receiptFileName;
@@ -104,18 +124,10 @@ class CheckoutViewModel extends Notifier<CheckoutState> {
       state = state.copyWith(addressDetails: v, clearError: true);
 
   void setReceiptImage({required Uint8List bytes, required String fileName}) {
-    final lower = fileName.toLowerCase();
-    final mime = lower.endsWith('.png')
-        ? 'image/png'
-        : lower.endsWith('.webp')
-        ? 'image/webp'
-        : 'image/jpeg';
-    final dataUri = 'data:$mime;base64,${base64Encode(bytes)}';
-
     state = state.copyWith(
       receiptBytes: bytes,
       receiptFileName: fileName,
-      receiptUrl: dataUri,
+      receiptUrl: '',
       clearError: true,
     );
   }
@@ -132,7 +144,10 @@ class CheckoutViewModel extends Notifier<CheckoutState> {
     state = state.copyWith(
       governorate: gov,
       paymentMethod: nextPayment,
-      clearError: true,
+      errorMessage: (!codAllowed && state.paymentMethod == 'cod')
+          ? 'تم تحويل طريقة الدفع إلى التحويل/المحفظة لأن الدفع عند الاستلام متاح فقط في صنعاء وأمانة العاصمة.'
+          : null,
+      clearError: codAllowed || state.paymentMethod != 'cod',
     );
   }
 
@@ -145,6 +160,25 @@ class CheckoutViewModel extends Notifier<CheckoutState> {
       return;
     }
     state = state.copyWith(paymentMethod: method, clearError: true);
+  }
+
+  String _detectExtension(String? fileName) {
+    final lower = (fileName ?? '').toLowerCase().trim();
+    if (lower.endsWith('.png')) return 'png';
+    if (lower.endsWith('.webp')) return 'webp';
+    if (lower.endsWith('.jpeg')) return 'jpeg';
+    return 'jpg';
+  }
+
+  String _detectMime(String ext) {
+    switch (ext) {
+      case 'png':
+        return 'image/png';
+      case 'webp':
+        return 'image/webp';
+      default:
+        return 'image/jpeg';
+    }
   }
 
   Future<bool> submitOrder() async {
@@ -188,6 +222,23 @@ class CheckoutViewModel extends Notifier<CheckoutState> {
     );
 
     try {
+      String? uploadedReceiptUrl =
+          state.receiptUrl.trim().isEmpty ? null : state.receiptUrl.trim();
+
+      if (state.paymentMethod != 'cod' &&
+          state.receiptBytes != null &&
+          state.receiptBytes!.isNotEmpty) {
+        final uploader = ref.read(orderSubmitServiceProvider);
+        if (uploader != null) {
+          final ext = _detectExtension(state.receiptFileName);
+          uploadedReceiptUrl = await uploader.uploadReceiptBytes(
+            bytes: state.receiptBytes!,
+            fileExtension: ext,
+            mimeType: _detectMime(ext),
+          );
+        }
+      }
+
       final req = CreateOrderRequest(
         customerName: state.customerName,
         phone: state.phone,
@@ -195,9 +246,7 @@ class CheckoutViewModel extends Notifier<CheckoutState> {
         addressDetails: state.addressDetails,
         currency: currency.code,
         paymentMethod: state.paymentMethod,
-        receiptUrl: state.receiptUrl.trim().isEmpty
-            ? null
-            : state.receiptUrl.trim(),
+        receiptUrl: uploadedReceiptUrl,
         items: cartItems
             .map(
               (c) => OrderItemInput(
