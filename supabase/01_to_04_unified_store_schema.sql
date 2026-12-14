@@ -82,7 +82,6 @@ $$;
 -- 3. CORE TABLES & MISSING COLUMNS
 -- ----------------------------------------------------------------------------
 
--- 3.1 store_settings
 create table if not exists public.store_settings (
   id integer primary key default 1,
   store_name_ar text default 'أوفرا ستور',
@@ -181,7 +180,6 @@ insert into public.store_settings (id, store_name_ar, store_name_en)
 values (1, 'أوفرا ستور', 'OFRA STORE')
 on conflict (id) do nothing;
 
--- 3.2 home_sections
 create table if not exists public.home_sections (
   id uuid primary key default gen_random_uuid(),
   parent_section_id uuid references public.home_sections(id) on delete cascade,
@@ -193,7 +191,7 @@ create table if not exists public.home_sections (
   items_limit integer not null default 12,
   display_mode text not null default 'grid',
   marquee_speed integer not null default 28,
-  bg_color text,
+  bg_color text default '#FFFFFF',
   title_color text default '#0D0D0F',
   text_color text default '#0D0D0F',
   font_family text default 'Cairo',
@@ -212,7 +210,7 @@ alter table if exists public.home_sections
   add column if not exists items_limit integer not null default 12,
   add column if not exists display_mode text not null default 'grid',
   add column if not exists marquee_speed integer not null default 28,
-  add column if not exists bg_color text,
+  add column if not exists bg_color text default '#FFFFFF',
   add column if not exists title_color text default '#0D0D0F',
   add column if not exists text_color text default '#0D0D0F',
   add column if not exists font_family text default 'Cairo',
@@ -221,7 +219,6 @@ alter table if exists public.home_sections
   add column if not exists created_at timestamptz not null default now(),
   add column if not exists updated_at timestamptz not null default now();
 
--- 3.3 banners
 create table if not exists public.banners (
   id uuid primary key default gen_random_uuid(),
   section_id uuid references public.home_sections(id) on delete set null,
@@ -284,7 +281,6 @@ alter table if exists public.banners
   add column if not exists created_at timestamptz not null default now(),
   add column if not exists updated_at timestamptz not null default now();
 
--- 3.4 categories
 create table if not exists public.categories (
   id uuid primary key default gen_random_uuid(),
   parent_id uuid references public.categories(id) on delete set null,
@@ -298,6 +294,8 @@ create table if not exists public.categories (
   title_color text default '#0D0D0F',
   text_color text default '#0D0D0F',
   font_family text default 'Cairo',
+  show_categories_bar boolean not null default true,
+  show_brands_bar boolean not null default true,
   sort_order integer not null default 1,
   is_featured boolean not null default false,
   is_active boolean not null default true,
@@ -316,13 +314,14 @@ alter table if exists public.categories
   add column if not exists title_color text default '#0D0D0F',
   add column if not exists text_color text default '#0D0D0F',
   add column if not exists font_family text default 'Cairo',
+  add column if not exists show_categories_bar boolean not null default true,
+  add column if not exists show_brands_bar boolean not null default true,
   add column if not exists sort_order integer not null default 1,
   add column if not exists is_featured boolean not null default false,
   add column if not exists is_active boolean not null default true,
   add column if not exists created_at timestamptz not null default now(),
   add column if not exists updated_at timestamptz not null default now();
 
--- 3.5 brands
 create table if not exists public.brands (
   id uuid primary key default gen_random_uuid(),
   name_ar text not null default '',
@@ -356,7 +355,6 @@ alter table if exists public.brands
   add column if not exists created_at timestamptz not null default now(),
   add column if not exists updated_at timestamptz not null default now();
 
--- 3.6 products
 create table if not exists public.products (
   id uuid primary key default gen_random_uuid(),
   category_id uuid references public.categories(id) on delete set null,
@@ -379,7 +377,7 @@ create table if not exists public.products (
   description_images jsonb not null default '[]'::jsonb,
   variants jsonb not null default '[]'::jsonb,
   has_variants boolean not null default false,
-  tags text[] not null default '{}'::text[],
+  tags jsonb not null default '[]'::jsonb,
   text_color text default '#0D0D0F',
   font_family text default 'Cairo',
   is_featured boolean not null default false,
@@ -408,7 +406,7 @@ alter table if exists public.products
   add column if not exists description_images jsonb not null default '[]'::jsonb,
   add column if not exists variants jsonb not null default '[]'::jsonb,
   add column if not exists has_variants boolean not null default false,
-  add column if not exists tags text[] not null default '{}'::text[],
+  add column if not exists tags jsonb not null default '[]'::jsonb,
   add column if not exists text_color text default '#0D0D0F',
   add column if not exists font_family text default 'Cairo',
   add column if not exists is_featured boolean not null default false,
@@ -416,7 +414,6 @@ alter table if exists public.products
   add column if not exists created_at timestamptz not null default now(),
   add column if not exists updated_at timestamptz not null default now();
 
--- 3.7 coupons
 create table if not exists public.coupons (
   id uuid primary key default gen_random_uuid(),
   code text not null unique,
@@ -437,7 +434,6 @@ alter table if exists public.coupons
   add column if not exists usage_limit integer,
   add column if not exists is_active boolean not null default true;
 
--- 3.8 orders & order_items
 create table if not exists public.orders (
   id uuid primary key default gen_random_uuid(),
   order_number text not null unique,
@@ -493,7 +489,6 @@ alter table if exists public.order_items
   add column if not exists unit_price numeric(14,2) not null default 0,
   add column if not exists total_price numeric(14,2) not null default 0;
 
--- 3.9 policies (unify store_policies if present)
 do $$
 begin
   if to_regclass('public.store_policies') is not null and to_regclass('public.policies') is null then
@@ -524,7 +519,6 @@ alter table if exists public.policies
   add column if not exists is_active boolean not null default true,
   add column if not exists updated_at timestamptz not null default now();
 
--- 3.10 customers & customer_addresses
 create table if not exists public.customers (
   id uuid primary key default gen_random_uuid(),
   full_name text,
@@ -556,7 +550,6 @@ create index if not exists idx_categories_parent on public.categories(parent_id)
 create index if not exists idx_categories_active_sort on public.categories(is_active, sort_order);
 create index if not exists idx_brands_active_sort on public.brands(is_active, sort_order);
 create index if not exists idx_products_active_cat_brand on public.products(is_active, category_id, brand_id);
-create index if not exists idx_products_tags_gin on public.products using gin(tags);
 create index if not exists idx_orders_created_at on public.orders(created_at desc);
 create index if not exists idx_order_items_order_id on public.order_items(order_id);
 create index if not exists idx_customer_addresses_customer on public.customer_addresses(customer_id);
@@ -577,7 +570,6 @@ alter table public.policies enable row level security;
 alter table public.customers enable row level security;
 alter table public.customer_addresses enable row level security;
 
--- Public read access for storefront catalog & settings
 drop policy if exists "public_read_store_settings" on public.store_settings;
 create policy "public_read_store_settings" on public.store_settings for select to anon, authenticated using (true);
 
@@ -602,7 +594,6 @@ create policy "public_read_coupons" on public.coupons for select to anon, authen
 drop policy if exists "public_read_policies" on public.policies;
 create policy "public_read_policies" on public.policies for select to anon, authenticated using (true);
 
--- Public checkout order & order_items creation + coupon usage update
 drop policy if exists "public_insert_orders" on public.orders;
 create policy "public_insert_orders" on public.orders for insert to anon, authenticated with check (true);
 
@@ -612,7 +603,6 @@ create policy "public_insert_order_items" on public.order_items for insert to an
 drop policy if exists "public_update_coupon_usage" on public.coupons;
 create policy "public_update_coupon_usage" on public.coupons for update to anon, authenticated using (is_active = true) with check (true);
 
--- Admin / authenticated management policies
 drop policy if exists "admin_all_store_settings" on public.store_settings;
 create policy "admin_all_store_settings" on public.store_settings for all to authenticated using (true) with check (true);
 
@@ -636,6 +626,8 @@ create policy "admin_all_coupons" on public.coupons for all to authenticated usi
 
 drop policy if exists "admin_read_update_orders" on public.orders;
 create policy "admin_read_update_orders" on public.orders for select to authenticated using (true);
+
+drop policy if exists "admin_update_delete_orders" on public.orders;
 create policy "admin_update_delete_orders" on public.orders for update to authenticated using (true) with check (true);
 
 drop policy if exists "admin_read_order_items" on public.order_items;
@@ -649,3 +641,5 @@ create policy "admin_all_customers" on public.customers for all to authenticated
 
 drop policy if exists "admin_all_customer_addresses" on public.customer_addresses;
 create policy "admin_all_customer_addresses" on public.customer_addresses for all to authenticated using (true) with check (true);
+
+notify pgrst, 'reload schema';

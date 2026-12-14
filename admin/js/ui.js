@@ -1,8 +1,26 @@
 function switchTab(tabName, btnEl) {
-    document.querySelectorAll('.tab-panel').forEach(p => p.classList.add('hidden'));
+    window.__OFRA_ACTIVE_STD_TAB__ = tabName || null;
+
+    if (typeof restoreNormalAdminSectionOnOtherNavClick === 'function') {
+        restoreNormalAdminSectionOnOtherNavClick(tabName);
+    }
+
+    const secEx = document.getElementById('sec-exchange-rates');
+    const secHd = document.getElementById('sec-header-icons');
+    if (secEx) secEx.style.display = 'none';
+    if (secHd) secHd.style.display = 'none';
+
+    document.querySelectorAll('.tab-panel').forEach(p => {
+        p.classList.add('hidden');
+        p.style.display = 'none';
+    });
     document.querySelectorAll('.nav-btn').forEach(b => b.classList.remove('active'));
+
     const panel = document.getElementById('tab-' + tabName);
-    if (panel) panel.classList.remove('hidden');
+    if (panel) {
+        panel.classList.remove('hidden');
+        panel.style.display = 'block';
+    }
     if (btnEl) btnEl.classList.add('active');
 }
 

@@ -215,7 +215,6 @@
   border-color: #0d0d0f;
 }
 
-/* Native Admin Tab Section Styling */
 .ofra-native-admin-section {
   background: #ffffff;
   border: 1px solid #e5e7eb;
@@ -241,7 +240,7 @@
   vertical-align: middle;
 }
 
-/* Hide bottom floating payment receipts bar in Admin */
+/* إخفاء شريط الإيصالات العائم في لوحة التحكم */
 #receiptsFloatingBar,
 .receipts-floating-bar,
 .bottom-receipts-bar,
@@ -250,6 +249,7 @@
 }
 
 @media (max-width: 768px) {
+
   .ofra-customizer-grid,
   .ofra-exchange-grid,
   .ofra-admin-extra-fields {

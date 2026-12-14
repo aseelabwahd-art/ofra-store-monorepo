@@ -41,6 +41,10 @@ class OfraStoreSync {
         return '';
     }
 
+    isSafeHexColor(val) {
+        return /^#([0-9a-fA-F]{3}|[0-9a-fA-F]{4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/.test(String(val || '').trim());
+    }
+
     decodeEntitiesOnce(str) {
         const ta = document.createElement('textarea');
         ta.innerHTML = String(str ?? '');
@@ -126,13 +130,55 @@ class OfraStoreSync {
             this.fetchTable('banners?select=*&is_active=eq.true&order=sort_order.asc.nullslast'),
             this.fetchTable('categories?select=*&is_active=eq.true&order=sort_order.asc.nullslast'),
             this.fetchTable('brands?select=*&is_active=eq.true&order=sort_order.asc.nullslast'),
-            this.fetchTable('policies?select=*&is_active=eq.true&show_in_footer=eq.true&order=sort_order.asc.nullslast'),
+            this.fetchTable('policies?select=*&is_active=eq.true&order=sort_order.asc.nullslast'),
         ]);
 
         const settings = settingsRows[0] || {};
+        this.syncLocalCachesFromSettings(settings);
         this.applyThemeAndIdentity(settings);
 
         return { settings, sections, banners, categories, brands, policies };
+    }
+
+    syncLocalCachesFromSettings(s) {
+        if (!s || typeof s !== 'object') return;
+        const sl = (s.social_links && typeof s.social_links === 'object') ? s.social_links : {};
+
+        // 1. أسعار الصرف (الأولوية للأعمدة المباشرة ثم كائن social_links)
+        const nestedRates = sl.__exchange_rates || {};
+        const sarRate = Number(s.sar_to_yer || nestedRates.sar_to_yer || 0);
+        const usdRate = Number(s.usd_to_yer || nestedRates.usd_to_yer || 0);
+        if (sarRate > 0 || usdRate > 0) {
+            try {
+                localStorage.setItem('ofra_exchange_rates_yer_v1', JSON.stringify({
+                    base_currency: s.base_currency || 'YER',
+                    sar_to_yer: sarRate || 140,
+                    usd_to_yer: usdRate || 530,
+                }));
+            } catch (_) { }
+        }
+
+        // 2. تخصيص أيقونات الرأس ومربع البحث
+        const headerState = {
+            icons: (s.header_icons && Object.keys(s.header_icons).length)
+                ? s.header_icons
+                : (sl.__header_custom && sl.__header_custom.icons) || null,
+            searchBox: (s.search_box && Object.keys(s.search_box).length)
+                ? s.search_box
+                : (sl.__header_custom && sl.__header_custom.searchBox) || null,
+        };
+        if (headerState.icons || headerState.searchBox) {
+            try {
+                localStorage.setItem('ofra_header_custom_v1', JSON.stringify(headerState));
+            } catch (_) { }
+        }
+
+        // 3. بيانات الأقسام الفرعية والوسوم
+        if (Array.isArray(sl.__sections_meta) && sl.__sections_meta.length) {
+            try {
+                localStorage.setItem('ofra_sections_hierarchy_tags_v1', JSON.stringify(sl.__sections_meta));
+            } catch (_) { }
+        }
     }
 
     clearTimers() {
@@ -189,7 +235,7 @@ class OfraStoreSync {
         let q = `products?select=*&is_active=eq.true&order=sku.asc.nullslast,name_ar.asc.nullslast`;
         if (search) {
             const clean = String(search).replace(/[%*,()]/g, '');
-            q += `&or=(name_ar.ilike.*${encodeURIComponent(clean)}*,sku.ilike.*${encodeURIComponent(clean)}*)`;
+            q += `&or=(name_ar.ilike.*${encodeURIComponent(clean)}*,name_en.ilike.*${encodeURIComponent(clean)}*,sku.ilike.*${encodeURIComponent(clean)}*)`;
         }
         if (categoryId) q += `&category_id=eq.${encodeURIComponent(String(categoryId))}`;
         if (brandId) q += `&brand_id=eq.${encodeURIComponent(String(brandId))}`;

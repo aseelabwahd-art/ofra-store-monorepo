@@ -7,6 +7,7 @@ let activeFilter = {
     categoryId: '',
     brandId: '',
     sectionObj: null,
+    subSectionObj: null,
     label: '',
 };
 let selectedProduct = null;
@@ -70,11 +71,14 @@ function resolveStoreNameText(s = {}) {
 }
 
 function getActiveExchangeRates() {
-    const dbRates = storeData.settings && storeData.settings.social_links && storeData.settings.social_links.__exchange_rates;
-    if (dbRates && (Number(dbRates.sar_to_yer) > 0 || Number(dbRates.usd_to_yer) > 0)) {
+    const s = storeData.settings || {};
+    const dbNested = s.social_links && s.social_links.__exchange_rates;
+    const sarDirect = Number(s.sar_to_yer || (dbNested && dbNested.sar_to_yer) || 0);
+    const usdDirect = Number(s.usd_to_yer || (dbNested && dbNested.usd_to_yer) || 0);
+    if (sarDirect > 0 || usdDirect > 0) {
         return {
-            sar_to_yer: Number(dbRates.sar_to_yer) || 140,
-            usd_to_yer: Number(dbRates.usd_to_yer) || 530,
+            sar_to_yer: sarDirect || 140,
+            usd_to_yer: usdDirect || 530,
         };
     }
     try {
@@ -85,7 +89,7 @@ function getActiveExchangeRates() {
                 usd_to_yer: Number(local.usd_to_yer) || 530,
             };
         }
-    } catch (_) {}
+    } catch (_) { }
     return { sar_to_yer: 140, usd_to_yer: 530 };
 }
 
@@ -245,7 +249,8 @@ function openAllProductsView() {
         categoryId: '',
         brandId: '',
         sectionObj: null,
-        label: 'جميع المنتجات',
+        subSectionObj: null,
+        label: currentLang === 'en' ? 'All Products' : 'جميع المنتجات',
     };
     closeDrawer();
     renderAllStorefront();
@@ -260,7 +265,8 @@ function openBrandView(br) {
         categoryId: '',
         brandId: br.id,
         sectionObj: null,
-        label: br.name_ar || br.name_en || 'براند',
+        subSectionObj: null,
+        label: currentLang === 'en' ? (br.name_en || br.name_ar || 'Brand') : (br.name_ar || br.name_en || 'براند'),
     };
     closeDrawer();
     renderAllStorefront();
@@ -283,7 +289,8 @@ function openCategoryView(cat, opts = {}) {
         categoryId: cat.id,
         brandId: '',
         sectionObj: null,
-        label: cat.name_ar || cat.name_en || 'فئة',
+        subSectionObj: null,
+        label: currentLang === 'en' ? (cat.name_en || cat.name_ar || 'Category') : (cat.name_ar || cat.name_en || 'فئة'),
     };
     closeDrawer();
     renderAllStorefront();
@@ -310,7 +317,8 @@ function openSectionView(sec) {
         categoryId: sec.category_id || '',
         brandId: sec.brand_id || '',
         sectionObj: sec,
-        label: sec.title_ar || sec.title_en || 'قسم',
+        subSectionObj: null,
+        label: currentLang === 'en' ? (sec.title_en || sec.title_ar || 'Section') : (sec.title_ar || sec.title_en || 'قسم'),
     };
     closeDrawer();
     renderAllStorefront();
@@ -318,7 +326,8 @@ function openSectionView(sec) {
 }
 
 function selectHomeSection(idx) {
-    const sec = (storeData.sections || [])[idx];
+    const topSecs = (storeData.sections || []).filter(s => !(s.parent_section_id ?? s.parent_id));
+    const sec = topSecs[idx] || (storeData.sections || [])[idx];
     if (sec) openSectionView(sec);
 }
 
@@ -328,39 +337,39 @@ function renderDrawerView() {
     const current = drawerStack[drawerStack.length - 1];
 
     if (current === 'main') {
-        const secs = storeData.sections || [];
+        const secs = (storeData.sections || []).filter(s => !(s.parent_section_id ?? s.parent_id));
         body.innerHTML = `
             <button type="button" class="drawer-nav-item" id="openRootCatsBtn">
                 <span>🗂️</span>
-                <span>فئات المنتجات</span>
+                <span>${currentLang === 'en' ? 'Categories' : 'فئات المنتجات'}</span>
             </button>
 
-            <div class="drawer-group-title">أقسام الواجهة</div>
+            <div class="drawer-group-title">${currentLang === 'en' ? 'Store Sections' : 'أقسام الواجهة'}</div>
             ${secs.map((sec, idx) => `
                 <button type="button" class="drawer-nav-item" onclick="selectHomeSection(${idx})">
                     <span>📌</span>
-                    <span>${storeSync.escapeHtml(sec.title_ar || sec.title_en || 'قسم')}</span>
+                    <span>${storeSync.escapeHtml(currentLang === 'en' ? (sec.title_en || sec.title_ar || 'Section') : (sec.title_ar || sec.title_en || 'قسم'))}</span>
                 </button>
-            `).join('') || '<div style="font-size:12px;color:#777">لا توجد أقسام مضافة</div>'}
+            `).join('') || `<div style="font-size:12px;color:#777">${currentLang === 'en' ? 'No sections' : 'لا توجد أقسام مضافة'}</div>`}
 
             <button type="button" class="drawer-nav-item" onclick="openAllProductsView()">
                 <span>🛍️</span>
-                <span>جميع المنتجات</span>
+                <span>${currentLang === 'en' ? 'All Products' : 'جميع المنتجات'}</span>
             </button>
 
             <button type="button" class="drawer-nav-item" onclick="pushDrawerView('about')">
                 <span>ℹ️</span>
-                <span>عن المتجر</span>
+                <span>${currentLang === 'en' ? 'About Store' : 'عن المتجر'}</span>
             </button>
 
             <button type="button" class="drawer-nav-item" onclick="pushDrawerView('contact')">
                 <span>📞</span>
-                <span>تواصل معنا</span>
+                <span>${currentLang === 'en' ? 'Contact Us' : 'تواصل معنا'}</span>
             </button>
 
             <button type="button" class="drawer-nav-item" onclick="closeDrawer();openCustomerAccountFlow()">
                 <span>👤</span>
-                <span>حسابي</span>
+                <span>${currentLang === 'en' ? 'My Account' : 'حسابي'}</span>
             </button>
         `;
 
@@ -376,7 +385,7 @@ function renderDrawerView() {
 
     if (current.type === 'root_categories') {
         body.innerHTML = `
-            <div style="font-weight:800;font-size:13.5px;margin-bottom:4px">الفئات الرئيسية</div>
+            <div style="font-weight:800;font-size:13.5px;margin-bottom:4px">${currentLang === 'en' ? 'Main Categories' : 'الفئات الرئيسية'}</div>
             <div id="rootCatsListBox" style="display:flex;flex-direction:column;gap:8px"></div>
         `;
         const listBox = document.getElementById('rootCatsListBox');
@@ -386,11 +395,18 @@ function renderDrawerView() {
                 listBox.innerHTML = '<div style="font-size:12px;color:#777">لا توجد فئات رئيسية</div>';
             } else {
                 list.forEach(cat => {
+                    const subs = getSubcategoriesOf(cat.id);
                     const btn = document.createElement('button');
                     btn.type = 'button';
                     btn.className = 'drawer-nav-item';
-                    btn.innerHTML = `<span>📁</span><span>${storeSync.escapeHtml(cat.name_ar || cat.name_en || '')}</span>`;
-                    btn.addEventListener('click', () => handleCategorySelection(cat));
+                    btn.innerHTML = `<span>📁</span><span style="flex:1">${storeSync.escapeHtml(currentLang === 'en' ? (cat.name_en || cat.name_ar || '') : (cat.name_ar || cat.name_en || ''))}</span>${subs.length ? '<span>‹</span>' : ''}`;
+                    btn.addEventListener('click', () => {
+                        if (subs.length) {
+                            pushDrawerView({ type: 'subcategories', parentCategory: cat, items: subs });
+                        } else {
+                            handleCategorySelection(cat);
+                        }
+                    });
                     listBox.appendChild(btn);
                 });
             }
@@ -419,11 +435,18 @@ function renderDrawerView() {
                 subBox.innerHTML = '<div style="font-size:12px;color:#777">لا توجد فئات إضافية</div>';
             } else {
                 subs.forEach(sub => {
+                    const subChildren = getSubcategoriesOf(sub.id);
                     const btn = document.createElement('button');
                     btn.type = 'button';
                     btn.className = 'drawer-nav-item';
-                    btn.innerHTML = `<span>📂</span><span>${storeSync.escapeHtml(sub.name_ar || sub.name_en || '')}</span>`;
-                    btn.addEventListener('click', () => handleCategorySelection(sub));
+                    btn.innerHTML = `<span>📂</span><span style="flex:1">${storeSync.escapeHtml(sub.name_ar || sub.name_en || '')}</span>${subChildren.length ? '<span>‹</span>' : ''}`;
+                    btn.addEventListener('click', () => {
+                        if (subChildren.length) {
+                            pushDrawerView({ type: 'subcategories', parentCategory: sub, items: subChildren });
+                        } else {
+                            handleCategorySelection(sub);
+                        }
+                    });
                     subBox.appendChild(btn);
                 });
             }
@@ -660,6 +683,18 @@ function addSelectedProductToCart() {
     alert('تمت إضافة المنتج إلى السلة');
 }
 
+function getSelectedShippingFee() {
+    const govEl = document.getElementById('co_gov');
+    const gov = String(govEl?.value || '').trim();
+    if (!gov) return 0;
+    const s = storeData.settings || {};
+    const zones = Array.isArray(s.shipping_zones)
+        ? s.shipping_zones
+        : (s.social_links && Array.isArray(s.social_links.__shipping_zones) ? s.social_links.__shipping_zones : []);
+    const matched = zones.find(z => String(z.governorate || z.name || '').trim() === gov);
+    return matched ? Number(matched.fee_yer || matched.price || 0) : 0;
+}
+
 function openCartModal() {
     const saved = getSavedCustomer();
     if (saved) {
@@ -669,6 +704,12 @@ function openCartModal() {
         if (document.getElementById('co_gov') && !document.getElementById('co_gov').value) document.getElementById('co_gov').value = saved.governorate || '';
         if (document.getElementById('co_city') && !document.getElementById('co_city').value) document.getElementById('co_city').value = saved.city || '';
         if (document.getElementById('co_addr') && !document.getElementById('co_addr').value) document.getElementById('co_addr').value = saved.address || '';
+    }
+    const govEl = document.getElementById('co_gov');
+    if (govEl && !govEl.dataset.shippingListenerBound) {
+        govEl.dataset.shippingListenerBound = '1';
+        govEl.addEventListener('change', drawCartBox);
+        govEl.addEventListener('input', drawCartBox);
     }
     storeCheckout.renderPaymentAccounts(storeData.settings, 'checkoutPaymentAccounts');
     drawCartBox();
@@ -698,9 +739,11 @@ function drawCartBox() {
         `).join('');
     }
 
-    const t = storeCheckout.getTotals(0);
+    const shippingFee = getSelectedShippingFee();
+    const t = storeCheckout.getTotals(shippingFee);
     totBox.innerHTML = `
         <div>المجموع الفرعي: <strong>${formatPrice(t.subtotal)}</strong></div>
+        ${shippingFee > 0 ? `<div>رسوم الشحن: <strong>${formatPrice(t.shipping)}</strong></div>` : ''}
         <div>الخصم: <strong>${formatPrice(t.discount)}</strong></div>
         <div style="font-size:15px;margin-top:4px">الإجمالي: <strong>${formatPrice(t.total)}</strong></div>
     `;
@@ -726,6 +769,7 @@ async function handleCheckoutSubmit(e) {
         const cGov = document.getElementById('co_gov')?.value || '';
         const cCity = document.getElementById('co_city')?.value || '';
         const cAddr = document.getElementById('co_addr')?.value || '';
+        const shippingFee = getSelectedShippingFee();
 
         saveCustomerProfile({
             name: cName,
@@ -738,6 +782,7 @@ async function handleCheckoutSubmit(e) {
 
         const fileInp = document.getElementById('co_receipt');
         const receiptFile = fileInp?.files?.[0] || null;
+        const calculatedTotalFormatted = formatPrice(storeCheckout.getTotals(shippingFee).total);
         const order = await storeCheckout.submitOrder({
             customerName: cName,
             customerPhone: cPhone,
@@ -747,14 +792,15 @@ async function handleCheckoutSubmit(e) {
             fullAddress: cAddr,
             paymentMethod: document.getElementById('co_payment')?.value || 'bank_transfer',
             receiptFile,
+            shippingFee,
             currencyCode: currentCurrency,
             customerNote: document.getElementById('co_note')?.value || '',
         });
 
         recordCustomerOrder({
             order_number: order.order_number || `ORD-${Date.now().toString().slice(-6)}`,
-            total: formatPrice(storeCheckout.getTotals(0).total),
-            status: 'قيد التنفيذ',
+            total: calculatedTotalFormatted,
+            status: 'قيد المراجعة',
         });
 
         updateCartBadge();
@@ -808,11 +854,12 @@ function buildSocialHref(rawUrl) {
 
 function collectCustomerChannels(s) {
     const rawChannels = Array.isArray(s.customer_service_channels) ? [...s.customer_service_channels] : [];
+    const whatsappVal = s.contact_whatsapp || s.whatsapp_number || '';
     if (s.contact_phone && !rawChannels.some(c => String(c.type || '').toLowerCase().includes('phone') || String(c.type || '').includes('هاتف'))) {
         rawChannels.unshift({ type: 'phone', label: 'الهاتف', value: s.contact_phone });
     }
-    if (s.whatsapp_number && !rawChannels.some(c => String(c.type || '').toLowerCase().includes('whatsapp') || String(c.type || '').includes('واتساب'))) {
-        rawChannels.push({ type: 'whatsapp', label: 'واتساب المتجر', value: s.whatsapp_number });
+    if (whatsappVal && !rawChannels.some(c => String(c.type || '').toLowerCase().includes('whatsapp') || String(c.type || '').includes('واتساب'))) {
+        rawChannels.push({ type: 'whatsapp', label: 'واتساب المتجر', value: whatsappVal });
     }
     if (s.contact_email && !rawChannels.some(c => String(c.type || '').toLowerCase().includes('email') || String(c.type || '').includes('بريد'))) {
         rawChannels.push({ type: 'email', label: 'مراسلة المتجر', value: s.contact_email });
@@ -925,6 +972,7 @@ function runStoreSearch() {
         categoryId: '',
         brandId: '',
         sectionObj: null,
+        subSectionObj: null,
         label: q ? `نتائج البحث: ${q}` : '',
     };
     renderAllStorefront();
@@ -937,6 +985,7 @@ function goHomeStorefront() {
         categoryId: '',
         brandId: '',
         sectionObj: null,
+        subSectionObj: null,
         label: '',
     };
     const inp = document.getElementById('storeSearchInput');
