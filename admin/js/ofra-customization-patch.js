@@ -1,4 +1,4 @@
-/* OFRA customization patch - Unified v17.1 (Stable Header Icon Swap, Safe Color Picker, Quick-Cart Controls, Official Colored Social Icons, Variants Placement) */
+/* OFRA customization patch - Unified v17.1 (Clean Source of Truth for shared/ofra-customization-patch.js) */
 (function () {
   if (window.__OFRA_PATCH_V17_LOADED__) return;
   window.__OFRA_PATCH_V17_LOADED__ = true;
@@ -91,6 +91,8 @@
   const STORAGE_KEY_SECTIONS_META = 'ofra_sections_hierarchy_tags_v1';
   const STORAGE_KEY_EXCHANGE_RATES = 'ofra_exchange_rates_yer_v1';
   const STORAGE_KEY_SECTION_DISPLAY_PREFS = 'ofra_section_display_prefs_v1';
+
+  const textNodeOrigMap = new WeakMap();
 
   let activePopover = null;
   let observer = null;
@@ -790,8 +792,8 @@
           Array.from(el.childNodes).forEach((node) => {
             if (node === img) return;
             if (node.nodeType === Node.TEXT_NODE) {
-              if (node.textContent && node.textContent.trim() !== '') {
-                node.datasetOfraOrigText = node.textContent;
+              if (node.textContent && node.textContent.trim() !== '' && !textNodeOrigMap.has(node)) {
+                textNodeOrigMap.set(node, node.textContent);
               }
               node.textContent = '';
             } else if (node.nodeType === Node.ELEMENT_NODE) {
@@ -807,8 +809,8 @@
         } else {
           if (img) img.remove();
           Array.from(el.childNodes).forEach((node) => {
-            if (node.nodeType === Node.TEXT_NODE && node.datasetOfraOrigText) {
-              node.textContent = node.datasetOfraOrigText;
+            if (node.nodeType === Node.TEXT_NODE && textNodeOrigMap.has(node)) {
+              node.textContent = textNodeOrigMap.get(node);
             } else if (node.nodeType === Node.ELEMENT_NODE && node.dataset.ofraOrigDisplay !== undefined) {
               if (node.dataset.ofraOrigDisplay) {
                 node.style.display = node.dataset.ofraOrigDisplay;
@@ -1877,6 +1879,38 @@
     });
   }
 
+  function applyExplicitStorefrontSectionsOrderIfConfigured() {
+    if (!isStorefrontPage()) return;
+    const s = (window.storeData && window.storeData.settings) || {};
+    const explicitOrder =
+      (s.social_links && Array.isArray(s.social_links.__sections_order) && s.social_links.__sections_order) ||
+      (Array.isArray(window.OFRA_SECTIONS_ORDER) && window.OFRA_SECTIONS_ORDER) ||
+      null;
+    if (!explicitOrder || !explicitOrder.length) return;
+
+    const container = document.getElementById('homeSectionsContainer') || document.getElementById('dynamicSectionsContainer');
+    if (!container) return;
+
+    const blocks = Array.from(container.querySelectorAll('section.section-block'));
+    if (blocks.length < 2) return;
+
+    const rankMap = new Map(explicitOrder.map((idOrTitle, idx) => [String(idOrTitle).trim(), idx]));
+    const sorted = [...blocks].sort((a, b) => {
+      const idA = String(a.dataset.sectionId || '').trim();
+      const idB = String(b.dataset.sectionId || '').trim();
+      const titleA = String(((a.querySelector('.section-title') && a.querySelector('.section-title').textContent) || '')).trim();
+      const titleB = String(((b.querySelector('.section-title') && b.querySelector('.section-title').textContent) || '')).trim();
+
+      const rA = rankMap.has(idA) ? rankMap.get(idA) : (rankMap.has(titleA) ? rankMap.get(titleA) : 9999);
+      const rB = rankMap.has(idB) ? rankMap.get(idB) : (rankMap.has(titleB) ? rankMap.get(titleB) : 9999);
+      return rA - rB;
+    });
+
+    sorted.forEach((sec) => {
+      if (sec.parentElement === container) container.appendChild(sec);
+    });
+  }
+
   function renderSubSectionsAndTagFilterInStorefront() {
     if (!isStorefrontPage()) return;
     const metaList = getSavedSectionsMeta();
@@ -2068,116 +2102,120 @@
     return val;
   }
 
+  const MOBILE_HEADER_FIT_CSS = `
+    @media (max-width: 768px) {
+      #storeMainHeader.site-header,
+      #stickyTopHeader .site-header {
+        display: flex !important;
+        flex-direction: row !important;
+        align-items: center !important;
+        justify-content: space-between !important;
+        flex-wrap: nowrap !important;
+        gap: 3px !important;
+        width: 100% !important;
+        max-width: 100% !important;
+        padding: 6px 5px !important;
+        overflow: hidden !important;
+        box-sizing: border-box !important;
+      }
+
+      #storeMainHeader .header-group-right,
+      #storeMainHeader .header-group-left {
+        display: flex !important;
+        flex-direction: row !important;
+        align-items: center !important;
+        flex-wrap: nowrap !important;
+        gap: 2px !important;
+        flex: 0 0 auto !important;
+        min-width: 0 !important;
+        max-width: 32vw !important;
+        z-index: 2 !important;
+      }
+
+      #storeMainHeader .hdr-icon-btn {
+        min-width: 24px !important;
+        width: auto !important;
+        max-width: 40px !important;
+        height: 26px !important;
+        min-height: 26px !important;
+        padding: 2px 4px !important;
+        font-size: 9.5px !important;
+        line-height: 1 !important;
+        border-radius: 6px !important;
+        flex: 0 0 auto !important;
+        display: inline-flex !important;
+        align-items: center !important;
+        justify-content: center !important;
+        gap: 1px !important;
+        white-space: nowrap !important;
+        overflow: hidden !important;
+        box-sizing: border-box !important;
+      }
+
+      #storeMainHeader .hdr-icon-btn #cartBadgeCount {
+        font-size: 9px !important;
+        line-height: 1 !important;
+        padding: 0 2px !important;
+      }
+
+      #storeMainHeader .hdr-icon-btn img,
+      #storeMainHeader img.ofra-custom-header-img {
+        width: 14px !important;
+        height: 14px !important;
+        max-width: 14px !important;
+        max-height: 14px !important;
+        object-fit: contain !important;
+      }
+
+      #storeMainHeader .brand-box {
+        flex: 1 1 auto !important;
+        min-width: 0 !important;
+        max-width: 35vw !important;
+        display: flex !important;
+        flex-direction: column !important;
+        align-items: center !important;
+        justify-content: center !important;
+        overflow: hidden !important;
+        position: relative !important;
+        z-index: 1 !important;
+        margin: 0 2px !important;
+        padding: 0 !important;
+        box-sizing: border-box !important;
+      }
+
+      #storeMainHeader .brand-box img,
+      #storeMainHeader #storeLogoImg {
+        width: 100% !important;
+        max-width: 100% !important;
+        height: auto !important;
+        max-height: 30px !important;
+        object-fit: contain !important;
+        display: block !important;
+      }
+
+      #storeMainHeader .brand-box .brand-name {
+        font-size: 9px !important;
+        line-height: 1.15 !important;
+        max-width: 100% !important;
+        white-space: nowrap !important;
+        overflow: hidden !important;
+        text-overflow: ellipsis !important;
+      }
+    }
+  `;
+
   function applyMobileHeaderAntiOverlapLayout() {
     if (!isStorefrontPage()) return;
 
-    const existingStyle = document.getElementById('ofra-mobile-header-fit-css');
-    if (existingStyle) existingStyle.remove();
-
-    const style = document.createElement('style');
-    style.id = 'ofra-mobile-header-fit-css';
-    style.textContent = `
-      @media (max-width: 768px) {
-        #storeMainHeader.site-header,
-        #stickyTopHeader .site-header {
-          display: flex !important;
-          flex-direction: row !important;
-          align-items: center !important;
-          justify-content: space-between !important;
-          flex-wrap: nowrap !important;
-          gap: 3px !important;
-          width: 100% !important;
-          max-width: 100% !important;
-          padding: 6px 5px !important;
-          overflow: hidden !important;
-          box-sizing: border-box !important;
-        }
-
-        #storeMainHeader .header-group-right,
-        #storeMainHeader .header-group-left {
-          display: flex !important;
-          flex-direction: row !important;
-          align-items: center !important;
-          flex-wrap: nowrap !important;
-          gap: 2px !important;
-          flex: 0 0 auto !important;
-          min-width: 0 !important;
-          max-width: 32vw !important;
-          z-index: 2 !important;
-        }
-
-        #storeMainHeader .hdr-icon-btn {
-          min-width: 24px !important;
-          width: auto !important;
-          max-width: 40px !important;
-          height: 26px !important;
-          min-height: 26px !important;
-          padding: 2px 4px !important;
-          font-size: 9.5px !important;
-          line-height: 1 !important;
-          border-radius: 6px !important;
-          flex: 0 0 auto !important;
-          display: inline-flex !important;
-          align-items: center !important;
-          justify-content: center !important;
-          gap: 1px !important;
-          white-space: nowrap !important;
-          overflow: hidden !important;
-          box-sizing: border-box !important;
-        }
-
-        #storeMainHeader .hdr-icon-btn #cartBadgeCount {
-          font-size: 9px !important;
-          line-height: 1 !important;
-          padding: 0 2px !important;
-        }
-
-        #storeMainHeader .hdr-icon-btn img,
-        #storeMainHeader img.ofra-custom-header-img {
-          width: 14px !important;
-          height: 14px !important;
-          max-width: 14px !important;
-          max-height: 14px !important;
-          object-fit: contain !important;
-        }
-
-        #storeMainHeader .brand-box {
-          flex: 1 1 auto !important;
-          min-width: 0 !important;
-          max-width: 35vw !important;
-          display: flex !important;
-          flex-direction: column !important;
-          align-items: center !important;
-          justify-content: center !important;
-          overflow: hidden !important;
-          position: relative !important;
-          z-index: 1 !important;
-          margin: 0 2px !important;
-          padding: 0 !important;
-          box-sizing: border-box !important;
-        }
-
-        #storeMainHeader .brand-box img,
-        #storeMainHeader #storeLogoImg {
-          width: 100% !important;
-          max-width: 100% !important;
-          height: auto !important;
-          max-height: 30px !important;
-          object-fit: contain !important;
-          display: block !important;
-        }
-
-        #storeMainHeader .brand-box .brand-name {
-          font-size: 9px !important;
-          line-height: 1.15 !important;
-          max-width: 100% !important;
-          white-space: nowrap !important;
-          overflow: hidden !important;
-          text-overflow: ellipsis !important;
-        }
-      }
-    `;
-    document.head.appendChild(style);
+    let style = document.getElementById('ofra-mobile-header-fit-css');
+    if (!style) {
+      style = document.createElement('style');
+      style.id = 'ofra-mobile-header-fit-css';
+      style.textContent = MOBILE_HEADER_FIT_CSS;
+      document.head.appendChild(style);
+    } else if (style.textContent !== MOBILE_HEADER_FIT_CSS) {
+      style.textContent = MOBILE_HEADER_FIT_CSS;
+    }
   }
 
   function runAllEnhancements() {
@@ -2189,17 +2227,14 @@
       enhanceInputs();
       enhanceHomeSectionsFormInAdmin();
       integrateNativeAdminSections();
+      applyExplicitStorefrontSectionsOrderIfConfigured();
       renderSubSectionsAndTagFilterInStorefront();
       applyStorefrontMarqueeDirectionAndSpeed();
       applyStorefrontTypographyToTitles();
       applyHeaderStateToDom(null);
       applyQuickCartCardCustomToDom(null);
-      if (typeof placeVariantsBeforeDescriptionInProductView === 'function') {
-        placeVariantsBeforeDescriptionInProductView();
-      }
-      if (typeof applyMobileHeaderAntiOverlapLayout === 'function') {
-        applyMobileHeaderAntiOverlapLayout();
-      }
+      placeVariantsBeforeDescriptionInProductView();
+      applyMobileHeaderAntiOverlapLayout();
       applyOfficialSocialIconsInFooter();
     } finally {
       isRunning = false;
@@ -2223,7 +2258,8 @@
     convertYerAmount,
     getSavedExchangeRates,
     restoreNormalAdminSectionOnOtherNavClick,
-    applyStorefrontMarqueeDirectionAndSpeed
+    applyStorefrontMarqueeDirectionAndSpeed,
+    applyExplicitStorefrontSectionsOrderIfConfigured
   };
   window.restoreNormalAdminSectionOnOtherNavClick = restoreNormalAdminSectionOnOtherNavClick;
 
