@@ -118,20 +118,31 @@ class OfraOrderSubmitService {
     final orderId = created['id'];
     if (orderId != null && items.isNotEmpty) {
       final orderItemsPayload = items.map((it) {
-        final qty = (it['quantity'] as num?)?.toInt() ?? 1;
+        final rawQty = (it['quantity'] as num?)?.toInt() ?? 1;
+        final qty = rawQty < 1 ? 1 : rawQty;
         final unitPrice = (it['unit_price'] as num?)?.toDouble() ?? 0.0;
+        final lineTotal = qty * unitPrice;
+        final nameAr = (it['product_name_ar'] ?? it['product_name'] ?? 'منتج')
+            .toString()
+            .trim();
+        final variantName = it['variant_name'];
         return <String, dynamic>{
           'order_id': orderId,
           'product_id': it['product_id'],
-          'product_name': it['product_name'] ?? 'منتج',
-          'variant_name': it['variant_name'],
+          'variant_id': it['variant_id'],
+          'product_name_ar': nameAr.isEmpty ? 'منتج' : nameAr,
+          'variant_label_ar': variantName,
+          'sku': it['sku'],
+          'image_url': it['image_url'],
           'quantity': qty,
           'unit_price': unitPrice,
-          'total_price': qty * unitPrice,
+          'line_total': lineTotal,
+          'variant_name': variantName,
+          'total_price': lineTotal,
         };
       }).toList();
 
-      await http.post(
+      final itemsRes = await http.post(
         Uri.parse('$_baseUrl/rest/v1/order_items'),
         headers: _headers({
           'Content-Type': 'application/json',
@@ -139,6 +150,12 @@ class OfraOrderSubmitService {
         }),
         body: jsonEncode(orderItemsPayload),
       );
+
+      if (itemsRes.statusCode < 200 || itemsRes.statusCode >= 300) {
+        throw Exception(
+          'Order items creation failed (${itemsRes.statusCode}): ${itemsRes.body}',
+        );
+      }
     }
 
     return created;

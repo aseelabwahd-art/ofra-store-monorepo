@@ -497,24 +497,39 @@ class OfraStoreCheckout {
         const createdOrder = Array.isArray(createdRows) ? createdRows[0] : createdRows;
 
         if (createdOrder && createdOrder.id) {
-            const itemsRows = this.cart.map(it => ({
-                order_id: createdOrder.id,
-                product_id: it.product_id,
-                product_name: it.product_name,
-                variant_name: it.variant_name,
-                quantity: it.quantity,
-                unit_price: it.unit_price,
-                total_price: it.unit_price * it.quantity,
-            }));
+            const itemsRows = this.cart.map(it => {
+                const qty = Math.max(1, Number(it.quantity || 1));
+                const unitPrice = Number(it.unit_price || 0);
+                const lineTotal = unitPrice * qty;
+                return {
+                    order_id: createdOrder.id,
+                    product_id: it.product_id || null,
+                    variant_id: it.variant_id || null,
+                    product_name_ar: String(it.product_name || 'منتج').trim(),
+                    variant_label_ar: it.variant_name || null,
+                    sku: it.sku || null,
+                    image_url: it.image_url || null,
+                    unit_price: unitPrice,
+                    quantity: qty,
+                    line_total: lineTotal,
+                    variant_name: it.variant_name || null,
+                    total_price: lineTotal,
+                };
+            });
 
-            await fetch(`${this.sync.url}/rest/v1/order_items`, {
+            const itemsRes = await fetch(`${this.sync.url}/rest/v1/order_items`, {
                 method: 'POST',
                 headers: this.sync.headers({
                     'Content-Type': 'application/json',
                     Prefer: 'return=minimal',
                 }),
                 body: JSON.stringify(itemsRows),
-            }).catch(() => { });
+            });
+
+            if (!itemsRes.ok) {
+                const itemsErr = await itemsRes.text();
+                throw new Error(`تعذر حفظ عناصر الطلب: ${itemsErr}`);
+            }
         }
 
         if (this.appliedCoupon && this.appliedCoupon.id) {

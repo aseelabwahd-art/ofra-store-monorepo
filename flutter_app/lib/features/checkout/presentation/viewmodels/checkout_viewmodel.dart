@@ -4,8 +4,8 @@ import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/constants/api_constants.dart';
+import '../../../../core/sync/ofra_order_submit_service.dart';
 import '../../../products/presentation/viewmodels/products_viewmodel.dart';
-import '../../data/ofra_order_submit_service.dart';
 import '../../data/order_model.dart';
 import '../../data/order_repository.dart';
 
@@ -222,8 +222,9 @@ class CheckoutViewModel extends Notifier<CheckoutState> {
     );
 
     try {
-      String? uploadedReceiptUrl =
-          state.receiptUrl.trim().isEmpty ? null : state.receiptUrl.trim();
+      String? uploadedReceiptUrl = state.receiptUrl.trim().isEmpty
+          ? null
+          : state.receiptUrl.trim();
 
       if (state.paymentMethod != 'cod' &&
           state.receiptBytes != null &&
