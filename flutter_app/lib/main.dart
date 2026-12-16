@@ -2,6 +2,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'core/theme/app_theme.dart';
+import 'features/auth/presentation/screens/phone_otp_screen.dart';
+import 'features/auth/presentation/viewmodels/auth_viewmodel.dart';
 import 'features/checkout/presentation/screens/checkout_screen.dart';
 import 'features/products/presentation/screens/catalog_screen.dart';
 import 'features/products/presentation/screens/product_details_screen.dart';
@@ -12,13 +14,18 @@ void main() {
   runApp(const ProviderScope(child: OfraStoreApp()));
 }
 
-class OfraStoreApp extends StatelessWidget {
+class OfraStoreApp extends ConsumerWidget {
   const OfraStoreApp({super.key});
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final authState = ref.watch(authViewModelProvider);
+    final isAllowedInStore =
+        authState.step == AuthStep.authenticated ||
+        authState.step == AuthStep.guest;
+
     return MaterialApp(
-      title: 'OFRA STORE | أوفرا ستور',
+      title: 'OFRA STORE',
       debugShowCheckedModeBanner: false,
       theme: AppTheme.lightTheme,
       builder: (context, child) {
@@ -27,7 +34,7 @@ class OfraStoreApp extends StatelessWidget {
           child: child ?? const SizedBox.shrink(),
         );
       },
-      home: const _HomeEntry(),
+      home: isAllowedInStore ? const _HomeEntry() : const PhoneOtpScreen(),
     );
   }
 }
@@ -55,7 +62,6 @@ class _HomeEntry extends StatelessWidget {
     Navigator.of(context).push(
       MaterialPageRoute(
         builder: (_) => CatalogScreen(
-          onOpenCart: () => _openCart(context),
           onOpenProduct: (product) => _openProduct(context, product),
         ),
       ),
