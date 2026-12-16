@@ -140,6 +140,77 @@ class OfraStoreCheckout {
         return { subtotal, discount, shipping: Number(shippingFee || 0), total };
     }
 
+    normalizeAccountNumbers(acc) {
+        if (!acc || typeof acc !== 'object') return [];
+        const entries = [];
+
+        if (Array.isArray(acc.accounts)) {
+            acc.accounts.forEach(item => {
+                if (typeof item === 'string') {
+                    const num = item.trim();
+                    if (num) entries.push({ currency: '', number: num });
+                } else if (item && typeof item === 'object') {
+                    const num = String(item.account_number || item.number || item.account || item.value || '').trim();
+                    const cur = String(item.currency || item.currency_label || '').trim();
+                    if (num) entries.push({ currency: cur, number: num });
+                }
+            });
+        }
+
+        if (!entries.length) {
+            const rawMulti = String(acc.account_number || acc.account || '').trim();
+            if (rawMulti) {
+                const parts = rawMulti.split(/[\n|]+/).map(s => s.trim()).filter(Boolean);
+                const listToParse = parts.length > 1 ? parts : rawMulti.split(/\s*\/\s*/).map(s => s.trim()).filter(Boolean);
+                listToParse.forEach(seg => {
+                    const match = seg.match(/^(.*?)\s*[:\-–]\s*(.+)$/);
+                    if (match && /[0-9]{4,}/.test(match[2])) {
+                        entries.push({ currency: match[1].trim(), number: match[2].trim() });
+                    } else {
+                        entries.push({ currency: String(acc.currency || '').trim(), number: seg });
+                    }
+                });
+            }
+        }
+
+        return entries;
+    }
+
+    async copyAccountText(text, btnEl) {
+        const clean = String(text || '').trim();
+        if (!clean) return;
+        let copied = false;
+        try {
+            if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+                await navigator.clipboard.writeText(clean);
+                copied = true;
+            }
+        } catch (_) { }
+
+        if (!copied) {
+            try {
+                const ta = document.createElement('textarea');
+                ta.value = clean;
+                ta.style.position = 'fixed';
+                ta.style.opacity = '0';
+                document.body.appendChild(ta);
+                ta.focus();
+                ta.select();
+                copied = document.execCommand('copy');
+                ta.remove();
+            } catch (_) { }
+        }
+
+        if (btnEl) {
+            const prev = btnEl.textContent;
+            btnEl.textContent = copied ? '✓' : '!';
+            setTimeout(() => { btnEl.textContent = prev || '📋'; }, 1200);
+        }
+        if (typeof showToast === 'function') {
+            showToast(copied ? `تم نسخ الرقم: ${clean}` : 'تعذر النسخ التلقائي');
+        }
+    }
+
     renderPaymentAccounts(settings, containerId = 'checkoutPaymentAccounts') {
         const box = document.getElementById(containerId);
         if (!box) return;
@@ -149,25 +220,191 @@ class OfraStoreCheckout {
             return;
         }
 
-        box.innerHTML = accounts.map(acc => {
+        if (!document.getElementById('ofra-payment-carousel-style')) {
+            const st = document.createElement('style');
+            st.id = 'ofra-payment-carousel-style';
+            st.textContent = `
+                .ofra-pay-scroll-row {
+                    display: flex;
+                    flex-direction: row;
+                    flex-wrap: nowrap;
+                    gap: 10px;
+                    overflow-x: auto;
+                    overflow-y: hidden;
+                    scroll-snap-type: x mandatory;
+                    -webkit-overflow-scrolling: touch;
+                    padding: 4px 2px 10px;
+                    scrollbar-width: thin;
+                }
+                .ofra-pay-card {
+                    flex: 0 0 calc((100% - 20px) / 3);
+                    min-width: 112px;
+                    max-width: 210px;
+                    scroll-snap-align: start;
+                    border: 1px solid #e5e5e5;
+                    border-radius: 12px;
+                    padding: 10px 8px;
+                    background: #fff;
+                    display: flex;
+                    flex-direction: column;
+                    align-items: center;
+                    text-align: center;
+                    gap: 6px;
+                    box-sizing: border-box;
+                }
+                .ofra-pay-logo {
+                    width: 42px;
+                    height: 42px;
+                    object-fit: contain;
+                    border-radius: 8px;
+                    background: #fafafa;
+                    padding: 2px;
+                }
+                .ofra-pay-name {
+                    font-weight: 800;
+                    font-size: 12.5px;
+                    line-height: 1.3;
+                    color: #111;
+                    word-break: break-word;
+                }
+                .ofra-pay-nums {
+                    width: 100%;
+                    display: flex;
+                    flex-direction: column;
+                    gap: 5px;
+                    margin-top: 2px;
+                }
+                .ofra-pay-num-item {
+                    display: flex;
+                    align-items: center;
+                    justify-content: space-between;
+                    gap: 4px;
+                    background: #f8f8f8;
+                    border: 1px solid #ececec;
+                    border-radius: 7px;
+                    padding: 4px 6px;
+                    font-size: 11px;
+                }
+                .ofra-pay-num-meta {
+                    display: flex;
+                    flex-direction: column;
+                    align-items: flex-start;
+                    min-width: 0;
+                    flex: 1;
+                }
+                .ofra-pay-cur {
+                    font-size: 10px;
+                    font-weight: 700;
+                    color: #8c6239;
+                    line-height: 1.2;
+                }
+                .ofra-pay-val {
+                    font-weight: 800;
+                    color: #111;
+                    direction: ltr;
+                    unicode-bidi: isolate;
+                    overflow: hidden;
+                    text-overflow: ellipsis;
+                    white-space: nowrap;
+                    max-width: 100%;
+                }
+                .ofra-pay-copy-btn {
+                    flex: 0 0 auto;
+                    border: 1px solid #d4af37;
+                    background: #fffdf5;
+                    color: #111;
+                    border-radius: 6px;
+                    padding: 2px 6px;
+                    font-size: 11px;
+                    font-weight: 700;
+                    cursor: pointer;
+                    line-height: 1.3;
+                }
+                .ofra-pay-holder {
+                    font-size: 10.5px;
+                    color: #666;
+                    line-height: 1.3;
+                    word-break: break-word;
+                }
+            `;
+            document.head.appendChild(st);
+        }
+
+        box.innerHTML = '';
+        const row = document.createElement('div');
+        row.className = 'ofra-pay-scroll-row';
+
+        accounts.forEach(acc => {
             const rawLogo = acc.logo_url || acc.logo || '';
-            const rawAcc = acc.account_number || acc.account || '';
-            const rawHolder = acc.holder_name || acc.holder || '';
             const logoUrl = this.safeUrl(rawLogo);
             const name = this.escapeHtml(acc.name || '');
-            const accNum = this.escapeHtml(rawAcc);
-            const holder = this.escapeHtml(rawHolder);
-            return `
-      <div style="display:flex;align-items:center;gap:10px;padding:10px;border:1px solid #e5e5e5;border-radius:10px;margin-bottom:8px;background:#fff">
-        ${logoUrl ? `<img src="${logoUrl}" alt="${name}" style="width:40px;height:40px;object-fit:contain;border-radius:8px" />` : ''}
-        <div style="flex:1">
-          <div style="font-weight:800">${name}</div>
-          <div style="font-size:13px;color:#333">رقم الحساب / المحفظة: <strong>${accNum}</strong></div>
-          ${holder ? `<div style="font-size:12px;color:#666">المستفيد: ${holder}</div>` : ''}
-        </div>
-      </div>
-    `;
-        }).join('');
+            const holder = this.escapeHtml(acc.holder_name || acc.holder || '');
+            const numEntries = this.normalizeAccountNumbers(acc);
+
+            const card = document.createElement('div');
+            card.className = 'ofra-pay-card';
+
+            if (logoUrl) {
+                const img = document.createElement('img');
+                img.className = 'ofra-pay-logo';
+                img.src = logoUrl;
+                img.alt = name;
+                card.appendChild(img);
+            }
+
+            const titleEl = document.createElement('div');
+            titleEl.className = 'ofra-pay-name';
+            titleEl.textContent = acc.name || '';
+            card.appendChild(titleEl);
+
+            const numsBox = document.createElement('div');
+            numsBox.className = 'ofra-pay-nums';
+
+            numEntries.forEach(entry => {
+                const itemEl = document.createElement('div');
+                itemEl.className = 'ofra-pay-num-item';
+
+                const metaEl = document.createElement('div');
+                metaEl.className = 'ofra-pay-num-meta';
+                if (entry.currency) {
+                    const curEl = document.createElement('span');
+                    curEl.className = 'ofra-pay-cur';
+                    curEl.textContent = entry.currency;
+                    metaEl.appendChild(curEl);
+                }
+                const valEl = document.createElement('span');
+                valEl.className = 'ofra-pay-val';
+                valEl.textContent = entry.number;
+                metaEl.appendChild(valEl);
+
+                const copyBtn = document.createElement('button');
+                copyBtn.type = 'button';
+                copyBtn.className = 'ofra-pay-copy-btn';
+                copyBtn.title = 'نسخ الرقم';
+                copyBtn.textContent = '📋';
+                copyBtn.addEventListener('click', (ev) => {
+                    ev.stopPropagation();
+                    this.copyAccountText(entry.number, copyBtn);
+                });
+
+                itemEl.appendChild(metaEl);
+                itemEl.appendChild(copyBtn);
+                numsBox.appendChild(itemEl);
+            });
+
+            card.appendChild(numsBox);
+
+            if (holder) {
+                const holderEl = document.createElement('div');
+                holderEl.className = 'ofra-pay-holder';
+                holderEl.textContent = `المستفيد: ${acc.holder_name || acc.holder || ''}`;
+                card.appendChild(holderEl);
+            }
+
+            row.appendChild(card);
+        });
+
+        box.appendChild(row);
     }
 
     async uploadReceipt(file) {

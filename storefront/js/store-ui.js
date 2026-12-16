@@ -19,6 +19,15 @@ let drawerStack = ['main'];
 const CUSTOMER_PROFILE_KEY = 'ofra_customer_profile_v1';
 const CUSTOMER_ORDERS_KEY = 'ofra_customer_orders_v1';
 
+const ORDER_STATUS_LABELS = {
+    pending_review: 'قيد المراجعة',
+    confirmed: 'مؤكد',
+    preparing: 'قيد التجهيز',
+    shipped: 'تم الشحن',
+    delivered: 'تم التسليم',
+    cancelled: 'ملغي',
+};
+
 const SOCIAL_SVG_MAP = {
     facebook: `<svg viewBox="0 0 24 24" fill="#1877F2" aria-hidden="true"><path d="M22 12a10 10 0 1 0-11.56 9.88v-6.99H7.9V12h2.54V9.8c0-2.5 1.49-3.89 3.77-3.89 1.09 0 2.24.2 2.24.2v2.46h-1.26c-1.24 0-1.63.77-1.63 1.56V12h2.78l-.44 2.89h-2.34v6.99A10 10 0 0 0 22 12Z"/></svg>`,
     instagram: `<svg viewBox="0 0 24 24" fill="none" stroke="#E4405F" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4"/><circle cx="17.5" cy="6.5" r="1" fill="#E4405F" stroke="none"/></svg>`,
@@ -27,6 +36,38 @@ const SOCIAL_SVG_MAP = {
     youtube: `<svg viewBox="0 0 24 24" fill="#FF0000" aria-hidden="true"><path d="M23 12s0-3.85-.49-5.67a2.94 2.94 0 0 0-2.07-2.07C18.62 3.77 12 3.77 12 3.77s-6.62 0-8.44.49a2.94 2.94 0 0 0-2.07 2.07C1 8.15 1 12 1 12s0 3.85.49 5.67a2.94 2.94 0 0 0 2.07 2.07c1.82.49 8.44.49 8.44.49s6.62 0 8.44-.49a2.94 2.94 0 0 0 2.07-2.07C23 15.85 23 12 23 12ZM9.75 15.02V8.98L15.5 12l-5.75 3.02Z"/></svg>`,
     x: `<svg viewBox="0 0 24 24" fill="#FFFFFF" aria-hidden="true"><path d="M18.24 2H21l-6.56 7.5L22 22h-6.08l-4.76-6.23L5.7 22H2.93l7.02-8.03L2 2h6.23l4.3 5.69L18.24 2Zm-1.07 18.2h1.53L7.4 3.7H5.76l11.41 16.5Z"/></svg>`,
 };
+
+function getSafeStoreSbConfig() {
+    const sbUrl = (typeof STORE_SB_URL !== 'undefined' && STORE_SB_URL)
+        ? String(STORE_SB_URL).trim().replace(/\/+$/, '')
+        : (typeof window !== 'undefined' && window.STORE_SB_URL ? String(window.STORE_SB_URL).trim().replace(/\/+$/, '') : '');
+    const sbKey = (typeof STORE_SB_KEY !== 'undefined' && STORE_SB_KEY)
+        ? String(STORE_SB_KEY).trim()
+        : (typeof window !== 'undefined' && window.STORE_SB_KEY ? String(window.STORE_SB_KEY).trim() : '');
+    return { sbUrl, sbKey };
+}
+
+function normalizeOrderStatusLabel(rawStatus) {
+    const key = String(rawStatus || '').trim().toLowerCase();
+    if (ORDER_STATUS_LABELS[key]) return ORDER_STATUS_LABELS[key];
+    const trimmed = String(rawStatus || '').trim();
+    if (!trimmed) return 'قيد المراجعة';
+    if (trimmed === 'قيد التنفيذ') return 'قيد التجهيز';
+    return trimmed;
+}
+
+function formatOrderTotalDisplay(orderRow, fallbackTotal) {
+    if (orderRow && orderRow.total_amount != null && orderRow.total_amount !== '') {
+        const curr = orderRow.currency_code || currentCurrency || 'YER';
+        const num = Number(orderRow.total_amount);
+        if (!Number.isNaN(num)) {
+            if (curr === 'SAR') return `${num.toFixed(2)} ر.س`;
+            if (curr === 'USD') return `${num.toFixed(2)} $`;
+            return `${Math.round(num).toLocaleString()} ر.ي`;
+        }
+    }
+    return fallbackTotal || '';
+}
 
 function getSavedCustomer() {
     try {
@@ -57,10 +98,89 @@ function recordCustomerOrder(orderObj) {
     const list = getSavedOrders();
     list.unshift({
         ...orderObj,
-        status: orderObj.status || 'قيد المراجعة',
+        status: normalizeOrderStatusLabel(orderObj.status || 'قيد المراجعة'),
         created_at: orderObj.created_at || new Date().toLocaleString('ar-YE'),
     });
     localStorage.setItem(CUSTOMER_ORDERS_KEY, JSON.stringify(list));
+}
+
+async function fetchCustomerOrdersFromSupabase(profile) {
+    const localOrders = getSavedOrders();
+    const { sbUrl, sbKey } = getSafeStoreSbConfig();
+    if (!sbUrl || !sbKey) {
+        return localOrders.map(o => ({ ...o, status: normalizeOrderStatusLabel(o.status) }));
+    }
+
+    const activeProfile = profile || getSavedCustomer() || {};
+    const email = String(activeProfile.email || '').trim();
+    const phone = String(activeProfile.phone || '').trim();
+    const orderNumbers = localOrders.map(o => String(o.order_number || '').trim()).filter(Boolean);
+
+    const conditions = [];
+    if (email) conditions.push(`customer_email.ilike.${encodeURIComponent(email)}`);
+    if (phone) conditions.push(`customer_phone.eq.${encodeURIComponent(phone)}`);
+    if (orderNumbers.length) {
+        const cleanNums = orderNumbers.map(n => `"${n.replace(/"/g, '')}"`).join(',');
+        conditions.push(`order_number.in.(${cleanNums})`);
+    }
+
+    if (!conditions.length) {
+        return localOrders.map(o => ({ ...o, status: normalizeOrderStatusLabel(o.status) }));
+    }
+
+    try {
+        const queryOr = conditions.length > 1 ? `or=(${conditions.join(',')})` : conditions[0];
+        const url = `${sbUrl}/rest/v1/orders?select=*&${queryOr}&order=created_at.desc`;
+        const res = await fetch(url, {
+            headers: {
+                apikey: sbKey,
+                Authorization: `Bearer ${sbKey}`,
+            },
+        });
+
+        if (!res.ok) {
+            return localOrders.map(o => ({ ...o, status: normalizeOrderStatusLabel(o.status) }));
+        }
+
+        const remoteRows = await res.json();
+        if (!Array.isArray(remoteRows)) {
+            return localOrders.map(o => ({ ...o, status: normalizeOrderStatusLabel(o.status) }));
+        }
+
+        const localByNum = new Map(localOrders.map(o => [String(o.order_number || '').trim(), o]));
+        const remoteByNum = new Map(remoteRows.map(r => [String(r.order_number || '').trim(), r]));
+
+        const merged = remoteRows.map(r => {
+            const num = String(r.order_number || '').trim();
+            const prev = localByNum.get(num) || {};
+            const rawStatus = r.order_status || r.status || prev.raw_status || prev.status || 'pending_review';
+            return {
+                id: r.id,
+                order_number: num || prev.order_number || '',
+                status: normalizeOrderStatusLabel(rawStatus),
+                raw_status: rawStatus,
+                total: formatOrderTotalDisplay(r, prev.total),
+                created_at: r.created_at
+                    ? new Date(r.created_at).toLocaleString('ar-YE')
+                    : (prev.created_at || ''),
+            };
+        });
+
+        localOrders.forEach(lo => {
+            const num = String(lo.order_number || '').trim();
+            if (num && !remoteByNum.has(num)) {
+                merged.push({
+                    ...lo,
+                    status: normalizeOrderStatusLabel(lo.status),
+                });
+            }
+        });
+
+        localStorage.setItem(CUSTOMER_ORDERS_KEY, JSON.stringify(merged));
+        return merged;
+    } catch (_) {
+        return localOrders.map(o => ({ ...o, status: normalizeOrderStatusLabel(o.status) }));
+    }
 }
 
 function resolveStoreNameText(s = {}) {
@@ -155,12 +275,14 @@ function applySettingsToHeader(s = {}) {
         clearInterval(announcementTimer);
         announcementTimer = null;
     }
-    if (storeSync.announcementTimer) {
+    if (typeof storeSync !== 'undefined' && storeSync.announcementTimer) {
         clearInterval(storeSync.announcementTimer);
         storeSync.announcementTimer = null;
     }
 
-    storeSync.applyThemeAndIdentity(s);
+    if (typeof storeSync !== 'undefined' && typeof storeSync.applyThemeAndIdentity === 'function') {
+        storeSync.applyThemeAndIdentity(s);
+    }
     applyButtonAndIconControls(s);
 
     const annBar = document.getElementById('storeAnnouncementBar');
@@ -533,22 +655,23 @@ function handleCustomerSignupSubmit(e) {
     renderCustomerDashboard(profile);
 }
 
-function renderCustomerDashboard(profile) {
+async function renderCustomerDashboard(profile) {
     const box = document.getElementById('accountModalContent');
     if (!box) return;
-    const orders = getSavedOrders();
+    const activeProfile = profile || getSavedCustomer() || {};
+    const orders = await fetchCustomerOrdersFromSupabase(activeProfile);
 
     box.innerHTML = `
         <div class="modal-top">
-            <strong>حساب العميل: ${storeSync.escapeHtml(profile.name || '')}</strong>
+            <strong>حساب العميل: ${storeSync.escapeHtml(activeProfile.name || '')}</strong>
             <button class="btn btn-outline" onclick="closeModal('accountModal')">✕</button>
         </div>
 
         <div style="padding:12px;background:#f7f7f7;border-radius:12px;font-size:13px;display:grid;gap:6px">
-            <div><strong>الاسم:</strong> ${storeSync.escapeHtml(profile.name || '—')}</div>
-            <div><strong>الهاتف:</strong> ${storeSync.escapeHtml(profile.phone || '—')}</div>
-            <div><strong>البريد الإلكتروني:</strong> ${storeSync.escapeHtml(profile.email || '—')}</div>
-            <div><strong>العنوان:</strong> ${storeSync.escapeHtml([profile.governorate, profile.city, profile.address].filter(Boolean).join(' - ') || '—')}</div>
+            <div><strong>الاسم:</strong> ${storeSync.escapeHtml(activeProfile.name || '—')}</div>
+            <div><strong>الهاتف:</strong> ${storeSync.escapeHtml(activeProfile.phone || '—')}</div>
+            <div><strong>البريد الإلكتروني:</strong> ${storeSync.escapeHtml(activeProfile.email || '—')}</div>
+            <div><strong>العنوان:</strong> ${storeSync.escapeHtml([activeProfile.governorate, activeProfile.city, activeProfile.address].filter(Boolean).join(' - ') || '—')}</div>
             <div style="display:flex;gap:8px;margin-top:6px;flex-wrap:wrap">
                 <button type="button" class="btn btn-outline" onclick="openCustomerAccountFlow(true)">تعديل البيانات والعناوين</button>
                 <button type="button" class="btn btn-gold" onclick="closeModal('accountModal');openCartModal()">السلة وإتمام الطلب</button>
@@ -556,17 +679,24 @@ function renderCustomerDashboard(profile) {
         </div>
 
         <div style="margin-top:16px">
-            <strong style="display:block;margin-bottom:8px">الطلبات السابقة والحالية (${orders.length})</strong>
-            ${orders.length ? orders.map(ord => `
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
+                <strong>الطلبات السابقة والحالية (${orders.length})</strong>
+                <button type="button" class="btn btn-outline" style="padding:4px 10px;font-size:12px" onclick="renderCustomerDashboard(getSavedCustomer())">تحديث الحالة</button>
+            </div>
+            ${orders.length ? orders.map(ord => {
+        const statusLabel = normalizeOrderStatusLabel(ord.status);
+        const isCancelled = ord.raw_status === 'cancelled' || statusLabel === 'ملغي';
+        return `
                 <div style="border:1px solid #e6e6e6;border-radius:10px;padding:10px;margin-bottom:8px;font-size:12.5px">
                     <div style="display:flex;justify-content:space-between;font-weight:800">
                         <span>طلب #${storeSync.escapeHtml(ord.order_number || '')}</span>
-                        <span style="color:var(--primary-color)">${storeSync.escapeHtml(ord.status || 'قيد المراجعة')}</span>
+                        <span style="color:${isCancelled ? '#b91c1c' : 'var(--primary-color)'}">${storeSync.escapeHtml(statusLabel)}</span>
                     </div>
                     <div style="color:#666;margin-top:4px">${storeSync.escapeHtml(ord.created_at || '')}</div>
                     ${ord.total ? `<div style="margin-top:4px">الإجمالي: <strong>${storeSync.escapeHtml(String(ord.total))}</strong></div>` : ''}
                 </div>
-            `).join('') : '<div style="padding:10px;background:#fafafa;border-radius:10px;font-size:12.5px;color:#666">لا توجد طلبات مسجلة بعد.</div>'}
+            `;
+    }).join('') : '<div style="padding:10px;background:#fafafa;border-radius:10px;font-size:12.5px;color:#666">لا توجد طلبات مسجلة بعد.</div>'}
         </div>
     `;
 }
@@ -622,7 +752,17 @@ function drawProductModal() {
         <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:16px">
             <div>
                 ${imgs[0] ? `<img id="modalMainProductImg" src="${storeSync.safeUrl(imgs[0])}" style="width:100%;max-height:300px;object-fit:cover;border-radius:12px" />` : ''}
-                <div id="modalThumbsRow" style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px"></div>
+                <div style="display:flex;gap:8px;align-items:center;margin-top:10px">
+                    <button type="button" id="addToCartBtn" class="btn btn-gold add-cart-btn" style="flex:1;padding:10px" onclick="addSelectedProductToCart(false)">إضافة إلى السلة</button>
+                    <button type="button" id="buyNowBtn" class="btn btn-outline buy-now-btn" style="flex:1;padding:10px" onclick="buyNowSelectedProduct()">شراء الآن</button>
+                </div>
+                <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:10px;margin-top:10px">
+                    <div id="modalThumbsRow" style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;flex:1"></div>
+                    <div style="display:flex;gap:6px;align-items:center;flex-shrink:0">
+                        <label style="font-size:12.5px;font-weight:700;margin:0">الكمية:</label>
+                        <input type="number" min="1" value="${selectedQty}" onchange="selectedQty=Math.max(1,Number(this.value||1))" style="width:74px;padding:7px 8px;border:1px solid #ccc;border-radius:8px;text-align:center" />
+                    </div>
+                </div>
             </div>
             <div>
                 <div style="font-size:18px;font-weight:800;margin-bottom:8px">${formatPrice(priceVal)}</div>
@@ -639,10 +779,6 @@ function drawProductModal() {
                         </div>
                     </div>
                 ` : ''}
-                <div style="display:flex;gap:8px;align-items:center;margin-top:14px">
-                    <input type="number" min="1" value="${selectedQty}" onchange="selectedQty=Math.max(1,Number(this.value||1))" style="width:74px;padding:8px;border:1px solid #ccc;border-radius:8px" />
-                    <button type="button" class="btn btn-gold" style="flex:1;padding:10px" onclick="addSelectedProductToCart()">إضافة إلى السلة</button>
-                </div>
             </div>
         </div>
         ${suggestions.length ? `
@@ -673,6 +809,12 @@ function drawProductModal() {
     if (sugGrid) {
         suggestions.forEach(s => sugGrid.appendChild(renderProductCard(s)));
     }
+}
+
+function buyNowSelectedProduct() {
+    if (!selectedProduct) return;
+    addSelectedProductToCart(true);
+    openCartModal();
 }
 
 function addSelectedProductToCart() {
@@ -800,7 +942,8 @@ async function handleCheckoutSubmit(e) {
         recordCustomerOrder({
             order_number: order.order_number || `ORD-${Date.now().toString().slice(-6)}`,
             total: calculatedTotalFormatted,
-            status: 'قيد المراجعة',
+            status: normalizeOrderStatusLabel(order.order_status || 'pending_review'),
+            raw_status: order.order_status || 'pending_review',
         });
 
         updateCartBadge();
@@ -993,6 +1136,29 @@ function goHomeStorefront() {
     renderAllStorefront();
 }
 
+(function subscribeCustomerOrderUpdates() {
+    const { sbUrl, sbKey } = getSafeStoreSbConfig();
+    if (!sbUrl || !sbKey) return;
+    if (typeof window.supabase === 'undefined' || typeof window.supabase.createClient !== 'function') return;
+    const client = window.supabase.createClient(sbUrl, sbKey);
+    client
+        .channel('storefront-customer-orders-realtime')
+        .on(
+            'postgres_changes',
+            { event: 'UPDATE', schema: 'public', table: 'orders' },
+            async () => {
+                const profile = getSavedCustomer();
+                const modalOpen = document.getElementById('accountModal')?.classList.contains('open');
+                if (profile && modalOpen) {
+                    await renderCustomerDashboard(profile);
+                } else if (profile) {
+                    await fetchCustomerOrdersFromSupabase(profile);
+                }
+            }
+        )
+        .subscribe();
+})();
+
 (async function initStore() {
     document.documentElement.lang = currentLang;
     document.documentElement.dir = currentLang === 'ar' ? 'rtl' : 'ltr';
@@ -1000,9 +1166,12 @@ function goHomeStorefront() {
     if (langBtn) langBtn.textContent = currentLang === 'ar' ? 'EN' : 'AR';
     syncCurrencyUi();
     updateCartBadge();
-    if (STORE_SB_URL && STORE_SB_KEY) {
+    const { sbUrl, sbKey } = getSafeStoreSbConfig();
+    if (sbUrl && sbKey && typeof storeSync !== 'undefined' && typeof storeSync.loadAll === 'function') {
         storeData = await storeSync.loadAll();
         applySettingsToHeader(storeData.settings || {});
     }
-    await renderAllStorefront();
+    if (typeof renderAllStorefront === 'function') {
+        await renderAllStorefront();
+    }
 })();

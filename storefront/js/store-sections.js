@@ -39,16 +39,14 @@ function readLocalMarqueePref(secId) {
     }
 }
 
-function normalizeMarqueeSpeedValue(rawSpeed, fallback = 25) {
+function normalizeMarqueeSpeedValue(rawSpeed, fallback = 15) {
     const num = Number(rawSpeed);
     if (!Number.isFinite(num) || num <= 0) return fallback;
-    const clamped = Math.max(1, Math.min(200, num));
-    const durationSec = 1800 / (clamped + 19);
-    return Number(Math.max(4, Math.min(140, durationSec)).toFixed(2));
+    return Number(Math.max(3, Math.min(120, num)).toFixed(2));
 }
 
 function getStorefrontSectionLayout(sec) {
-    const fallback = { display_mode: 'grid', marquee_speed: 25 };
+    const fallback = { display_mode: 'grid', marquee_speed: 15 };
     if (!sec) return fallback;
 
     const pref = readLocalMarqueePref(sec.id);
@@ -62,16 +60,18 @@ function getStorefrontSectionLayout(sec) {
     const modeStr = String(rawMode).trim().toLowerCase();
     let normalizedMode = 'grid';
     if (
+        modeStr === 'marquee' ||
+        modeStr === 'marquee_ltr' ||
+        modeStr === 'marquee_rtl' ||
         modeStr.includes('marquee') ||
         modeStr.includes('auto') ||
-        modeStr.includes('scroll') ||
-        modeStr.includes('متحرك') ||
         modeStr.includes('تمرير')
     ) {
-        normalizedMode = 'marquee_ltr';
+        normalizedMode = 'marquee';
     } else if (
+        modeStr === 'horizontal' ||
+        modeStr === 'horizontal_scroll' ||
         modeStr.includes('horizontal') ||
-        modeStr.includes('hand') ||
         modeStr.includes('سحب') ||
         modeStr.includes('أفقي')
     ) {
@@ -82,13 +82,12 @@ function getStorefrontSectionLayout(sec) {
         sec.marquee_speed ??
         sec.scroll_speed ??
         sec.speed_sec ??
-        sec.speed ??
-        (pref && (pref.marquee_speed ?? pref.scroll_speed ?? pref.speed)) ??
-        25;
+        (pref && (pref.marquee_speed ?? pref.scroll_speed)) ??
+        15;
 
     return {
         display_mode: normalizedMode,
-        marquee_speed: normalizeMarqueeSpeedValue(rawSpeed, 25),
+        marquee_speed: normalizeMarqueeSpeedValue(rawSpeed, 15),
     };
 }
 
@@ -144,6 +143,34 @@ function ensureMarqueeLtrKeyframes() {
             min-width: 86px !important;
             max-width: 86px !important;
         }
+        .ofra-sub-sections-bar {
+            display: flex !important;
+            flex-direction: row !important;
+            flex-wrap: nowrap !important;
+            gap: 8px;
+            overflow-x: auto !important;
+            padding: 6px 2px 12px;
+            margin-bottom: 10px;
+            scrollbar-width: thin;
+            -webkit-overflow-scrolling: touch;
+        }
+        .ofra-sub-section-chip {
+            flex: 0 0 auto !important;
+            padding: 7px 15px;
+            border-radius: 999px;
+            border: 1px solid var(--primary-color, #C6A15B);
+            background: #ffffff;
+            color: #111111;
+            font-weight: 700;
+            font-size: 13px;
+            cursor: pointer;
+            white-space: nowrap;
+            transition: all .2s ease;
+        }
+        .ofra-sub-section-chip.active {
+            background: var(--primary-color, #C6A15B);
+            color: #111111;
+        }
         @media (max-width: 600px) {
             .section-block .section-marquee-track > .prod-card,
             .section-block .section-marquee-track > .product-card {
@@ -196,7 +223,9 @@ function getSubSectionsForParent(parentSec) {
     if (!parentSec || parentSec.id == null) return [];
     const pid = String(parentSec.id);
     return sortEntitiesByOrder(
-        (storeData.sections || []).filter(s => s && String(s.id) !== pid && getSectionParentId(s) === pid)
+        (storeData.sections || []).filter(s =>
+            s && s.is_active !== false && String(s.id) !== pid && getSectionParentId(s) === pid
+        )
     );
 }
 
@@ -311,7 +340,7 @@ function getBrandsForSection(sec) {
     if (!sec) return [];
     const secId = String(sec.id);
     const linked = sortEntitiesByOrder((storeData.brands || []).filter(br => {
-        if (!br) return false;
+        if (!br || br.is_active === false) return false;
         if (Array.isArray(br.home_section_ids) && br.home_section_ids.map(String).includes(secId)) return true;
         if (Array.isArray(sec.brand_ids) && sec.brand_ids.map(String).includes(String(br.id))) return true;
         if (sec.brand_id && String(br.id) === String(sec.brand_id)) return true;
@@ -319,7 +348,7 @@ function getBrandsForSection(sec) {
     }));
     if (linked.length) return linked;
     if (String(sec.section_type || '').toLowerCase() === 'brands') {
-        return sortEntitiesByOrder(storeData.brands || []);
+        return sortEntitiesByOrder((storeData.brands || []).filter(b => b && b.is_active !== false));
     }
     return [];
 }
@@ -327,9 +356,9 @@ function getBrandsForSection(sec) {
 function getCategoriesForSection(sec) {
     if (!sec) return [];
     const secId = String(sec.id);
-    const isCatSec = /فئ|cat/i.test(`${sec.section_type || ''} ${sec.title_ar || ''} ${sec.title_en || ''}`);
+    const isCatSec = String(sec.section_type || '').toLowerCase() === 'categories';
     const linked = sortEntitiesByOrder((storeData.categories || []).filter(c => {
-        if (!c) return false;
+        if (!c || c.is_active === false) return false;
         const mappedSecId = getStorefrontCategorySectionId(c);
         if (mappedSecId) return mappedSecId === secId;
         if (Array.isArray(c.home_section_ids) && c.home_section_ids.map(String).includes(secId)) return true;
@@ -338,9 +367,9 @@ function getCategoriesForSection(sec) {
         return false;
     }));
     if (linked.length) return linked;
-    if (String(sec.section_type || '').toLowerCase() === 'categories' || isCatSec) {
+    if (isCatSec) {
         return sortEntitiesByOrder(
-            (storeData.categories || []).filter(c => !(typeof getCategoryParentId === 'function' ? getCategoryParentId(c) : c.parent_id))
+            (storeData.categories || []).filter(c => c && c.is_active !== false && !(typeof getCategoryParentId === 'function' ? getCategoryParentId(c) : c.parent_id))
         );
     }
     return [];
@@ -356,7 +385,7 @@ function buildSectionRelatedBlocks(sec, secEl) {
         t.style.cssText = 'font-weight:800;font-size:14px;margin-bottom:8px;';
         t.textContent = currentLang === 'en' ? 'Related Brands' : 'البراندات المرتبطة';
         box.appendChild(t);
-        renderBrandsCollection(box, bList, 'grid', 28);
+        renderBrandsCollection(box, bList, 'grid', 15);
         secEl.appendChild(box);
     }
 
@@ -368,7 +397,7 @@ function buildSectionRelatedBlocks(sec, secEl) {
         t.style.cssText = 'font-weight:800;font-size:14px;margin-bottom:8px;';
         t.textContent = currentLang === 'en' ? 'Related Categories' : 'الفئات المرتبطة';
         box.appendChild(t);
-        renderCategoriesCollection(box, lCats, 'grid', 28);
+        renderCategoriesCollection(box, lCats, 'grid', 15);
         secEl.appendChild(box);
     }
 }
@@ -378,14 +407,12 @@ function buildSubSectionsHorizontalStrip(parentSec, onSelectSubSec, selectedSubS
     if (!subs.length) return null;
 
     const strip = document.createElement('div');
-    strip.className = 'sub-sections-horizontal-strip section-horizontal-row';
-    strip.style.cssText = 'display:flex;gap:8px;overflow-x:auto;padding:8px 2px 12px;margin-bottom:10px;scrollbar-width:thin;';
+    strip.className = 'ofra-sub-sections-bar';
 
     const allBtn = document.createElement('button');
     allBtn.type = 'button';
     const isAllSelected = !selectedSubSecId;
-    allBtn.className = `sub-sec-chip${isAllSelected ? ' active' : ''}`;
-    allBtn.style.cssText = `flex:0 0 auto;padding:8px 14px;border-radius:999px;border:1px solid var(--primary-color, #C6A15B);background:${isAllSelected ? 'var(--primary-color, #C6A15B)' : '#fff'};color:#111;font-weight:700;font-size:12.5px;cursor:pointer;white-space:nowrap;`;
+    allBtn.className = `ofra-sub-section-chip${isAllSelected ? ' active' : ''}`;
     allBtn.textContent = currentLang === 'en' ? 'All' : 'الكل';
     allBtn.onclick = () => {
         if (strip.dataset.dragging === '1') return;
@@ -397,13 +424,13 @@ function buildSubSectionsHorizontalStrip(parentSec, onSelectSubSec, selectedSubS
         const btn = document.createElement('button');
         btn.type = 'button';
         const isSelected = String(sub.id) === String(selectedSubSecId);
-        btn.className = `sub-sec-chip${isSelected ? ' active' : ''}`;
-        btn.style.cssText = `flex:0 0 auto;padding:8px 14px;border-radius:999px;border:1px solid var(--primary-color, #C6A15B);background:${isSelected ? 'var(--primary-color, #C6A15B)' : '#fff'};color:${isSelected ? '#111' : 'var(--text-primary, #111)'};font-weight:700;font-size:12.5px;cursor:pointer;white-space:nowrap;`;
-        if (sub.text_color && storeSync.isSafeHexColor(sub.text_color) && !isSelected) {
-            btn.style.color = sub.text_color;
+        btn.className = `ofra-sub-section-chip${isSelected ? ' active' : ''}`;
+        if ((sub.title_color || sub.text_color) && !isSelected) {
+            const c = sub.title_color || sub.text_color;
+            if (storeSync.isSafeHexColor(c)) btn.style.color = c;
         }
         if (sub.font_family) {
-            btn.style.fontFamily = sub.font_family;
+            btn.style.fontFamily = `'${sub.font_family}', sans-serif`;
         }
         btn.textContent = currentLang === 'en' ? (sub.title_en || sub.title_ar || '') : (sub.title_ar || sub.title_en || '');
         btn.onclick = () => {
@@ -567,7 +594,110 @@ function getProductTagStrings(p) {
     return list.filter(Boolean);
 }
 
+function isQuickCartImageSource(val) {
+    const str = String(val || '').trim();
+    if (!str) return false;
+    return (
+        /^https?:\/\//i.test(str) ||
+        str.startsWith('/') ||
+        str.startsWith('./') ||
+        str.startsWith('../') ||
+        str.startsWith('data:image/') ||
+        /\.(png|jpe?g|webp|gif|svg)(\?.*)?$/i.test(str)
+    );
+}
+
+function getQuickCartIconValue() {
+    const inputEl = document.getElementById('s_quick_cart_icon');
+    const liveInputVal = inputEl ? String(inputEl.value || '').trim() : '';
+
+    const s = (typeof storeSync !== 'undefined' && storeSync?.currentSettings)
+        ? storeSync.currentSettings
+        : (window.state?.settings || window.storeSettings || (typeof storeData !== 'undefined' ? storeData?.settings : {}) || {});
+
+    const customIcon = (
+        liveInputVal ||
+        s?.quick_cart_icon ||
+        s?.cart_quick_icon ||
+        s?.quick_cart_emoji ||
+        window.OFRA_QUICK_CART_ICON ||
+        document.body?.dataset?.quickCartIcon ||
+        ''
+    ).toString().trim();
+
+    return customIcon || '🛒';
+}
+
+function applyQuickCartIconToButton(btnEl) {
+    if (!btnEl) return;
+    const rawIcon = getQuickCartIconValue();
+    btnEl.innerHTML = '';
+
+    if (isQuickCartImageSource(rawIcon)) {
+        const safeSrc = (typeof storeSync !== 'undefined' && typeof storeSync.safeUrl === 'function')
+            ? storeSync.safeUrl(rawIcon)
+            : rawIcon;
+        const img = document.createElement('img');
+        img.src = safeSrc;
+        img.alt = (typeof currentLang !== 'undefined' && currentLang === 'en') ? 'Add to cart' : 'إضافة إلى السلة';
+        img.style.cssText = 'width:18px;height:18px;object-fit:contain;display:block;pointer-events:none;';
+        btnEl.appendChild(img);
+    } else {
+        btnEl.textContent = rawIcon || '🛒';
+    }
+}
+
+function ensureQuickCartCardStyle() {
+    if (document.getElementById('ofra-quick-cart-card-style')) return;
+    const st = document.createElement('style');
+    st.id = 'ofra-quick-cart-card-style';
+    st.textContent = `
+        .product-card {
+            position: relative;
+        }
+        .ofra-card-quick-cart-btn {
+            position: absolute;
+            bottom: 10px;
+            left: 10px;
+            width: 34px;
+            height: 34px;
+            border-radius: 50%;
+            border: 1px solid var(--ctrl-add_cart-bg, var(--primary-color, #C6A15B));
+            background-color: var(--ctrl-quick_cart-bg, var(--ctrl-add_cart-bg, var(--primary-color, #C6A15B))) !important;
+            color: var(--ctrl-quick_cart-text, var(--ctrl-add_cart-text, #0d0d0d)) !important;
+            font-family: var(--ctrl-add_cart-font, inherit) !important;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 15px;
+            line-height: 1;
+            cursor: pointer;
+            opacity: 0;
+            pointer-events: none;
+            transition: opacity 0.18s ease, transform 0.18s ease;
+            z-index: 3;
+            box-shadow: 0 3px 10px rgba(0, 0, 0, 0.18);
+        }
+        @media (hover: hover) {
+            .product-card:hover .ofra-card-quick-cart-btn,
+            .product-card:focus-within .ofra-card-quick-cart-btn {
+                opacity: 1;
+                pointer-events: auto;
+            }
+        }
+        .product-card.is-touch-active .ofra-card-quick-cart-btn {
+            opacity: 1;
+            pointer-events: auto;
+        }
+        .ofra-card-quick-cart-btn:active {
+            transform: scale(0.94);
+        }
+    `;
+    document.head.appendChild(st);
+}
+
 function renderProductCard(p) {
+    ensureQuickCartCardStyle();
     const card = document.createElement('div');
     card.className = 'product-card';
     card.dataset.productId = String(p.id || '');
@@ -584,6 +714,13 @@ function renderProductCard(p) {
         if (card.closest('[data-dragging="1"]')) return;
         openProductModal(p);
     };
+
+    card.addEventListener('touchstart', () => {
+        document.querySelectorAll('.product-card.is-touch-active').forEach(el => {
+            if (el !== card) el.classList.remove('is-touch-active');
+        });
+        card.classList.add('is-touch-active');
+    }, { passive: true });
 
     const imgs = [];
     if (p.main_image_url) imgs.push(p.main_image_url);
@@ -610,6 +747,29 @@ function renderProductCard(p) {
             ${oldPriceNum ? `<span class="product-old-price">${storeSync.escapeHtml(formatPrice(oldPriceNum))}</span>` : ''}
         </div>
     `;
+
+    const quickCartBtn = document.createElement('button');
+    quickCartBtn.type = 'button';
+    quickCartBtn.className = 'ofra-card-quick-cart-btn add-cart-btn';
+    quickCartBtn.title = currentLang === 'en' ? 'Add to cart' : 'إضافة إلى السلة';
+    quickCartBtn.setAttribute('aria-label', currentLang === 'en' ? 'Add to cart' : 'إضافة إلى السلة');
+    applyQuickCartIconToButton(quickCartBtn);
+    quickCartBtn.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        if (typeof storeCheckout !== 'undefined' && typeof storeCheckout.addToCart === 'function') {
+            const firstVar = Array.isArray(p.variants) && p.variants.length ? p.variants[0] : null;
+            storeCheckout.addToCart(p, firstVar, 1);
+            if (typeof updateCartBadge === 'function') updateCartBadge();
+            if (typeof showToast === 'function') {
+                showToast('تمت إضافة المنتج إلى السلة');
+            } else {
+                alert('تمت إضافة المنتج إلى السلة');
+            }
+        }
+    });
+    card.appendChild(quickCartBtn);
+
     return card;
 }
 
@@ -660,25 +820,24 @@ function renderBrandCircleCard(br) {
     return item;
 }
 
-function renderItemsWithDisplayMode(parentEl, items, renderItemFn, displayMode = 'grid', marqueeSpeed = 25, kind = 'products') {
+function renderItemsWithDisplayMode(parentEl, items, renderItemFn, displayMode = 'grid', marqueeSpeed = 15, kind = 'products') {
     if (!Array.isArray(items) || !items.length) return;
     const modeStr = String(displayMode || 'grid').trim().toLowerCase();
-    const durationSec = normalizeMarqueeSpeedValue(marqueeSpeed, 25);
+    const durationSec = normalizeMarqueeSpeedValue(marqueeSpeed, 15);
 
     const isMarquee =
+        modeStr === 'marquee' ||
         modeStr === 'marquee_ltr' ||
         modeStr === 'marquee_rtl' ||
         modeStr.includes('marquee') ||
         modeStr.includes('auto') ||
-        modeStr.includes('scroll') ||
-        modeStr.includes('متحرك') ||
         modeStr.includes('تمرير');
 
     const isHorizontal =
         !isMarquee &&
         (modeStr === 'horizontal' ||
+            modeStr === 'horizontal_scroll' ||
             modeStr.includes('horizontal') ||
-            modeStr.includes('hand') ||
             modeStr.includes('سحب') ||
             modeStr.includes('أفقي'));
 
@@ -699,7 +858,35 @@ function renderItemsWithDisplayMode(parentEl, items, renderItemFn, displayMode =
         track.style.animationDirection = 'normal';
 
         const loopItems = buildSeamlessMarqueeSequence(items, kind);
-        loopItems.forEach(it => track.appendChild(renderItemFn(it)));
+        loopItems.forEach((it, idx) => {
+            const elCard = renderItemFn(it);
+            elCard.style.cursor = 'pointer';
+            elCard.dataset.marqueeIndex = String(idx);
+            track.appendChild(elCard);
+        });
+
+        track.addEventListener('click', (e) => {
+            const cardEl = e.target.closest('[data-marquee-index]');
+            if (!cardEl) return;
+            const idx = Number(cardEl.dataset.marqueeIndex);
+            const targetItem = loopItems[idx];
+            if (!targetItem) return;
+
+            wrap.dataset.dragging = '0';
+            cardEl.dataset.dragging = '0';
+
+            if (kind === 'products') {
+                const fn = typeof openProductModal === 'function' ? openProductModal : window.openProductModal;
+                if (typeof fn === 'function') fn(targetItem);
+            } else if (kind === 'categories') {
+                const fn = typeof handleCategorySelection === 'function' ? handleCategorySelection : window.handleCategorySelection;
+                if (typeof fn === 'function') fn(targetItem);
+            } else if (kind === 'brands') {
+                const fn = typeof openBrandView === 'function' ? openBrandView : window.openBrandView;
+                if (typeof fn === 'function') fn(targetItem);
+            }
+        });
+
         wrap.appendChild(track);
         attachDragScroll(wrap);
         parentEl.appendChild(wrap);
@@ -727,52 +914,108 @@ function renderItemsWithDisplayMode(parentEl, items, renderItemFn, displayMode =
     parentEl.appendChild(grid);
 }
 
-function renderCategoriesCollection(container, catsList, displayMode = 'grid', marqueeSpeed = 28) {
+function renderCategoriesCollection(container, catsList, displayMode = 'grid', marqueeSpeed = 15) {
     renderItemsWithDisplayMode(container, sortEntitiesByOrder(catsList), renderCategorySquareCard, displayMode, marqueeSpeed, 'categories');
 }
 
-function renderBrandsCollection(container, brandsList, displayMode = 'grid', marqueeSpeed = 28) {
+function renderBrandsCollection(container, brandsList, displayMode = 'grid', marqueeSpeed = 15) {
     renderItemsWithDisplayMode(container, sortEntitiesByOrder(brandsList), renderBrandCircleCard, displayMode, marqueeSpeed, 'brands');
 }
 
-function renderBrandsStrip(container, brandsList, displayMode = 'grid', marqueeSpeed = 28) {
+function renderBrandsStrip(container, brandsList, displayMode = 'grid', marqueeSpeed = 15) {
     renderBrandsCollection(container, brandsList, displayMode, marqueeSpeed);
 }
 
 function getProductsForSection(sec, catalog) {
     if (!sec) return [];
+    const activeCatalog = (catalog || []).filter(p => p && p.is_active !== false);
     const secId = String(sec.id);
-    const linked = (catalog || []).filter(p =>
-        p && Array.isArray(p.home_section_ids) && p.home_section_ids.map(String).includes(secId)
+    const rule = String(sec.filter_rule || '').trim().toLowerCase();
+    const fVal = String(sec.filter_value || '').trim();
+    const tagSlug = String(sec.tag_slug || (rule === 'by_tag' ? fVal : '') || '').trim().toLowerCase();
+
+    if (tagSlug) {
+        const taggedProducts = activeCatalog.filter(p => {
+            const pTags = getProductTagStrings(p);
+            return pTags.some(t => t === tagSlug || t.includes(tagSlug));
+        });
+        if (taggedProducts.length || rule === 'by_tag') {
+            return taggedProducts;
+        }
+    }
+
+    if (rule === 'by_category' && fVal) {
+        const descIds = new Set(getDescendantCategoryIds(fVal));
+        return activeCatalog.filter(p => descIds.has(String(p.category_id || '')));
+    }
+
+    if (rule === 'by_brand' && fVal) {
+        return activeCatalog.filter(p => String(p.brand_id || '') === fVal);
+    }
+
+    if (rule === 'by_branch' && fVal) {
+        const subSec = (storeData.sections || []).find(s => String(s.id) === fVal);
+        if (subSec && String(subSec.id) !== secId) {
+            return getProductsForSection(subSec, activeCatalog);
+        }
+        return activeCatalog.filter(p =>
+            Array.isArray(p.home_section_ids) && p.home_section_ids.map(String).includes(fVal)
+        );
+    }
+
+    if (rule === 'featured') {
+        return activeCatalog.filter(p => Boolean(p.is_featured));
+    }
+
+    if (rule === 'newest') {
+        const flaggedNew = activeCatalog.filter(p => Boolean(p.is_new));
+        const baseList = flaggedNew.length ? flaggedNew : activeCatalog;
+        return [...baseList].sort((a, b) => new Date(b.created_at || 0) - new Date(a.created_at || 0));
+    }
+
+    if (rule === 'best_seller' || rule === 'bestsellers') {
+        const badged = activeCatalog.filter(p =>
+            Boolean(p.is_best_seller) || /أكثر|مبيع|best/i.test(String(p.badge_text || '')) || Number(p.sales_count || 0) > 0
+        );
+        if (badged.length) {
+            return [...badged].sort((a, b) => Number(b.sales_count || 0) - Number(a.sales_count || 0));
+        }
+        return activeCatalog;
+    }
+
+    if (rule === 'most_viewed') {
+        const viewed = [...activeCatalog].sort((a, b) => Number(b.views_count || b.view_count || 0) - Number(a.views_count || a.view_count || 0));
+        return viewed;
+    }
+
+    const linked = activeCatalog.filter(p =>
+        Array.isArray(p.home_section_ids) && p.home_section_ids.map(String).includes(secId)
     );
     if (linked.length) return linked;
 
-    const tagSlug = String(sec.tag_slug || sec.slug || '').trim().toLowerCase();
-    const catIds = Array.isArray(sec.category_ids) ? sec.category_ids.map(String) : (sec.category_id ? [String(sec.category_id)] : []);
-    const brandIds = Array.isArray(sec.brand_ids) ? sec.brand_ids.map(String) : (sec.brand_id ? [String(sec.brand_id)] : []);
-
-    const matchedByRel = (catalog || []).filter(p => {
-        if (!p) return false;
-        const byCat = catIds.length && catIds.includes(String(p.category_id ?? ''));
-        const byBrand = brandIds.length && brandIds.includes(String(p.brand_id ?? ''));
-        const pTags = getProductTagStrings(p);
-        const byTag = tagSlug && pTags.some(t => t === tagSlug || t.includes(tagSlug));
-        return byCat || byBrand || byTag;
-    });
-    if (matchedByRel.length) return matchedByRel;
-
-    const rule = String(sec.filter_rule || '').toLowerCase();
-    if (rule.includes('best_seller')) {
-        const badged = (catalog || []).filter(p => /أكثر|best/i.test(String(p.badge_text || '')));
-        return badged.length ? badged : (catalog || []);
-    }
-    if (rule.includes('featured')) {
-        return (catalog || []).filter(p => Boolean(p.is_featured));
-    }
-    return sec.section_type === 'products' ? (catalog || []) : [];
+    return (sec.section_type === 'products' || sec.section_type === 'sub_sections') ? activeCatalog : [];
 }
 
-async function renderAllStorefront() {
+function applySectionTitleTypography(titleEl, sec) {
+    if (!titleEl || !sec) return;
+    const tColor = sec.title_color || sec.text_color;
+    if (tColor && storeSync.isSafeHexColor(tColor)) {
+        titleEl.style.setProperty('color', tColor, 'important');
+    } else {
+        titleEl.style.removeProperty('color');
+    }
+    const cleanFont = sec.font_family ? String(sec.font_family).trim() : '';
+    if (cleanFont && cleanFont !== 'inherit') {
+        titleEl.style.setProperty('font-family', `'${cleanFont}', sans-serif`, 'important');
+    } else {
+        titleEl.style.removeProperty('font-family');
+    }
+}
+
+async function renderAllStorefront(opts = {}) {
+    if (opts && opts.reload && typeof storeSync !== 'undefined' && typeof storeSync.refreshStoreData === 'function') {
+        try { await storeSync.refreshStoreData(); } catch (_) { }
+    }
     applySettingsToHeader(storeData.settings || {});
     storeSync.bannerTimers.forEach(t => clearInterval(t));
     storeSync.bannerTimers = [];
@@ -821,6 +1064,8 @@ async function renderAllStorefront() {
             const headTitle = allSecEl.querySelector('.section-title');
             if (headTitle) {
                 headTitle.textContent = activeFilter.label || (currentLang === 'en' ? 'Products' : 'المنتجات');
+                const activeSec = activeFilter.subSectionObj || activeFilter.sectionObj;
+                if (activeSec) applySectionTitleTypography(headTitle, activeSec);
             }
 
             let filteredList = [];
@@ -828,7 +1073,7 @@ async function renderAllStorefront() {
                 const gEl = allSecEl.querySelector('#allProductsGrid') || allSecEl.querySelector('#mainProductsGrid');
                 if (gEl) allSecEl.insertBefore(buildCategoryChainBars(activeFilter.categoryId), gEl);
                 const catIds = new Set(getDescendantCategoryIds(activeFilter.categoryId));
-                const rawProds = await storeSync.fetchProducts({ page: 1, limit: 150, search: activeFilter.search });
+                const rawProds = await storeSync.fetchProducts({ page: 1, limit: 300, search: activeFilter.search });
                 filteredList = rawProds.filter(p => catIds.has(String(p.category_id || '')));
             } else if (activeFilter.mode === 'section' && activeFilter.sectionObj) {
                 const targetSec = activeFilter.subSectionObj || activeFilter.sectionObj;
@@ -847,18 +1092,13 @@ async function renderAllStorefront() {
                 if (subStrip) rw.appendChild(subStrip);
                 buildSectionRelatedBlocks(targetSec, rw);
                 if (allGrid) allSecEl.insertBefore(rw, allGrid);
-                const rawProds = await storeSync.fetchProducts({
-                    page: 1,
-                    limit: Math.max(80, Number(targetSec.items_limit || 24)),
-                    categoryId: targetSec.category_id || '',
-                    brandId: targetSec.brand_id || '',
-                    filterRule: targetSec.filter_rule || '',
-                });
+
+                const rawProds = await storeSync.fetchProducts({ page: 1, limit: 500 });
                 filteredList = getProductsForSection(targetSec, rawProds);
             } else {
                 filteredList = await storeSync.fetchProducts({
                     page: 1,
-                    limit: 100,
+                    limit: 300,
                     search: activeFilter.search,
                     brandId: activeFilter.brandId,
                     categoryId: activeFilter.categoryId,
@@ -880,12 +1120,12 @@ async function renderAllStorefront() {
     }
 
     if (allSecEl) allSecEl.style.display = 'none';
-    const catalog = await storeSync.fetchProducts({ page: 1, limit: 100 });
+    const catalog = await storeSync.fetchProducts({ page: 1, limit: 300 });
     window.latestCatalog = catalog;
 
     if (heroBox) {
         heroBox.innerHTML = '';
-        const unlinkedBanners = sortEntitiesByOrder((storeData.banners || []).filter(b => !b.section_id));
+        const unlinkedBanners = sortEntitiesByOrder((storeData.banners || []).filter(b => b && b.is_active !== false && !b.section_id));
         unlinkedBanners.forEach(b => heroBox.appendChild(renderBannerElement(b)));
     }
 
@@ -895,7 +1135,27 @@ async function renderAllStorefront() {
     }
 
     secBox.innerHTML = '';
-    const topSections = sortEntitiesByOrder((storeData.sections || []).filter(s => !getSectionParentId(s)));
+    const allActiveBrands = sortEntitiesByOrder((storeData.brands || []).filter(b => b && b.is_active !== false));
+    const topSections = sortEntitiesByOrder(
+        (storeData.sections || []).filter(s => s && s.is_active !== false && !getSectionParentId(s))
+    );
+
+    const hasExplicitBrandSection = topSections.some(s => String(s.section_type || '').toLowerCase() === 'brands');
+    if (allActiveBrands.length && !hasExplicitBrandSection) {
+        const brandsBlock = document.createElement('section');
+        brandsBlock.className = 'section-block';
+        brandsBlock.dataset.sectionId = 'brands-strip';
+        const bHead = document.createElement('div');
+        bHead.className = 'section-head';
+        const bTitle = document.createElement('h2');
+        bTitle.className = 'section-title';
+        bTitle.textContent = currentLang === 'en' ? 'Brands' : 'البراندات';
+        bHead.appendChild(bTitle);
+        brandsBlock.appendChild(bHead);
+        renderBrandsCollection(brandsBlock, allActiveBrands, 'horizontal', 15);
+        secBox.appendChild(brandsBlock);
+    }
+
     for (const sec of topSections) {
         const secEl = document.createElement('section');
         secEl.className = 'section-block';
@@ -906,10 +1166,11 @@ async function renderAllStorefront() {
         secEl.dataset.marqueeSpeed = String(layout.marquee_speed);
 
         if (sec.bg_color && storeSync.isSafeHexColor(sec.bg_color)) {
-            secEl.style.backgroundColor = sec.bg_color;
+            secEl.style.setProperty('background-color', sec.bg_color, 'important');
         }
-        if (sec.text_color && storeSync.isSafeHexColor(sec.text_color)) {
-            secEl.style.color = sec.text_color;
+        const secTitleColor = sec.title_color || sec.text_color;
+        if (secTitleColor && storeSync.isSafeHexColor(secTitleColor)) {
+            secEl.style.color = secTitleColor;
         }
         if (sec.font_family) {
             secEl.style.fontFamily = `'${sec.font_family}', sans-serif`;
@@ -919,9 +1180,7 @@ async function renderAllStorefront() {
         head.className = 'section-head';
         const titleEl = document.createElement('h2');
         titleEl.className = 'section-title';
-        if (sec.title_color && storeSync.isSafeHexColor(sec.title_color)) {
-            titleEl.style.color = sec.title_color;
-        }
+        applySectionTitleTypography(titleEl, sec);
         titleEl.textContent = currentLang === 'en' ? (sec.title_en || sec.title_ar || '') : (sec.title_ar || sec.title_en || '');
         head.appendChild(titleEl);
 
@@ -934,11 +1193,14 @@ async function renderAllStorefront() {
 
         secEl.appendChild(head);
 
-        // عرض شريط الأقسام الفرعية إن وُجدت في قاعدة البيانات
         const subSections = getSubSectionsForParent(sec);
-        if (subSections.length) {
+        const secType = String(sec.section_type || 'products').toLowerCase();
+
+        if (subSections.length || secType === 'sub_sections') {
             const subBar = document.createElement('div');
             subBar.className = 'ofra-sub-sections-bar';
+            attachDragScroll(subBar);
+
             const chipAll = document.createElement('button');
             chipAll.type = 'button';
             chipAll.className = 'ofra-sub-section-chip active';
@@ -949,20 +1211,39 @@ async function renderAllStorefront() {
                 const bodyHolder = document.createElement('div');
                 bodyHolder.className = 'section-dynamic-body';
 
+                const targetLayout = getStorefrontSectionLayout(targetObj);
+                const limitVal = Math.max(1, Number(targetObj.items_limit || sec.items_limit || 8));
+
                 const bList = getBrandsForSection(targetObj);
-                if (bList.length) renderBrandsCollection(bodyHolder, bList, layout.display_mode, layout.marquee_speed);
+                if (bList.length) {
+                    renderBrandsCollection(bodyHolder, bList.slice(0, limitVal), targetLayout.display_mode, targetLayout.marquee_speed);
+                }
 
                 const cList = getCategoriesForSection(targetObj);
-                if (cList.length) renderCategoriesCollection(bodyHolder, cList, layout.display_mode, layout.marquee_speed);
+                if (cList.length) {
+                    renderCategoriesCollection(bodyHolder, cList.slice(0, limitVal), targetLayout.display_mode, targetLayout.marquee_speed);
+                }
 
-                const pList = getProductsForSection(targetObj, catalog);
+                let pList = getProductsForSection(targetObj, catalog);
+                if (!pList.length && String(targetObj.id) === String(sec.id) && subSections.length) {
+                    const seenIds = new Set();
+                    subSections.forEach(sub => {
+                        getProductsForSection(sub, catalog).forEach(prod => {
+                            if (!seenIds.has(String(prod.id))) {
+                                seenIds.add(String(prod.id));
+                                pList.push(prod);
+                            }
+                        });
+                    });
+                }
+
                 if (pList.length) {
                     renderItemsWithDisplayMode(
                         bodyHolder,
-                        pList.slice(0, Number(targetObj.items_limit || 12)),
+                        pList.slice(0, limitVal),
                         renderProductCard,
-                        layout.display_mode,
-                        layout.marquee_speed,
+                        targetLayout.display_mode,
+                        targetLayout.marquee_speed,
                         'products'
                     );
                 }
@@ -970,6 +1251,7 @@ async function renderAllStorefront() {
             };
 
             chipAll.onclick = () => {
+                if (subBar.dataset.dragging === '1') return;
                 subBar.querySelectorAll('.ofra-sub-section-chip').forEach(c => c.classList.remove('active'));
                 chipAll.classList.add('active');
                 renderBodyForTarget(sec);
@@ -982,6 +1264,7 @@ async function renderAllStorefront() {
                 chip.className = 'ofra-sub-section-chip';
                 chip.textContent = currentLang === 'en' ? (sub.title_en || sub.title_ar || '') : (sub.title_ar || sub.title_en || '');
                 chip.onclick = () => {
+                    if (subBar.dataset.dragging === '1') return;
                     subBar.querySelectorAll('.ofra-sub-section-chip').forEach(c => c.classList.remove('active'));
                     chip.classList.add('active');
                     renderBodyForTarget(sub);
@@ -989,40 +1272,54 @@ async function renderAllStorefront() {
                 subBar.appendChild(chip);
             });
 
-            secEl.appendChild(subBar);
-            const secBanners = sortEntitiesByOrder((storeData.banners || []).filter(b => String(b.section_id) === String(sec.id)));
+            if (subSections.length) secEl.appendChild(subBar);
+            const secBanners = sortEntitiesByOrder((storeData.banners || []).filter(b => b && b.is_active !== false && String(b.section_id) === String(sec.id)));
             secBanners.forEach(b => secEl.appendChild(renderBannerElement(b)));
             renderBodyForTarget(sec);
         } else {
-            const secBanners = sortEntitiesByOrder((storeData.banners || []).filter(b => String(b.section_id) === String(sec.id)));
+            const limitVal = Math.max(1, Number(sec.items_limit || 8));
+            const secBanners = sortEntitiesByOrder((storeData.banners || []).filter(b => b && b.is_active !== false && String(b.section_id) === String(sec.id)));
             secBanners.forEach(b => secEl.appendChild(renderBannerElement(b)));
 
-            const secBrands = getBrandsForSection(sec);
-            if (secBrands.length) {
-                renderBrandsCollection(secEl, secBrands, layout.display_mode, layout.marquee_speed);
-            }
-
-            const linkedCats = getCategoriesForSection(sec);
-            if (linkedCats.length) {
-                renderCategoriesCollection(secEl, linkedCats, layout.display_mode, layout.marquee_speed);
-            }
-
-            const listForSec = getProductsForSection(sec, catalog);
-            if (listForSec.length) {
-                renderItemsWithDisplayMode(
-                    secEl,
-                    listForSec.slice(0, Number(sec.items_limit || 12)),
-                    renderProductCard,
-                    layout.display_mode,
-                    layout.marquee_speed,
-                    'products'
-                );
+            if (secType === 'brands') {
+                const secBrands = getBrandsForSection(sec);
+                if (secBrands.length) {
+                    renderBrandsCollection(secEl, secBrands.slice(0, limitVal), layout.display_mode, layout.marquee_speed);
+                }
+            } else if (secType === 'categories') {
+                const linkedCats = getCategoriesForSection(sec);
+                if (linkedCats.length) {
+                    renderCategoriesCollection(secEl, linkedCats.slice(0, limitVal), layout.display_mode, layout.marquee_speed);
+                }
+            } else {
+                const secBrands = getBrandsForSection(sec);
+                if (secBrands.length) {
+                    renderBrandsCollection(secEl, secBrands, layout.display_mode, layout.marquee_speed);
+                }
+                const linkedCats = getCategoriesForSection(sec);
+                if (linkedCats.length) {
+                    renderCategoriesCollection(secEl, linkedCats, layout.display_mode, layout.marquee_speed);
+                }
+                const listForSec = getProductsForSection(sec, catalog);
+                if (listForSec.length) {
+                    renderItemsWithDisplayMode(
+                        secEl,
+                        listForSec.slice(0, limitVal),
+                        renderProductCard,
+                        layout.display_mode,
+                        layout.marquee_speed,
+                        'products'
+                    );
+                }
             }
         }
 
         secBox.appendChild(secEl);
     }
 
+    if (window.OfraCustomizationPatch && typeof window.OfraCustomizationPatch.applyStorefrontTypographyToTitles === 'function') {
+        window.OfraCustomizationPatch.applyStorefrontTypographyToTitles();
+    }
     if (window.OfraCustomizationPatch && typeof window.OfraCustomizationPatch.applyHeaderStateToDom === 'function') {
         window.OfraCustomizationPatch.applyHeaderStateToDom(null);
     }

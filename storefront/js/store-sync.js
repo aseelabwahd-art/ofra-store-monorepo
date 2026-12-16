@@ -112,9 +112,13 @@ class OfraStoreSync {
         if (!this.url || !this.anonKey) return [];
         try {
             const res = await fetch(`${this.url}/rest/v1/${query}`, {
-                headers: this.headers(),
+                headers: this.headers({ 'Cache-Control': 'no-cache, no-store, must-revalidate', Pragma: 'no-cache' }),
+                cache: 'no-store',
             });
-            if (!res.ok) return [];
+            if (!res.ok) {
+                console.warn('[OfraStoreSync] fetchTable failed:', query, res.status);
+                return [];
+            }
             const data = await res.json();
             return Array.isArray(data) ? data : [];
         } catch (_) {
@@ -140,11 +144,21 @@ class OfraStoreSync {
         return { settings, sections, banners, categories, brands, policies };
     }
 
+    async refreshStoreData() {
+        const fresh = await this.loadAll();
+        if (typeof storeData !== 'undefined') {
+            storeData = fresh;
+        }
+        if (Array.isArray(fresh.sections)) {
+            window.cachedSections = fresh.sections;
+        }
+        return fresh;
+    }
+
     syncLocalCachesFromSettings(s) {
         if (!s || typeof s !== 'object') return;
         const sl = (s.social_links && typeof s.social_links === 'object') ? s.social_links : {};
 
-        // 1. أسعار الصرف (الأولوية للأعمدة المباشرة ثم كائن social_links)
         const nestedRates = sl.__exchange_rates || {};
         const sarRate = Number(s.sar_to_yer || nestedRates.sar_to_yer || 0);
         const usdRate = Number(s.usd_to_yer || nestedRates.usd_to_yer || 0);
@@ -158,7 +172,6 @@ class OfraStoreSync {
             } catch (_) { }
         }
 
-        // 2. تخصيص أيقونات الرأس ومربع البحث
         const headerState = {
             icons: (s.header_icons && Object.keys(s.header_icons).length)
                 ? s.header_icons
@@ -173,7 +186,6 @@ class OfraStoreSync {
             } catch (_) { }
         }
 
-        // 3. بيانات الأقسام الفرعية والوسوم
         if (Array.isArray(sl.__sections_meta) && sl.__sections_meta.length) {
             try {
                 localStorage.setItem('ofra_sections_hierarchy_tags_v1', JSON.stringify(sl.__sections_meta));

@@ -5,9 +5,11 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>لوحة تحكم أوفرا ستور | OFRA Store Admin</title>
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap" rel="stylesheet">
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+        href="https://fonts.googleapis.com/css2?family=Almarai:wght@400;700;800&family=Amiri:wght@400;700&family=Cairo:wght@400;600;700;800&family=Changa:wght@400;600;700&family=IBM+Plex+Sans+Arabic:wght@400;600;700&family=Readex+Pro:wght@400;600;700&family=Tajawal:wght@400;500;700;800&display=swap"
+        rel="stylesheet" />
     <link rel="stylesheet" href="css/admin.css" />
     <link rel="stylesheet" href="css/ofra-customization-patch.css" />
 </head>
@@ -25,15 +27,24 @@
 
     <div class="layout">
         <aside class="sidebar">
-            <button type="button" class="nav-btn active" data-tab="settings" onclick="handleTabSelect('settings', this)">الهوية والتذييل والسياسات</button>
-            <button type="button" class="nav-btn" data-tab="banners" onclick="handleTabSelect('banners', this)">البانرات (صور متعددة / فيديو)</button>
-            <button type="button" class="nav-btn" data-tab="sections" onclick="handleTabSelect('sections', this)">أقسام الواجهة الرئيسية</button>
-            <button type="button" class="nav-btn" data-tab="categories" onclick="handleTabSelect('categories', this)">الفئات والترتيب</button>
-            <button type="button" class="nav-btn" data-tab="brands" onclick="handleTabSelect('brands', this)">البراندات</button>
-            <button type="button" class="nav-btn" data-tab="products" onclick="handleTabSelect('products', this)">المنتجات (+5,000)</button>
-            <button type="button" class="nav-btn" data-tab="coupons" onclick="handleTabSelect('coupons', this)">أكواد الخصم</button>
-            <button type="button" class="nav-btn" data-tab="orders" onclick="handleTabSelect('orders', this)">الطلبات والإيصالات</button>
-            <button type="button" class="nav-btn" data-tab="customers" onclick="handleTabSelect('customers', this)">العملاء والعناوين</button>
+            <button type="button" class="nav-btn active" data-tab="settings"
+                onclick="handleTabSelect('settings', this)">الهوية والتذييل والسياسات</button>
+            <button type="button" class="nav-btn" data-tab="banners" onclick="handleTabSelect('banners', this)">البانرات
+                (صور متعددة / فيديو)</button>
+            <button type="button" class="nav-btn" data-tab="sections" onclick="handleTabSelect('sections', this)">أقسام
+                الواجهة الرئيسية</button>
+            <button type="button" class="nav-btn" data-tab="categories"
+                onclick="handleTabSelect('categories', this)">الفئات والترتيب</button>
+            <button type="button" class="nav-btn" data-tab="brands"
+                onclick="handleTabSelect('brands', this)">البراندات</button>
+            <button type="button" class="nav-btn" data-tab="products"
+                onclick="handleTabSelect('products', this)">المنتجات (+5,000)</button>
+            <button type="button" class="nav-btn" data-tab="coupons" onclick="handleTabSelect('coupons', this)">أكواد
+                الخصم</button>
+            <button type="button" class="nav-btn" data-tab="orders" onclick="handleTabSelect('orders', this)">الطلبات
+                والإيصالات</button>
+            <button type="button" class="nav-btn" data-tab="customers"
+                onclick="handleTabSelect('customers', this)">العملاء والعناوين</button>
         </aside>
 
         <main class="content">
@@ -41,44 +52,66 @@
                 <div class="card">
                     <h3>هوية المتجر والشعار والأيقونة والخطوط والألوان</h3>
                     <div class="grid-3">
-                        <div><label>اسم المتجر (عربي)</label><input id="s_store_name_ar" oninput="renderFooterPreview()" /></div>
+                        <div><label>اسم المتجر (عربي)</label><input id="s_store_name_ar"
+                                oninput="renderFooterPreview()" /></div>
                         <div><label>اسم المتجر (إنجليزي)</label><input id="s_store_name_en" /></div>
                         <div>
                             <label>رابط الشعار (Logo URL) أو من الجهاز</label>
                             <div class="media-input-row">
                                 <input id="s_logo_url" type="text" oninput="renderFooterPreview()" />
-                                <button type="button" class="file-pick-btn" onclick="pickMediaFile('s_logo_url', 'image/*')">📁 ملف</button>
+                                <button type="button" class="file-pick-btn"
+                                    onclick="pickMediaFile('s_logo_url', 'image/*')">📁 ملف</button>
                             </div>
                         </div>
                         <div>
                             <label>الشعار الداكن (Dark Logo) أو من الجهاز</label>
                             <div class="media-input-row">
                                 <input id="s_dark_logo_url" type="text" />
-                                <button type="button" class="file-pick-btn" onclick="pickMediaFile('s_dark_logo_url', 'image/*')">📁 ملف</button>
+                                <button type="button" class="file-pick-btn"
+                                    onclick="pickMediaFile('s_dark_logo_url', 'image/*')">📁 ملف</button>
                             </div>
                         </div>
                         <div>
                             <label>أيقونة المتصفح (Favicon) أو من الجهاز</label>
                             <div class="media-input-row">
                                 <input id="s_favicon_url" type="text" />
-                                <button type="button" class="file-pick-btn" onclick="pickMediaFile('s_favicon_url', 'image/*')">📁 ملف</button>
+                                <button type="button" class="file-pick-btn"
+                                    onclick="pickMediaFile('s_favicon_url', 'image/*')">📁 ملف</button>
                             </div>
                         </div>
                         <div>
                             <label>أيقونة التطبيق (App Icon) أو من الجهاز</label>
                             <div class="media-input-row">
                                 <input id="s_app_icon_url" type="text" />
-                                <button type="button" class="file-pick-btn" onclick="pickMediaFile('s_app_icon_url', 'image/*')">📁 ملف</button>
+                                <button type="button" class="file-pick-btn"
+                                    onclick="pickMediaFile('s_app_icon_url', 'image/*')">📁 ملف</button>
                             </div>
                         </div>
-                        <div><label>اللون الأساسي (Primary)</label><input id="s_primary_color" placeholder="#C6A15B" /></div>
-                        <div><label>اللون الثانوي (Secondary)</label><input id="s_secondary_color" placeholder="#111111" /></div>
-                        <div><label>لون الخلفية (Background)</label><input id="s_background_color" placeholder="#FFFFFF" /></div>
-                        <div><label>لون السطح (Surface)</label><input id="s_surface_color" placeholder="#F7F7F7" /></div>
-                        <div><label>لون النص الأساسي</label><input id="s_text_primary_color" placeholder="#111111" /></div>
-                        <div><label>لون النص الثانوي</label><input id="s_text_secondary_color" placeholder="#666666" /></div>
-                        <div><label>الخط العربي (Font AR)</label><input id="s_font_family_ar" placeholder="Cairo" /></div>
-                        <div><label>الخط الإنجليزي (Font EN)</label><input id="s_font_family_en" placeholder="Poppins" /></div>
+                        <div>
+                            <label>أيقونة السلة للإضافة السريعة (صورة / رابط / رمز)</label>
+                            <div class="media-input-row">
+                                <input id="s_quick_cart_icon" type="text"
+                                    placeholder="رابط صورة الأيقونة أو اختر ملف أو رمز مثل 🛒" />
+                                <button type="button" class="file-pick-btn"
+                                    onclick="pickMediaFile('s_quick_cart_icon', 'image/*')">📁 ملف</button>
+                            </div>
+                        </div>
+                        <div><label>اللون الأساسي (Primary)</label><input id="s_primary_color" placeholder="#C6A15B" />
+                        </div>
+                        <div><label>اللون الثانوي (Secondary)</label><input id="s_secondary_color"
+                                placeholder="#111111" /></div>
+                        <div><label>لون الخلفية (Background)</label><input id="s_background_color"
+                                placeholder="#FFFFFF" /></div>
+                        <div><label>لون السطح (Surface)</label><input id="s_surface_color" placeholder="#F7F7F7" />
+                        </div>
+                        <div><label>لون النص الأساسي</label><input id="s_text_primary_color" placeholder="#111111" />
+                        </div>
+                        <div><label>لون النص الثانوي</label><input id="s_text_secondary_color" placeholder="#666666" />
+                        </div>
+                        <div><label>الخط العربي (Font AR)</label><input id="s_font_family_ar" placeholder="Cairo" />
+                        </div>
+                        <div><label>الخط الإنجليزي (Font EN)</label><input id="s_font_family_en"
+                                placeholder="Poppins" /></div>
                     </div>
                     <div class="grid-2" style="margin-top:12px">
                         <div><label>وصف المتجر (عربي)</label><textarea id="s_store_description_ar"></textarea></div>
@@ -98,8 +131,10 @@
                         </div>
                         <div><label>النص الإعلاني الأساسي (عربي)</label><input id="s_announcement_text_ar" /></div>
                         <div><label>النص الإعلاني (إنجليزي)</label><input id="s_announcement_text_en" /></div>
-                        <div><label>لون خلفية الشريط</label><input id="s_announcement_bg_color" placeholder="#0D0D0D" /></div>
-                        <div><label>لون نص الشريط</label><input id="s_announcement_text_color" placeholder="#E3C992" /></div>
+                        <div><label>لون خلفية الشريط</label><input id="s_announcement_bg_color" placeholder="#0D0D0D" />
+                        </div>
+                        <div><label>لون نص الشريط</label><input id="s_announcement_text_color" placeholder="#E3C992" />
+                        </div>
                         <div><label>رابط الشريط الإعلاني</label><input id="s_announcement_link" /></div>
                         <div>
                             <label>مدة تبديل النصوص (بالثواني)</label>
@@ -115,8 +150,10 @@
                         <div>
                             <label>إضافة نص إعلاني للقائمة المتعددة</label>
                             <div class="media-input-row">
-                                <input id="s_new_announcement_text" type="text" placeholder="اكتب نص الإعلان ثم اضغط + نص" />
-                                <button type="button" class="file-pick-btn" onclick="addAnnouncementItem()">+ نص</button>
+                                <input id="s_new_announcement_text" type="text"
+                                    placeholder="اكتب نص الإعلان ثم اضغط + نص" />
+                                <button type="button" class="file-pick-btn" onclick="addAnnouncementItem()">+
+                                    نص</button>
                             </div>
                         </div>
                     </div>
@@ -126,18 +163,23 @@
                 <div class="card">
                     <h3>حسابات البنوك والمحافظ الإلكترونية (تظهر في شريط إتمام الطلب)</h3>
                     <div class="grid-3" style="margin-bottom:10px">
-                        <div><label>اسم البنك أو المحفظة (كريمي / جيب / حاسب...)</label><input id="pa_name" placeholder="كريمي" /></div>
+                        <div><label>اسم البنك أو المحفظة (كريمي / جيب / حاسب...)</label><input id="pa_name"
+                                placeholder="كريمي" /></div>
                         <div>
                             <label>شعار أو أيقونة البنك/المحفظة (رابط أو ملف)</label>
                             <div class="media-input-row">
                                 <input id="pa_logo" type="text" placeholder="رابط الشعار أو اختر ملف" />
-                                <button type="button" class="file-pick-btn" onclick="pickMediaFile('pa_logo', 'image/*')">📁 ملف</button>
+                                <button type="button" class="file-pick-btn"
+                                    onclick="pickMediaFile('pa_logo', 'image/*')">📁 ملف</button>
                             </div>
                         </div>
-                        <div><label>رقم الحساب أو رقم المحفظة</label><input id="pa_account" placeholder="123456789 / 77xxxxxxx" /></div>
-                        <div><label>اسم المستفيد / ملاحظة (اختياري)</label><input id="pa_holder" placeholder="أوفرا ستور" /></div>
+                        <div><label>رقم الحساب أو رقم المحفظة</label><input id="pa_account"
+                                placeholder="123456789 / 77xxxxxxx" /></div>
+                        <div><label>اسم المستفيد / ملاحظة (اختياري)</label><input id="pa_holder"
+                                placeholder="أوفرا ستور" /></div>
                     </div>
-                    <button type="button" class="btn btn-outline" onclick="addPaymentAccount()">+ إضافة حساب بنك / محفظة</button>
+                    <button type="button" class="btn btn-outline" onclick="addPaymentAccount()">+ إضافة حساب بنك /
+                        محفظة</button>
                     <div id="paymentAccountsList" style="margin-top:12px"></div>
                 </div>
 
@@ -148,14 +190,20 @@
                             <label>أيقونة المتجر في التذييل (رابط أو ملف)</label>
                             <div class="media-input-row">
                                 <input id="s_footer_store_icon_url" type="text" oninput="renderFooterPreview()" />
-                                <button type="button" class="file-pick-btn" onclick="pickMediaFile('s_footer_store_icon_url', 'image/*')">📁 ملف</button>
+                                <button type="button" class="file-pick-btn"
+                                    onclick="pickMediaFile('s_footer_store_icon_url', 'image/*')">📁 ملف</button>
                             </div>
                         </div>
-                        <div><label>لون خلفية الفوتر</label><input id="s_footer_bg_color" value="#0D0D0D" oninput="renderFooterPreview()" /></div>
-                        <div><label>لون نص الفوتر</label><input id="s_footer_text_color" value="#FFFFFF" oninput="renderFooterPreview()" /></div>
-                        <div><label>عنوان الموقع / الفرع (عربي)</label><input id="s_address_ar" oninput="renderFooterPreview()" /></div>
-                        <div><label>رابط الخريطة / الموقع (Google Maps URL)</label><input id="s_location_map_url" placeholder="https://maps.google.com/?q=..." oninput="renderFooterPreview()" /></div>
-                        <div><label>البريد الإلكتروني لمراسلة المتجر</label><input id="s_contact_email" placeholder="support@ofrastore.com" oninput="renderFooterPreview()" /></div>
+                        <div><label>لون خلفية الفوتر</label><input id="s_footer_bg_color" value="#0D0D0D"
+                                oninput="renderFooterPreview()" /></div>
+                        <div><label>لون نص الفوتر</label><input id="s_footer_text_color" value="#FFFFFF"
+                                oninput="renderFooterPreview()" /></div>
+                        <div><label>عنوان الموقع / الفرع (عربي)</label><input id="s_address_ar"
+                                oninput="renderFooterPreview()" /></div>
+                        <div><label>رابط الخريطة / الموقع (Google Maps URL)</label><input id="s_location_map_url"
+                                placeholder="https://maps.google.com/?q=..." oninput="renderFooterPreview()" /></div>
+                        <div><label>البريد الإلكتروني لمراسلة المتجر</label><input id="s_contact_email"
+                                placeholder="support@ofrastore.com" oninput="renderFooterPreview()" /></div>
                     </div>
                     <div style="margin-top:12px">
                         <label>معلومات / نبذة المتجر في التذييل</label>
@@ -175,59 +223,90 @@
                                 <option value="location">الموقع / الخريطة</option>
                             </select>
                         </div>
-                        <div><label>تسمية الأيقونة (مثال: الشكاوى / تتبع الطلب / استفسار)</label><input id="cs_label" placeholder="تتبع الطلب" /></div>
-                        <div><label>الرقم أو البريد أو رابط الخريطة</label><input id="cs_value" placeholder="96777xxxxxxx أو email أو map url" /></div>
+                        <div><label>تسمية الأيقونة (مثال: الشكاوى / تتبع الطلب / استفسار)</label><input id="cs_label"
+                                placeholder="تتبع الطلب" /></div>
+                        <div><label>الرقم أو البريد أو رابط الخريطة</label><input id="cs_value"
+                                placeholder="96777xxxxxxx أو email أو map url" /></div>
                     </div>
-                    <button type="button" class="btn btn-outline" onclick="addCustomerChannel()">+ إضافة أيقونة لخدمة العملاء</button>
+                    <button type="button" class="btn btn-outline" onclick="addCustomerChannel()">+ إضافة أيقونة لخدمة
+                        العملاء</button>
                     <div id="csChannelsList" style="margin-top:12px"></div>
                 </div>
 
                 <div class="card">
                     <h3>التذييل: 5- تابعنا (روابط المنصات بأيقونات حقيقية)</h3>
                     <div class="grid-3">
-                        <div><label>فيسبوك (Facebook)</label><input id="soc_facebook" placeholder="https://facebook.com/..." oninput="renderFooterPreview()" /></div>
-                        <div><label>إنستغرام (Instagram)</label><input id="soc_instagram" placeholder="https://instagram.com/..." oninput="renderFooterPreview()" /></div>
-                        <div><label>تيك توك (TikTok)</label><input id="soc_tiktok" placeholder="https://tiktok.com/@..." oninput="renderFooterPreview()" /></div>
-                        <div><label>سناب شات (Snapchat)</label><input id="soc_snapchat" placeholder="https://snapchat.com/add/..." oninput="renderFooterPreview()" /></div>
-                        <div><label>يوتيوب (YouTube)</label><input id="soc_youtube" placeholder="https://youtube.com/@..." oninput="renderFooterPreview()" /></div>
-                        <div><label>إكس / تويتر (X / Twitter)</label><input id="soc_x" placeholder="https://x.com/..." oninput="renderFooterPreview()" /></div>
+                        <div><label>فيسبوك (Facebook)</label><input id="soc_facebook"
+                                placeholder="https://facebook.com/..." oninput="renderFooterPreview()" /></div>
+                        <div><label>إنستغرام (Instagram)</label><input id="soc_instagram"
+                                placeholder="https://instagram.com/..." oninput="renderFooterPreview()" /></div>
+                        <div><label>تيك توك (TikTok)</label><input id="soc_tiktok" placeholder="https://tiktok.com/@..."
+                                oninput="renderFooterPreview()" /></div>
+                        <div><label>سناب شات (Snapchat)</label><input id="soc_snapchat"
+                                placeholder="https://snapchat.com/add/..." oninput="renderFooterPreview()" /></div>
+                        <div><label>يوتيوب (YouTube)</label><input id="soc_youtube"
+                                placeholder="https://youtube.com/@..." oninput="renderFooterPreview()" /></div>
+                        <div><label>إكس / تويتر (X / Twitter)</label><input id="soc_x" placeholder="https://x.com/..."
+                                oninput="renderFooterPreview()" /></div>
                     </div>
 
                     <div class="card" style="margin-top:14px">
                         <h3>التحكم في الأزرار والأيقونات والخطوط</h3>
                         <div class="grid-3">
-                            <div><label>خلفية كل الأزرار (All Buttons BG)</label><input id="s_ctrl_all_btns_bg" placeholder="#C6A15B" /></div>
-                            <div><label>نص كل الأزرار (All Buttons Text)</label><input id="s_ctrl_all_btns_text" placeholder="#111111" /></div>
-                            <div><label>خط كل الأزرار (All Buttons Font)</label><input id="s_ctrl_all_btns_font" placeholder="Cairo" /></div>
+                            <div><label>خلفية كل الأزرار (All Buttons BG)</label><input id="s_ctrl_all_btns_bg"
+                                    placeholder="#C6A15B" /></div>
+                            <div><label>نص كل الأزرار (All Buttons Text)</label><input id="s_ctrl_all_btns_text"
+                                    placeholder="#111111" /></div>
+                            <div><label>خط كل الأزرار (All Buttons Font)</label><input id="s_ctrl_all_btns_font"
+                                    placeholder="Cairo" /></div>
 
-                            <div><label>خلفية التبويب النشط (Nav Active BG)</label><input id="s_ctrl_nav_act_bg" placeholder="#C6A15B" /></div>
-                            <div><label>نص التبويب النشط (Nav Active Text)</label><input id="s_ctrl_nav_act_text" placeholder="#111111" /></div>
-                            <div><label>خط التبويب النشط (Nav Active Font)</label><input id="s_ctrl_nav_act_font" placeholder="Cairo" /></div>
+                            <div><label>خلفية التبويب النشط (Nav Active BG)</label><input id="s_ctrl_nav_act_bg"
+                                    placeholder="#C6A15B" /></div>
+                            <div><label>نص التبويب النشط (Nav Active Text)</label><input id="s_ctrl_nav_act_text"
+                                    placeholder="#111111" /></div>
+                            <div><label>خط التبويب النشط (Nav Active Font)</label><input id="s_ctrl_nav_act_font"
+                                    placeholder="Cairo" /></div>
 
-                            <div><label>خلفية زر إضافة للسلة (Add Cart BG)</label><input id="s_ctrl_add_cart_bg" placeholder="#C6A15B" /></div>
-                            <div><label>نص زر إضافة للسلة (Add Cart Text)</label><input id="s_ctrl_add_cart_text" placeholder="#111111" /></div>
-                            <div><label>خط زر إضافة للسلة (Add Cart Font)</label><input id="s_ctrl_add_cart_font" placeholder="Cairo" /></div>
+                            <div><label>خلفية زر إضافة للسلة (Add Cart BG)</label><input id="s_ctrl_add_cart_bg"
+                                    placeholder="#C6A15B" /></div>
+                            <div><label>نص زر إضافة للسلة (Add Cart Text)</label><input id="s_ctrl_add_cart_text"
+                                    placeholder="#111111" /></div>
+                            <div><label>خط زر إضافة للسلة (Add Cart Font)</label><input id="s_ctrl_add_cart_font"
+                                    placeholder="Cairo" /></div>
 
-                            <div><label>خلفية زر الشراء السريع (Buy Now BG)</label><input id="s_ctrl_buy_now_bg" placeholder="#111111" /></div>
-                            <div><label>نص زر الشراء السريع (Buy Now Text)</label><input id="s_ctrl_buy_now_text" placeholder="#FFFFFF" /></div>
-                            <div><label>خط زر الشراء السريع (Buy Now Font)</label><input id="s_ctrl_buy_now_font" placeholder="Cairo" /></div>
+                            <div><label>خلفية زر الشراء السريع (Buy Now BG)</label><input id="s_ctrl_buy_now_bg"
+                                    placeholder="#111111" /></div>
+                            <div><label>نص زر الشراء السريع (Buy Now Text)</label><input id="s_ctrl_buy_now_text"
+                                    placeholder="#FFFFFF" /></div>
+                            <div><label>خط زر الشراء السريع (Buy Now Font)</label><input id="s_ctrl_buy_now_font"
+                                    placeholder="Cairo" /></div>
 
-                            <div><label>خلفية زر تسوق الآن (Shop Now BG)</label><input id="s_ctrl_shop_now_bg" placeholder="#C6A15B" /></div>
-                            <div><label>نص زر تسوق الآن (Shop Now Text)</label><input id="s_ctrl_shop_now_text" placeholder="#111111" /></div>
-                            <div><label>خط زر تسوق الآن (Shop Now Font)</label><input id="s_ctrl_shop_now_font" placeholder="Cairo" /></div>
+                            <div><label>خلفية زر تسوق الآن (Shop Now BG)</label><input id="s_ctrl_shop_now_bg"
+                                    placeholder="#C6A15B" /></div>
+                            <div><label>نص زر تسوق الآن (Shop Now Text)</label><input id="s_ctrl_shop_now_text"
+                                    placeholder="#111111" /></div>
+                            <div><label>خط زر تسوق الآن (Shop Now Font)</label><input id="s_ctrl_shop_now_font"
+                                    placeholder="Cairo" /></div>
 
-                            <div><label>خلفية شارات الخصم (Discount BG)</label><input id="s_ctrl_discount_bg" placeholder="#B91C1C" /></div>
-                            <div><label>نص شارات الخصم (Discount Text)</label><input id="s_ctrl_discount_text" placeholder="#FFFFFF" /></div>
-                            <div><label>خط شارات الخصم (Discount Font)</label><input id="s_ctrl_discount_font" placeholder="Cairo" /></div>
+                            <div><label>خلفية شارات الخصم (Discount BG)</label><input id="s_ctrl_discount_bg"
+                                    placeholder="#B91C1C" /></div>
+                            <div><label>نص شارات الخصم (Discount Text)</label><input id="s_ctrl_discount_text"
+                                    placeholder="#FFFFFF" /></div>
+                            <div><label>خط شارات الخصم (Discount Font)</label><input id="s_ctrl_discount_font"
+                                    placeholder="Cairo" /></div>
 
-                            <div><label>خلفية زر الاشتراك (Subscribe BG)</label><input id="s_ctrl_subscribe_bg" placeholder="#111111" /></div>
-                            <div><label>نص زر الاشتراك (Subscribe Text)</label><input id="s_ctrl_subscribe_text" placeholder="#FFFFFF" /></div>
-                            <div><label>خط زر الاشتراك (Subscribe Font)</label><input id="s_ctrl_subscribe_font" placeholder="Cairo" /></div>
+                            <div><label>خلفية زر الاشتراك (Subscribe BG)</label><input id="s_ctrl_subscribe_bg"
+                                    placeholder="#111111" /></div>
+                            <div><label>نص زر الاشتراك (Subscribe Text)</label><input id="s_ctrl_subscribe_text"
+                                    placeholder="#FFFFFF" /></div>
+                            <div><label>خط زر الاشتراك (Subscribe Font)</label><input id="s_ctrl_subscribe_font"
+                                    placeholder="Cairo" /></div>
                         </div>
                     </div>
 
                     <div style="margin-top:16px">
-                        <button type="button" class="btn btn-gold" onclick="saveStoreSettings()">حفظ جميع إعدادات الهوية والتذييل والحسابات</button>
+                        <button type="button" class="btn btn-gold" onclick="saveStoreSettings()">حفظ جميع إعدادات الهوية
+                            والتذييل والحسابات</button>
                     </div>
                     <div id="footerLivePreview" class="footer-live-preview"></div>
                 </div>
@@ -236,9 +315,12 @@
                     <h3>التذييل: 2- حقول السياسات (إضافة / تعديل / حذف)</h3>
                     <input type="hidden" id="pol_id" />
                     <div class="grid-3">
-                        <div><label>عنوان السياسة (عربي) *</label><input id="pol_title_ar" placeholder="سياسة الخصوصية" /></div>
-                        <div><label>الرابط المختصر (Slug) *</label><input id="pol_slug" placeholder="privacy-policy" /></div>
-                        <div><label>الترتيب (sort_order)</label><input id="pol_sort_order" type="number" value="1" /></div>
+                        <div><label>عنوان السياسة (عربي) *</label><input id="pol_title_ar"
+                                placeholder="سياسة الخصوصية" /></div>
+                        <div><label>الرابط المختصر (Slug) *</label><input id="pol_slug" placeholder="privacy-policy" />
+                        </div>
+                        <div><label>الترتيب (sort_order)</label><input id="pol_sort_order" type="number" value="1" />
+                        </div>
                         <div>
                             <label>تظهر في التذييل؟</label>
                             <select id="pol_show_in_footer">
@@ -306,21 +388,24 @@
                             <label>الصورة الرئيسية / الديسكتوب (رابط أو ملف)</label>
                             <div class="media-input-row">
                                 <input id="b_desktop_image_url" type="text" />
-                                <button type="button" class="file-pick-btn" onclick="pickMediaFile('b_desktop_image_url', 'image/*')">📁 ملف</button>
+                                <button type="button" class="file-pick-btn"
+                                    onclick="pickMediaFile('b_desktop_image_url', 'image/*')">📁 ملف</button>
                             </div>
                         </div>
                         <div id="b_img_mobile_wrap">
                             <label>صورة الجوال (رابط أو ملف)</label>
                             <div class="media-input-row">
                                 <input id="b_mobile_image_url" type="text" />
-                                <button type="button" class="file-pick-btn" onclick="pickMediaFile('b_mobile_image_url', 'image/*')">📁 ملف</button>
+                                <button type="button" class="file-pick-btn"
+                                    onclick="pickMediaFile('b_mobile_image_url', 'image/*')">📁 ملف</button>
                             </div>
                         </div>
                         <div id="b_video_wrap" class="hidden">
                             <label>ملف أو رابط الفيديو (MP4 / WebM)</label>
                             <div class="media-input-row">
                                 <input id="b_video_url" type="text" placeholder="https://... أو اختر فيديو من الجهاز" />
-                                <button type="button" class="file-pick-btn" onclick="pickMediaFile('b_video_url', 'video/*')">🎬 ملف</button>
+                                <button type="button" class="file-pick-btn"
+                                    onclick="pickMediaFile('b_video_url', 'video/*')">🎬 ملف</button>
                             </div>
                         </div>
                         <div>
@@ -344,7 +429,8 @@
                             </select>
                         </div>
                         <div><label>قيمة الهدف (target_value)</label><input id="b_target_value" /></div>
-                        <div><label>الترتيب (sort_order)</label><input id="b_sort_order" type="number" value="1" /></div>
+                        <div><label>الترتيب (sort_order)</label><input id="b_sort_order" type="number" value="1" />
+                        </div>
                         <div>
                             <label>حالة الظهور في المتجر</label>
                             <select id="b_is_active">
@@ -357,9 +443,12 @@
                     <div class="card" style="background:#fafafa;margin-top:12px">
                         <h3>صور إضافية لنفس البانر (تتغير تلقائياً حسب المدة الزمنية)</h3>
                         <div class="media-input-row">
-                            <input id="b_new_gallery_img" type="text" placeholder="رابط صورة إضافية للبانر أو اختر ملف" />
-                            <button type="button" class="file-pick-btn" onclick="pickMediaFile('b_new_gallery_img', 'image/*')">📁 ملف</button>
-                            <button type="button" class="btn btn-gold" onclick="addBannerGalleryImage()">+ إضافة صورة</button>
+                            <input id="b_new_gallery_img" type="text"
+                                placeholder="رابط صورة إضافية للبانر أو اختر ملف" />
+                            <button type="button" class="file-pick-btn"
+                                onclick="pickMediaFile('b_new_gallery_img', 'image/*')">📁 ملف</button>
+                            <button type="button" class="btn btn-gold" onclick="addBannerGalleryImage()">+ إضافة
+                                صورة</button>
                         </div>
                         <div id="b_gallery_list" class="row-actions" style="margin-top:10px"></div>
                     </div>
@@ -391,55 +480,167 @@
 
             <section id="tab-sections" class="tab-panel hidden">
                 <div class="card">
-                    <h3>إضافة / تعديل قسم في الصفحة الرئيسية</h3>
+                    <h3>إضافة / تعديل قسم في واجهة المتجر</h3>
                     <input type="hidden" id="hs_id" />
                     <div class="grid-3">
-                        <div><label>عنوان القسم (عربي)</label><input id="hs_title_ar" /></div>
-                        <div><label>عنوان القسم (إنجليزي)</label><input id="hs_title_en" /></div>
                         <div>
-                            <label>نوع القسم (section_type)</label>
-                            <select id="hs_section_type">
-                                <option value="products">منتجات (products)</option>
-                                <option value="banners">بانرات (banners)</option>
-                                <option value="categories">فئات (categories)</option>
-                                <option value="brands">براندات (brands)</option>
-                            </select>
+                            <label>عنوان القسم (عربي) *</label>
+                            <input id="hs_title_ar" placeholder="مثال: الأكثر مبيعاً / عروض العطور" />
                         </div>
                         <div>
-                            <label>قاعدة الفلترة (filter_rule)</label>
-                            <select id="hs_filter_rule">
-                                <option value="">-- بدون فلتر --</option>
-                                <option value="featured">مميز (featured)</option>
-                                <option value="newest">الأحدث (newest)</option>
-                                <option value="best_seller">الأكثر مبيعاً (best_seller)</option>
-                                <option value="category">حسب الفئة (category)</option>
-                                <option value="brand">حسب البراند (brand)</option>
+                            <label>عنوان القسم (إنجليزي)</label>
+                            <input id="hs_title_en" placeholder="Best Sellers" />
+                        </div>
+                        <div>
+                            <label>نوع القسم (ماذا يعرض؟)</label>
+                            <select id="hs_section_type" onchange="syncSectionFormVisibility()">
+                                <option value="products">منتجات (Products)</option>
+                                <option value="categories">فئات المنتجات (Categories)</option>
+                                <option value="brands">برندات (Brands)</option>
+                                <option value="sub_sections">أقسام فرعية ومنتجاتها (Sub-sections)</option>
                             </select>
                         </div>
-                        <div><label>عدد العناصر (items_limit)</label><input id="hs_items_limit" type="number" value="12" /></div>
-                        <div><label>لون الخلفية (bg_color)</label><input id="hs_bg_color" placeholder="#FFFFFF" /></div>
-                        <div><label>الترتيب (sort_order)</label><input id="hs_sort_order" type="number" value="1" /></div>
+
                         <div>
-                            <label>الحالة</label>
+                            <label>نوع التفرع (رئيسي / فرعي)</label>
+                            <select id="hs_branch_mode" onchange="syncSectionFormVisibility()">
+                                <option value="main">قسم رئيسي في الواجهة</option>
+                                <option value="sub">قسم فرعي تابع لقسم رئيسي</option>
+                            </select>
+                        </div>
+                        <div id="hs_parent_wrap" class="hidden">
+                            <label>ربط بالقسم الرئيسي (الأب)</label>
+                            <select id="hs_parent_section_id">
+                                <option value="">-- اختر القسم الرئيسي --</option>
+                            </select>
+                        </div>
+
+                        <div>
+                            <label>قاعدة الفلتر</label>
+                            <select id="hs_filter_rule" onchange="syncSectionFormVisibility()">
+                                <option value="none">بدون فلتر محدد</option>
+                                <option value="best_seller">الأكثر مبيعاً</option>
+                                <option value="featured">المنتجات المميزة</option>
+                                <option value="newest">الأحدث</option>
+                                <option value="most_viewed">الأكثر مشاهدة</option>
+                                <option value="by_category">حسب الفئة</option>
+                                <option value="by_brand">حسب البرند</option>
+                                <option value="by_branch">حسب الفرع (القسم الفرعي)</option>
+                                <option value="by_tag">حسب الوسم (Tag)</option>
+                            </select>
+                        </div>
+
+                        <div id="hs_filter_category_wrap" class="hidden">
+                            <label>اختر الفئة للفلترة</label>
+                            <select id="hs_filter_category_id">
+                                <option value="">-- اختر فئة المنتجات --</option>
+                            </select>
+                        </div>
+
+                        <div id="hs_filter_brand_wrap" class="hidden">
+                            <label>اختر البرند للفلترة</label>
+                            <select id="hs_filter_brand_id">
+                                <option value="">-- اختر البرند --</option>
+                            </select>
+                        </div>
+
+                        <div id="hs_filter_branch_wrap" class="hidden">
+                            <label>اختر الفرع / القسم الفرعي للفلترة</label>
+                            <select id="hs_filter_branch_id">
+                                <option value="">-- اختر القسم الفرعي --</option>
+                            </select>
+                        </div>
+
+                        <div>
+                            <label>ربط المنتجات عبر الوسم (Tag - اختياري أو مع فلتر الوسم)</label>
+                            <input id="hs_tag_slug" placeholder="مثال: عروض_الصيف أو جديد" />
+                        </div>
+
+                        <div>
+                            <label>عدد العناصر في الواجهة (الباقي في صفحة عرض الكل)</label>
+                            <input id="hs_items_limit" type="number" min="1" value="8" />
+                        </div>
+
+                        <div>
+                            <label>ترتيب الظهور (1 يظهر أولاً في الواجهة)</label>
+                            <input id="hs_sort_order" type="number" min="1" value="1" />
+                        </div>
+
+                        <div>
+                            <label>حالة الظهور في الواجهة</label>
                             <select id="hs_is_active">
-                                <option value="true">ظاهر</option>
-                                <option value="false">مخفي</option>
+                                <option value="true">نشط (ظاهر في الواجهة)</option>
+                                <option value="false">مخفي مؤقتاً</option>
                             </select>
+                        </div>
+
+                        <div>
+                            <label>طريقة عرض العناصر</label>
+                            <select id="hs_display_mode" onchange="syncSectionFormVisibility()">
+                                <option value="grid">شبكة (Grid)</option>
+                                <option value="horizontal">سحب أفقي (Horizontal Scroll)</option>
+                                <option value="marquee">تمرير تلقائي (Auto Marquee)</option>
+                            </select>
+                        </div>
+
+                        <div id="hs_speed_wrap" class="hidden">
+                            <label>سرعة التمرير التلقائي (بالثواني)</label>
+                            <input id="hs_marquee_speed" type="number" min="3" max="120" value="15" />
+                        </div>
+
+                        <div>
+                            <label>لون نص عنوان القسم</label>
+                            <div class="media-input-row">
+                                <input id="hs_title_color_picker" type="color" value="#111111"
+                                    style="width:44px;height:38px;padding:2px;cursor:pointer"
+                                    oninput="document.getElementById('hs_title_color').value=this.value" />
+                                <input id="hs_title_color" type="text" value="#111111"
+                                    oninput="if(/^#[0-9A-Fa-f]{6}$/.test(this.value))document.getElementById('hs_title_color_picker').value=this.value" />
+                            </div>
+                        </div>
+
+                        <div>
+                            <label>شكل الخط (خط عنوان القسم)</label>
+                            <select id="hs_font_family">
+                                <option value="Cairo">Cairo (كايرو)</option>
+                                <option value="Tajawal">Tajawal (تجوال)</option>
+                                <option value="IBM Plex Sans Arabic">IBM Plex Sans Arabic</option>
+                                <option value="Almarai">Almarai (المراعي)</option>
+                                <option value="Readex Pro">Readex Pro</option>
+                                <option value="Changa">Changa (تشانغا)</option>
+                                <option value="Amiri">Amiri (أميري)</option>
+                            </select>
+                        </div>
+
+                        <div>
+                            <label>لون خلفية حاوية القسم</label>
+                            <div class="media-input-row">
+                                <input id="hs_bg_color_picker" type="color" value="#FFFFFF"
+                                    style="width:44px;height:38px;padding:2px;cursor:pointer"
+                                    oninput="document.getElementById('hs_bg_color').value=this.value" />
+                                <input id="hs_bg_color" type="text" value="#FFFFFF"
+                                    oninput="if(/^#[0-9A-Fa-f]{6}$/.test(this.value))document.getElementById('hs_bg_color_picker').value=this.value" />
+                            </div>
                         </div>
                     </div>
-                    <div class="row-actions" style="margin-top:12px">
+
+                    <div class="row-actions" style="margin-top:14px">
                         <button type="button" class="btn btn-gold" onclick="saveHomeSection()">حفظ القسم</button>
-                        <button type="button" class="btn btn-outline" onclick="resetHomeSectionForm()">تفريغ الحقول</button>
+                        <button type="button" class="btn btn-outline" onclick="resetHomeSectionForm()">تفريغ
+                            الحقول</button>
                     </div>
                 </div>
+
                 <div class="card">
-                    <h3>ترتيب وأقسام الواجهة الرئيسية</h3>
+                    <h3>قائمة أقسام واجهة المتجر (الرئيسية والفرعية)</h3>
                     <div class="table-wrap">
                         <table>
                             <thead>
                                 <tr>
-                                    <th>العنوان</th>
-                                    <th>النوع</th>
+                                    <th>عنوان القسم وتصميمه</th>
+                                    <th>النوع والتفرع</th>
+                                    <th>قاعدة الفلتر / الوسم</th>
+                                    <th>العرض والعدد</th>
                                     <th>الترتيب</th>
                                     <th>الحالة</th>
                                     <th>إجراءات</th>
@@ -466,24 +667,55 @@
                             </select>
                         </div>
                         <div>
+                            <label>ربط الفئة بقسم واجهة المتجر (اتركه فارغاً إذا لم تريد الربط)</label>
+                            <select id="c_home_section_id">
+                                <option value="">-- بدون ربط بقسم --</option>
+                            </select>
+                        </div>
+                        <div>
                             <label>أيقونة الفئة (رابط أو ملف)</label>
                             <div class="media-input-row">
                                 <input id="c_icon_url" type="text" />
-                                <button type="button" class="file-pick-btn" onclick="pickMediaFile('c_icon_url', 'image/*')">📁 ملف</button>
+                                <button type="button" class="file-pick-btn"
+                                    onclick="pickMediaFile('c_icon_url', 'image/*')">📁 ملف</button>
                             </div>
                         </div>
                         <div>
                             <label>بانر الفئة (رابط أو ملف)</label>
                             <div class="media-input-row">
                                 <input id="c_banner_url" type="text" />
-                                <button type="button" class="file-pick-btn" onclick="pickMediaFile('c_banner_url', 'image/*')">📁 ملف</button>
+                                <button type="button" class="file-pick-btn"
+                                    onclick="pickMediaFile('c_banner_url', 'image/*')">📁 ملف</button>
                             </div>
                         </div>
-                        <div><label>ترتيب الظهور (sort_order)</label><input id="c_sort_order" type="number" value="1" /></div>
+                        <div><label>ترتيب الظهور (sort_order)</label><input id="c_sort_order" type="number" value="1" />
+                        </div>
                         <div><label>مميز؟</label><select id="c_is_featured">
                                 <option value="false">لا</option>
                                 <option value="true">نعم</option>
                             </select></div>
+                        <div>
+                            <label>لون نص عنوان الفئة</label>
+                            <div class="media-input-row">
+                                <input id="c_title_color_picker" type="color" value="#111111"
+                                    style="width:44px;height:38px;padding:2px;cursor:pointer"
+                                    oninput="document.getElementById('c_title_color').value=this.value" />
+                                <input id="c_title_color" type="text" value="#111111"
+                                    oninput="if(/^#[0-9A-Fa-f]{6}$/.test(this.value))document.getElementById('c_title_color_picker').value=this.value" />
+                            </div>
+                        </div>
+                        <div>
+                            <label>شكل الخط (خط عنوان القسم)</label>
+                            <select id="c_font_family">
+                                <option value="Cairo">Cairo (كايرو)</option>
+                                <option value="Tajawal">Tajawal (تجوال)</option>
+                                <option value="IBM Plex Sans Arabic">IBM Plex Sans Arabic</option>
+                                <option value="Almarai">Almarai (المراعي)</option>
+                                <option value="Readex Pro">Readex Pro</option>
+                                <option value="Changa">Changa (تشانغا)</option>
+                                <option value="Amiri">Amiri (أميري)</option>
+                            </select>
+                        </div>
                         <div><label>الحالة</label><select id="c_is_active">
                                 <option value="true">نشط</option>
                                 <option value="false">غير نشط</option>
@@ -491,7 +723,8 @@
                     </div>
                     <div class="row-actions" style="margin-top:12px">
                         <button type="button" class="btn btn-gold" onclick="saveCategory()">حفظ الفئة</button>
-                        <button type="button" class="btn btn-outline" onclick="resetCategoryForm()">تفريغ الحقول</button>
+                        <button type="button" class="btn btn-outline" onclick="resetCategoryForm()">تفريغ
+                            الحقول</button>
                     </div>
                 </div>
                 <div class="card">
@@ -525,14 +758,16 @@
                             <label>شعار البراند الدائري (رابط أو ملف)</label>
                             <div class="media-input-row">
                                 <input id="br_logo_url" type="text" />
-                                <button type="button" class="file-pick-btn" onclick="pickMediaFile('br_logo_url', 'image/*')">📁 ملف</button>
+                                <button type="button" class="file-pick-btn"
+                                    onclick="pickMediaFile('br_logo_url', 'image/*')">📁 ملف</button>
                             </div>
                         </div>
                         <div>
                             <label>بانر البراند (رابط أو ملف)</label>
                             <div class="media-input-row">
                                 <input id="br_banner_url" type="text" />
-                                <button type="button" class="file-pick-btn" onclick="pickMediaFile('br_banner_url', 'image/*')">📁 ملف</button>
+                                <button type="button" class="file-pick-btn"
+                                    onclick="pickMediaFile('br_banner_url', 'image/*')">📁 ملف</button>
                             </div>
                         </div>
                         <div><label>الترتيب</label><input id="br_sort_order" type="number" value="1" /></div>
@@ -575,12 +810,17 @@
 
             <section id="tab-products" class="tab-panel hidden">
                 <div class="card">
-                    <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:12px">
+                    <div
+                        style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:12px">
                         <h3 style="margin:0">إضافة / تعديل منتج متكامل</h3>
                         <div class="row-actions">
-                            <button type="button" class="btn btn-outline" onclick="exportProductsCsv()">⬇️ تصدير CSV</button>
-                            <button type="button" class="btn btn-gold" onclick="document.getElementById('productImportFile').click()">⬆️ استيراد ملف (CSV / JSON)</button>
-                            <input id="productImportFile" type="file" accept=".csv,.json,.txt" style="display:none" onchange="handleImportFile(event)" />
+                            <button type="button" class="btn btn-outline" onclick="exportProductsCsv()">⬇️ تصدير
+                                CSV</button>
+                            <button type="button" class="btn btn-gold"
+                                onclick="document.getElementById('productImportFile').click()">⬆️ استيراد ملف (CSV /
+                                JSON)</button>
+                            <input id="productImportFile" type="file" accept=".csv,.json,.txt" style="display:none"
+                                onchange="handleImportFile(event)" />
                         </div>
                     </div>
 
@@ -590,9 +830,11 @@
                         <div><label>اسم المنتج (إنجليزي)</label><input id="p_name_en" /></div>
                         <div><label>Slug *</label><input id="p_slug" /></div>
                         <div><label>SKU</label><input id="p_sku" /></div>
-                        <div><label>السعر الافتراضي (ر.ي) *</label><input id="p_base_price" type="number" step="0.01" /></div>
+                        <div><label>السعر الافتراضي (ر.ي) *</label><input id="p_base_price" type="number" step="0.01" />
+                        </div>
                         <div><label>سعر التخفيض (ر.ي)</label><input id="p_sale_price" type="number" step="0.01" /></div>
-                        <div><label>وسم المنتج (مثال: جديد / عرض خاص)</label><input id="p_badge_text" placeholder="جديد" /></div>
+                        <div><label>وسم المنتج (مثال: جديد / عرض خاص)</label><input id="p_badge_text"
+                                placeholder="جديد" /></div>
                         <div><label>المخزون</label><input id="p_stock_quantity" type="number" value="50" /></div>
                         <div><label>فئة المنتج</label><select id="p_category_id">
                                 <option value="">-- اختر الفئة --</option>
@@ -621,9 +863,12 @@
                     <div class="card" style="background:#fafafa;margin-top:12px">
                         <h3>صور المنتج المتعددة (الأولى هي الرئيسية)</h3>
                         <div class="media-input-row">
-                            <input id="p_new_gallery_img" type="text" placeholder="رابط صورة للمنتج أو اختر من الجهاز" />
-                            <button type="button" class="file-pick-btn" onclick="pickMediaFile('p_new_gallery_img', 'image/*')">📁 ملف</button>
-                            <button type="button" class="btn btn-gold" onclick="addProductGalleryImage()">+ إضافة</button>
+                            <input id="p_new_gallery_img" type="text"
+                                placeholder="رابط صورة للمنتج أو اختر من الجهاز" />
+                            <button type="button" class="file-pick-btn"
+                                onclick="pickMediaFile('p_new_gallery_img', 'image/*')">📁 ملف</button>
+                            <button type="button" class="btn btn-gold" onclick="addProductGalleryImage()">+
+                                إضافة</button>
                         </div>
                         <div id="p_gallery_list" class="row-actions" style="margin-top:10px"></div>
                     </div>
@@ -632,8 +877,10 @@
                         <h3>صور إضافية داخل الوصف</h3>
                         <div class="media-input-row">
                             <input id="p_new_desc_img" type="text" placeholder="رابط صورة للوصف أو اختر من الجهاز" />
-                            <button type="button" class="file-pick-btn" onclick="pickMediaFile('p_new_desc_img', 'image/*')">📁 ملف</button>
-                            <button type="button" class="btn btn-gold" onclick="addDescriptionImage()">+ إضافة للوصف</button>
+                            <button type="button" class="file-pick-btn"
+                                onclick="pickMediaFile('p_new_desc_img', 'image/*')">📁 ملف</button>
+                            <button type="button" class="btn btn-gold" onclick="addDescriptionImage()">+ إضافة
+                                للوصف</button>
                         </div>
                         <div id="p_desc_images_list" class="row-actions" style="margin-top:10px"></div>
                     </div>
@@ -653,22 +900,26 @@
                             </div>
                             <div><label>اسم المتغير (مثال: أحمر / 100ml / عود)</label><input id="v_name" /></div>
                             <div><label>وسم المتغير (مثال: الأكثر طلباً)</label><input id="v_badge" /></div>
-                            <div><label>لون المتغير (Hex)</label><input id="v_color" type="color" value="#C6A15B" style="height:38px;padding:2px" /></div>
+                            <div><label>لون المتغير (Hex)</label><input id="v_color" type="color" value="#C6A15B"
+                                    style="height:38px;padding:2px" /></div>
                             <div>
                                 <label>أيقونة المتغير (رابط أو ملف)</label>
                                 <div class="media-input-row">
                                     <input id="v_icon" type="text" />
-                                    <button type="button" class="file-pick-btn" onclick="pickMediaFile('v_icon', 'image/*')">📁 ملف</button>
+                                    <button type="button" class="file-pick-btn"
+                                        onclick="pickMediaFile('v_icon', 'image/*')">📁 ملف</button>
                                 </div>
                             </div>
                             <div>
                                 <label>صورة المتغير (رابط أو ملف)</label>
                                 <div class="media-input-row">
                                     <input id="v_image" type="text" />
-                                    <button type="button" class="file-pick-btn" onclick="pickMediaFile('v_image', 'image/*')">📁 ملف</button>
+                                    <button type="button" class="file-pick-btn"
+                                        onclick="pickMediaFile('v_image', 'image/*')">📁 ملف</button>
                                 </div>
                             </div>
-                            <div><label>سعر المتغير (اختياري)</label><input id="v_price" type="number" step="0.01" /></div>
+                            <div><label>سعر المتغير (اختياري)</label><input id="v_price" type="number" step="0.01" />
+                            </div>
                             <div><label>مخزون المتغير</label><input id="v_stock" type="number" value="20" /></div>
                         </div>
                         <div style="margin-top:8px">
@@ -676,10 +927,14 @@
                             <input id="v_desc" type="text" placeholder="وصف خاص بهذا اللون أو الحجم أو الرائحة..." />
                         </div>
                         <div class="row-actions" style="margin-top:10px">
-                            <button type="button" class="btn btn-gold" onclick="upsertProductVariant()">إضافة / تحديث المتغير</button>
-                            <button type="button" class="btn btn-outline" onclick="resetVariantForm()">تفريغ حقول المتغير</button>
+                            <button type="button" class="btn btn-gold" onclick="upsertProductVariant()">إضافة / تحديث
+                                المتغير</button>
+                            <button type="button" class="btn btn-outline" onclick="resetVariantForm()">تفريغ حقول
+                                المتغير</button>
                         </div>
-                        <div id="v_active_preview" style="margin-top:12px;padding:12px;border-radius:10px;background:#fff;border:1px solid var(--border);display:none"></div>
+                        <div id="v_active_preview"
+                            style="margin-top:12px;padding:12px;border-radius:10px;background:#fff;border:1px solid var(--border);display:none">
+                        </div>
                         <div id="v_selector_chips" class="row-actions" style="margin-top:12px"></div>
                         <div class="table-wrap" style="margin-top:10px">
                             <table>
@@ -706,7 +961,8 @@
                 <div class="card">
                     <h3>بحث المنتجات (مفهرس وسريع)</h3>
                     <div class="row-actions" style="margin-bottom:10px">
-                        <input id="p_search" style="max-width:340px" placeholder="ابحث بالاسم أو SKU..." oninput="loadProducts(1)" />
+                        <input id="p_search" style="max-width:340px" placeholder="ابحث بالاسم أو SKU..."
+                            oninput="loadProducts(1)" />
                     </div>
                     <div class="table-wrap">
                         <table>
@@ -742,11 +998,14 @@
                             </select>
                         </div>
                         <div><label>قيمة الخصم</label><input id="cp_discount_value" type="number" step="0.01" /></div>
-                        <div><label>الحد الأدنى للطلب (ر.ي)</label><input id="cp_min_subtotal_yer" type="number" value="0" /></div>
-                        <div><label>الحد الأقصى للخصم (ر.ي - اختياري)</label><input id="cp_max_discount_yer" type="number" /></div>
+                        <div><label>الحد الأدنى للطلب (ر.ي)</label><input id="cp_min_subtotal_yer" type="number"
+                                value="0" /></div>
+                        <div><label>الحد الأقصى للخصم (ر.ي - اختياري)</label><input id="cp_max_discount_yer"
+                                type="number" /></div>
                         <div><label>حد الاستخدام (اختياري)</label><input id="cp_usage_limit" type="number" /></div>
                     </div>
-                    <button type="button" class="btn btn-gold" style="margin-top:12px" onclick="addCoupon()">حفظ الكود</button>
+                    <button type="button" class="btn btn-gold" style="margin-top:12px" onclick="addCoupon()">حفظ
+                        الكود</button>
                 </div>
                 <div class="card">
                     <h3>الأكواد الحالية</h3>
@@ -818,7 +1077,8 @@
                 <strong>إيصال التحويل / السند المرفق</strong>
                 <button type="button" class="btn btn-outline" onclick="closeReceiptModal()">إغلاق ✕</button>
             </div>
-            <img id="receiptModalImg" src="" alt="إيصال الدفع" style="max-width:100%;max-height:72vh;border-radius:10px;border:1px solid #e5e5e5" />
+            <img id="receiptModalImg" src="" alt="إيصال الدفع"
+                style="max-width:100%;max-height:72vh;border-radius:10px;border:1px solid #e5e5e5" />
         </div>
     </div>
 
@@ -839,15 +1099,34 @@
 
     <script src="js/config.js"></script>
     <script src="js/auth.js"></script>
-    <script src="js/visual-controls.js"></script>
     <script src="js/ui.js"></script>
     <script src="js/payments.js"></script>
     <script src="js/settings.js"></script>
-    <script src="js/storefront-layout.js"></script>
+    <script src="js/banners-brands.js"></script>
     <script src="js/products.js"></script>
     <script src="js/orders.js"></script>
     <script src="js/customers.js"></script>
     <script>
+        function syncCategoryHomeSectionOptions() {
+            const sel = document.getElementById('c_home_section_id');
+            if (!sel) return;
+            const prevVal = sel.value;
+            const secs = Array.isArray(window.cachedSections)
+                ? window.cachedSections
+                : (Array.isArray(window.state?.sections) ? window.state.sections : []);
+            const opts = ['<option value="">-- بدون ربط بقسم --</option>'].concat(
+                secs.map(s => {
+                    const id = String(s.id ?? '');
+                    const label = String(s.title_ar || s.title_en || id);
+                    return `<option value="${id.replace(/"/g, '&quot;')}">${label.replace(/</g, '&lt;')}</option>`;
+                })
+            );
+            sel.innerHTML = opts.join('');
+            if (prevVal && Array.from(sel.options).some(o => o.value === prevVal)) {
+                sel.value = prevVal;
+            }
+        }
+
         function handleTabSelect(tabName, btnEl) {
             if (typeof switchTab === 'function') {
                 switchTab(tabName, btnEl);
@@ -857,6 +1136,9 @@
                 if (panel) panel.classList.remove('hidden');
                 document.querySelectorAll('.nav-btn').forEach(b => b.classList.remove('active'));
                 if (btnEl) btnEl.classList.add('active');
+            }
+            if (tabName === 'categories') {
+                syncCategoryHomeSectionOptions();
             }
             if (typeof refreshTabData === 'function') {
                 refreshTabData(tabName);
@@ -936,15 +1218,19 @@
             modal.classList.add('open');
         }
 
+        syncCategoryHomeSectionOptions();
         if (typeof renderCustomerChannels === 'function') renderCustomerChannels();
         if (typeof renderPaymentAccounts === 'function') renderPaymentAccounts();
         if (typeof renderAnnouncementItems === 'function') renderAnnouncementItems();
         if (typeof renderFooterPreview === 'function') renderFooterPreview();
-        if (SB_URL && SB_KEY && typeof loadAllData === 'function') loadAllData();
+
+        const activeSbUrl = typeof SB_URL !== 'undefined' ? SB_URL : (window.SB_URL || '');
+        const activeSbKey = typeof SB_KEY !== 'undefined' ? SB_KEY : (window.SB_KEY || '');
+        if (activeSbUrl && activeSbKey && typeof loadAllData === 'function') loadAllData();
 
         (function subscribeNewOrdersAlert() {
-            if (!SB_URL || !SB_KEY || typeof window.supabase === 'undefined') return;
-            const client = window.supabase.createClient(SB_URL, SB_KEY);
+            if (!activeSbUrl || !activeSbKey || typeof window.supabase === 'undefined') return;
+            const client = window.supabase.createClient(activeSbUrl, activeSbKey);
             client
                 .channel('admin-orders-realtime')
                 .on(
@@ -977,6 +1263,7 @@
                 .subscribe();
         })();
     </script>
+    <script src="js/sections-categories-fix.js"></script>
     <script defer src="js/ofra-customization-patch.js"></script>
 </body>
 

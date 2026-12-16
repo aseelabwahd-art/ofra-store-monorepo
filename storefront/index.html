@@ -11,6 +11,106 @@
     <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="css/storefront.css" />
     <link rel="stylesheet" href="css/ofra-customization-patch.css" />
+    <style>
+        @media (max-width: 768px) {
+
+            #storeMainHeader.site-header,
+            #stickyTopHeader .site-header {
+                display: flex !important;
+                flex-direction: row !important;
+                align-items: center !important;
+                justify-content: space-between !important;
+                flex-wrap: nowrap !important;
+                gap: 3px !important;
+                padding: 6px 5px !important;
+                overflow: hidden !important;
+                box-sizing: border-box !important;
+            }
+
+            #storeMainHeader .header-group-right,
+            #storeMainHeader .header-group-left {
+                display: flex !important;
+                flex-direction: row !important;
+                align-items: center !important;
+                flex-wrap: nowrap !important;
+                gap: 2px !important;
+                flex: 0 0 auto !important;
+                min-width: 0 !important;
+                max-width: 32vw !important;
+                z-index: 2 !important;
+            }
+
+            #storeMainHeader .hdr-icon-btn {
+                min-width: 24px !important;
+                width: auto !important;
+                max-width: 40px !important;
+                height: 26px !important;
+                min-height: 26px !important;
+                padding: 2px 4px !important;
+                font-size: 9.5px !important;
+                line-height: 1 !important;
+                border-radius: 6px !important;
+                flex: 0 0 auto !important;
+                display: inline-flex !important;
+                align-items: center !important;
+                justify-content: center !important;
+                gap: 1px !important;
+                white-space: nowrap !important;
+                overflow: hidden !important;
+                box-sizing: border-box !important;
+            }
+
+            #storeMainHeader .hdr-icon-btn #cartBadgeCount {
+                font-size: 9px !important;
+                line-height: 1 !important;
+                padding: 0 2px !important;
+            }
+
+            #storeMainHeader .hdr-icon-btn img,
+            #storeMainHeader img.ofra-custom-header-img {
+                width: 14px !important;
+                height: 14px !important;
+                max-width: 14px !important;
+                max-height: 14px !important;
+                object-fit: contain !important;
+            }
+
+            #storeMainHeader .brand-box {
+                flex: 1 1 auto !important;
+                min-width: 0 !important;
+                max-width: 35vw !important;
+                display: flex !important;
+                flex-direction: column !important;
+                align-items: center !important;
+                justify-content: center !important;
+                overflow: hidden !important;
+                position: relative !important;
+                z-index: 1 !important;
+                margin: 0 2px !important;
+                padding: 0 !important;
+                box-sizing: border-box !important;
+            }
+
+            #storeMainHeader .brand-box img,
+            #storeMainHeader #storeLogoImg {
+                width: 100% !important;
+                max-width: 100% !important;
+                height: auto !important;
+                max-height: 30px !important;
+                object-fit: contain !important;
+                display: block !important;
+            }
+
+            #storeMainHeader .brand-box .brand-name {
+                font-size: 9px !important;
+                line-height: 1.15 !important;
+                max-width: 100% !important;
+                white-space: nowrap !important;
+                overflow: hidden !important;
+                text-overflow: ellipsis !important;
+            }
+        }
+    </style>
 </head>
 
 <body>

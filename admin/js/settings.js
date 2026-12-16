@@ -2,6 +2,7 @@ let allPolicies = [];
 let customerChannels = [];
 let announcementItems = [];
 let hasCustomerServiceChannelsCol = false;
+let latestSocialLinksFromDb = null;
 
 const settingFields = [
     'store_name_ar', 'store_name_en', 'store_description_ar', 'store_description_en',
@@ -12,6 +13,82 @@ const settingFields = [
     'announcement_text_color', 'announcement_link', 'footer_bg_color',
     'footer_text_color', 'footer_about_ar', 'contact_email', 'address_ar', 'location_map_url'
 ];
+
+const VISUAL_BUTTON_CONTROL_KEYS = [
+    'nav_act',
+    'add_cart',
+    'buy_now',
+    'shop_now',
+    'discount',
+    'subscribe',
+    'all_btns',
+];
+
+function getVisualButtonControlIds(key) {
+    return {
+        bg: `s_ctrl_${key}_bg`,
+        text: `s_ctrl_${key}_text`,
+        font: `s_ctrl_${key}_font`,
+    };
+}
+
+function hydrateVisualButtonControls(settings = {}) {
+    const nested = (
+        settings &&
+        typeof settings.social_links === 'object' &&
+        settings.social_links &&
+        settings.social_links.__button_controls
+    ) ? settings.social_links.__button_controls : {};
+
+    VISUAL_BUTTON_CONTROL_KEYS.forEach((key) => {
+        const ids = getVisualButtonControlIds(key);
+        const bgEl = document.getElementById(ids.bg);
+        const textEl = document.getElementById(ids.text);
+        const fontEl = document.getElementById(ids.font);
+
+        const bgProp = `ctrl_${key}_bg`;
+        const textProp = `ctrl_${key}_text`;
+        const fontProp = `ctrl_${key}_font`;
+
+        if (bgEl) bgEl.value = settings[bgProp] ?? nested[bgProp] ?? '';
+        if (textEl) textEl.value = settings[textProp] ?? nested[textProp] ?? '';
+        if (fontEl) fontEl.value = settings[fontProp] ?? nested[fontProp] ?? '';
+    });
+}
+
+function collectVisualButtonControlsPayload(existingSocialLinks = null) {
+    const payload = {};
+    const nested = {};
+
+    VISUAL_BUTTON_CONTROL_KEYS.forEach((key) => {
+        const ids = getVisualButtonControlIds(key);
+        const bgVal = document.getElementById(ids.bg)?.value.trim() || '';
+        const textVal = document.getElementById(ids.text)?.value.trim() || '';
+        const fontVal = document.getElementById(ids.font)?.value.trim() || '';
+
+        const bgProp = `ctrl_${key}_bg`;
+        const textProp = `ctrl_${key}_text`;
+        const fontProp = `ctrl_${key}_font`;
+
+        payload[bgProp] = bgVal || null;
+        payload[textProp] = textVal || null;
+        payload[fontProp] = fontVal || null;
+
+        nested[bgProp] = bgVal;
+        nested[textProp] = textVal;
+        nested[fontProp] = fontVal;
+    });
+
+    let baseSocial = {};
+    if (Array.isArray(existingSocialLinks)) {
+        baseSocial = { items: existingSocialLinks };
+    } else if (existingSocialLinks && typeof existingSocialLinks === 'object') {
+        baseSocial = { ...existingSocialLinks };
+    }
+    baseSocial.__button_controls = nested;
+
+    return { fields: payload, socialLinksWithControls: baseSocial };
+}
 
 const SOCIAL_SVGS = {
     facebook: '<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M13.5 22v-8.2h2.8l.4-3.2h-3.2V8.5c0-.9.3-1.6 1.6-1.6h1.7V4.1c-.3 0-1.3-.1-2.5-.1-2.5 0-4.1 1.5-4.1 4.2v2.4H7v3.2h2.7V22h3.8z"/></svg>',
@@ -171,6 +248,7 @@ async function loadStoreSettings() {
         const { data } = await sbReq('store_settings?select=*&limit=1');
         if (!Array.isArray(data) || !data[0]) return;
         const row = data[0];
+        latestSocialLinksFromDb = row.social_links ?? null;
         hasCustomerServiceChannelsCol = Object.prototype.hasOwnProperty.call(row, 'customer_service_channels');
 
         settingFields.forEach(f => {
@@ -201,6 +279,15 @@ async function loadStoreSettings() {
         if (document.getElementById('soc_youtube')) document.getElementById('soc_youtube').value = soc.youtube || '';
         if (document.getElementById('soc_x')) document.getElementById('soc_x').value = soc.x || soc.twitter || '';
 
+        const quickCartInput = document.getElementById('s_quick_cart_icon');
+        if (quickCartInput) {
+            const qcFromSocial = soc.__quick_cart_card_custom && soc.__quick_cart_card_custom.image_url;
+            const qcVal = qcFromSocial ?? row.quick_cart_icon ?? '';
+            quickCartInput.value = qcVal;
+        }
+
+        hydrateVisualButtonControls(row);
+
         customerChannels = Array.isArray(row.customer_service_channels) ? row.customer_service_channels : [];
         if (!customerChannels.length) {
             if (row.contact_whatsapp) customerChannels.push({ id: 'init_wa', type: 'whatsapp', label: 'واتساب', value: row.contact_whatsapp });
@@ -216,7 +303,7 @@ async function loadStoreSettings() {
 async function saveStoreSettings() {
     const firstWa = customerChannels.find(c => c.type === 'whatsapp')?.value || null;
     const firstPh = customerChannels.find(c => c.type === 'phone')?.value || null;
-    const socialLinks = {
+    const baseSocialLinks = {
         facebook: document.getElementById('soc_facebook').value.trim() || null,
         instagram: document.getElementById('soc_instagram').value.trim() || null,
         tiktok: document.getElementById('soc_tiktok').value.trim() || null,
@@ -224,13 +311,54 @@ async function saveStoreSettings() {
         youtube: document.getElementById('soc_youtube').value.trim() || null,
         x: document.getElementById('soc_x').value.trim() || null,
     };
+
+    const preservedExtra = (latestSocialLinksFromDb && typeof latestSocialLinksFromDb === 'object' && !Array.isArray(latestSocialLinksFromDb))
+        ? Object.fromEntries(Object.entries(latestSocialLinksFromDb).filter(([k]) => k.startsWith('__')))
+        : {};
+    const { fields: btnControlFields, socialLinksWithControls } = collectVisualButtonControlsPayload({
+        ...preservedExtra,
+        ...baseSocialLinks,
+    });
+
+    const quickCartInput = document.getElementById('s_quick_cart_icon');
+    if (quickCartInput) {
+        const rawQcVal = quickCartInput.value.trim();
+        const prevQc = (
+            latestSocialLinksFromDb &&
+            typeof latestSocialLinksFromDb === 'object' &&
+            !Array.isArray(latestSocialLinksFromDb) &&
+            latestSocialLinksFromDb.__quick_cart_card_custom &&
+            typeof latestSocialLinksFromDb.__quick_cart_card_custom === 'object'
+        ) ? latestSocialLinksFromDb.__quick_cart_card_custom : {};
+
+        socialLinksWithControls.__quick_cart_card_custom = {
+            bg_color: prevQc.bg_color || '#C6A15B',
+            icon_color: prevQc.icon_color || '#0D0D0D',
+            image_url: rawQcVal
+        };
+
+        try {
+            localStorage.setItem(
+                'ofra_quick_cart_card_custom_v1',
+                JSON.stringify(socialLinksWithControls.__quick_cart_card_custom)
+            );
+        } catch (_) { }
+
+        const patchQcField = document.querySelector('[name="quick_cart_card_image"]');
+        if (patchQcField) {
+            patchQcField.value = rawQcVal;
+            patchQcField.dispatchEvent(new Event('change', { bubbles: true }));
+        }
+    }
+
     const payload = {
+        ...btnControlFields,
         announcement_active: document.getElementById('s_announcement_active').value === 'true',
         announcement_interval_sec: parseInt(document.getElementById('s_announcement_interval_sec').value || '5', 10),
         announcement_display_mode: document.getElementById('s_announcement_display_mode').value || 'rotate',
         announcement_items: announcementItems,
         payment_accounts: typeof getPaymentAccountsPayload === 'function' ? getPaymentAccountsPayload() : [],
-        social_links: socialLinks,
+        social_links: socialLinksWithControls,
         contact_whatsapp: firstWa,
         contact_phone: firstPh,
         updated_at: new Date().toISOString(),
@@ -243,8 +371,9 @@ async function saveStoreSettings() {
         if (el) payload[f] = el.value.trim() || null;
     });
     await sbReq('store_settings?id=eq.1', 'PATCH', payload, { Prefer: 'return=representation' });
+    latestSocialLinksFromDb = socialLinksWithControls;
     renderFooterPreview();
-    showToast('تم حفظ إعدادات الهوية والتذييل وحسابات البنوك والمحافظ');
+    showToast('تم حفظ إعدادات الهوية والتذييل والأزرار وحسابات البنوك والمحافظ');
 }
 
 async function loadPolicies() {

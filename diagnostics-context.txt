@@ -1,0 +1,503 @@
+﻿
+  admin\js\banners-brands.js:146:
+  admin\js\banners-brands.js:147:    function populateBannerSectionSelect(sections) {
+> admin\js\banners-brands.js:148:        const sel = document.getElementById('b_section_id');
+  admin\js\banners-brands.js:149:        if (!sel) return;
+  admin\js\banners-brands.js:150:        const list = Array.isArray(sections) ? sections : getAvailableSections();
+  admin\js\banners-brands.js:151:        const cur = sel.value;
+  admin\js\banners-brands.js:156:
+  admin\js\banners-brands.js:157:    function populateBrandSectionsMultiSelect(sections) {
+> admin\js\banners-brands.js:158:        const multi = document.getElementById('br_home_sections');
+  admin\js\banners-brands.js:159:        if (!multi) return;
+  admin\js\banners-brands.js:160:        const list = Array.isArray(sections) ? sections : getAvailableSections();
+  admin\js\banners-brands.js:161:        const prev = Array.from(multi.selectedOptions || []).map(o => String(o.value));
+  admin\js\banners-brands.js:170:    function triggerStorefrontRefreshIfAvailable() {
+  admin\js\banners-brands.js:171:        try {
+> admin\js\banners-brands.js:172:            if (typeof window.renderAllStorefront === 'function') {
+> admin\js\banners-brands.js:173:                window.renderAllStorefront();
+> admin\js\banners-brands.js:174:            } else if (typeof window.refreshStorefront === 'function') {
+> admin\js\banners-brands.js:175:                window.refreshStorefront();
+  admin\js\banners-brands.js:176:            }
+  admin\js\banners-brands.js:177:        } catch (_) {}
+  admin\js\banners-brands.js:178:    }
+  admin\js\banners-brands.js:185:                const specs = [
+  admin\js\banners-brands.js:186:                    {
+> admin\js\banners-brands.js:187:                        id: 'b_title_color',
+  admin\js\banners-brands.js:188:                        name: 'banner_title_color',
+  admin\js\banners-brands.js:189:                        label: 'لون نص عنوان البانر',
+  admin\js\banners-brands.js:190:                        type: 'text',
+  admin\js\banners-brands.js:192:                    },
+  admin\js\banners-brands.js:193:                    {
+> admin\js\banners-brands.js:194:                        id: 'b_font_family',
+  admin\js\banners-brands.js:195:                        name: 'banner_font_family',
+  admin\js\banners-brands.js:196:                        label: 'شكل خط عنوان البانر',
+  admin\js\banners-brands.js:197:                        type: 'text',
+  admin\js\banners-brands.js:226:        }
+  admin\js\banners-brands.js:227:
+> admin\js\banners-brands.js:228:        const secSel = document.getElementById('b_section_id');
+  admin\js\banners-brands.js:229:        if (secSel && secSel.options.length <= 1) {
+  admin\js\banners-brands.js:230:            populateBannerSectionSelect(getAvailableSections());
+  admin\js\banners-brands.js:231:        }
+  admin\js\banners-brands.js:239:                const specs = [
+  admin\js\banners-brands.js:240:                    {
+> admin\js\banners-brands.js:241:                        id: 'br_title_color',
+  admin\js\banners-brands.js:242:                        name: 'brand_title_color',
+  admin\js\banners-brands.js:243:                        label: 'لون نص عنوان البراند',
+  admin\js\banners-brands.js:244:                        type: 'text',
+  admin\js\banners-brands.js:246:                    },
+  admin\js\banners-brands.js:247:                    {
+> admin\js\banners-brands.js:248:                        id: 'br_font_family',
+  admin\js\banners-brands.js:249:                        name: 'brand_font_family',
+  admin\js\banners-brands.js:250:                        label: 'شكل خط عنوان البراند',
+  admin\js\banners-brands.js:251:                        type: 'text',
+  admin\js\banners-brands.js:280:        }
+  admin\js\banners-brands.js:281:
+> admin\js\banners-brands.js:282:        const multi = document.getElementById('br_home_sections');
+  admin\js\banners-brands.js:283:        if (multi && multi.options.length === 0) {
+  admin\js\banners-brands.js:284:            populateBrandSectionsMultiSelect(getAvailableSections());
+  admin\js\banners-brands.js:285:        }
+  admin\js\banners-brands.js:338:            if (el) el.value = '';
+  admin\js\banners-brands.js:339:        });
+> admin\js\banners-brands.js:340:        if (document.getElementById('b_title_color')) document.getElementById('b_title_color').value = '#FFFFFF';
+> admin\js\banners-brands.js:341:        if (document.getElementById('b_font_family')) document.getElementById('b_font_family').value = 'Cairo';
+> admin\js\banners-brands.js:342:        if (document.getElementById('b_section_id')) document.getElementById('b_section_id').value = '';
+  admin\js\banners-brands.js:343:        if (document.getElementById('b_slide_interval_sec')) document.getElementById('b_slide_interval_sec').value = 5;
+  admin\js\banners-brands.js:344:        if (document.getElementById('b_media_type')) document.getElementById('b_media_type').value = 'image';
+  admin\js\banners-brands.js:345:        if (document.getElementById('b_position')) document.getElementById('b_position').value = 'hero';
+  admin\js\banners-brands.js:346:        if (document.getElementById('b_target_type')) document.getElementById('b_target_type').value = '';
+  admin\js\banners-brands.js:347:        if (document.getElementById('b_sort_order')) document.getElementById('b_sort_order').value = 1;
+> admin\js\banners-brands.js:348:        if (document.getElementById('b_is_active')) document.getElementById('b_is_active').value = 'true';
+  admin\js\banners-brands.js:349:        if (document.getElementById('b_show_cta')) document.getElementById('b_show_cta').value = 'false';
+  admin\js\banners-brands.js:350:        window.bannerGalleryImages = [];
+  admin\js\banners-brands.js:351:        renderBannerGalleryList();
+  admin\js\banners-brands.js:353:    }
+  admin\js\banners-brands.js:354:
+> admin\js\banners-brands.js:355:    function editBanner(b) {
+  admin\js\banners-brands.js:356:        ensureBannerCustomizationFields();
+  admin\js\banners-brands.js:357:        populateBannerSectionSelect(getAvailableSections());
+  admin\js\banners-brands.js:358:        const item = typeof b === 'string' ? JSON.parse(b) : (b || {});
+  admin\js\banners-brands.js:368:        setVal('b_subtitle_en', item.subtitle_en || '');
+  admin\js\banners-brands.js:369:        const col = normalizeHexColor(item.title_color || item.text_color || '#FFFFFF', '#FFFFFF');
+> admin\js\banners-brands.js:370:        setVal('b_title_color', col);
+> admin\js\banners-brands.js:371:        setVal('b_font_family', item.font_family || item.title_font_family || 'Cairo');
+> admin\js\banners-brands.js:372:        setVal('b_section_id', item.section_id || item.home_section_id || '');
+  admin\js\banners-brands.js:373:        setVal('b_slide_interval_sec', item.slide_interval_sec || 5);
+  admin\js\banners-brands.js:374:        setVal('b_media_type', item.media_type || (item.video_url ? 'video' : 'image'));
+  admin\js\banners-brands.js:375:        setVal('b_desktop_image_url', item.desktop_image_url || item.image_url || '');
+  admin\js\banners-brands.js:387:        setVal('b_text_position', item.text_position || '');
+  admin\js\banners-brands.js:388:        setVal('b_sort_order', item.sort_order ?? 1);
+> admin\js\banners-brands.js:389:        setVal('b_is_active', String(item.is_active !== false));
+  admin\js\banners-brands.js:390:        setVal('b_show_cta', String(Boolean(item.show_cta)));
+  admin\js\banners-brands.js:391:
+  admin\js\banners-brands.js:392:        const extraImgs = Array.isArray(item.gallery_images)
+  admin\js\banners-brands.js:399:
+  admin\js\banners-brands.js:400:    function buildBannerPayload() {
+> admin\js\banners-brands.js:401:        const secRaw = (document.getElementById('b_section_id')?.value || '').trim();
+  admin\js\banners-brands.js:402:        const secVal = secRaw || null;
+> admin\js\banners-brands.js:403:        const rawColor = (document.getElementById('b_title_color')?.value || '').trim();
+  admin\js\banners-brands.js:404:        const safeColor = isSafeColor(rawColor) ? normalizeHexColor(rawColor, '#FFFFFF') : '#FFFFFF';
+> admin\js\banners-brands.js:405:        const fontVal = (document.getElementById('b_font_family')?.value || '').trim() || 'Cairo';
+  admin\js\banners-brands.js:406:        const desktopUrl = (document.getElementById('b_desktop_image_url')?.value || '').trim();
+  admin\js\banners-brands.js:407:        const mobileUrl = (document.getElementById('b_mobile_image_url')?.value || '').trim();
+  admin\js\banners-brands.js:408:        const galleryList = Array.isArray(getBannerGalleryList()) ? [...getBannerGalleryList()] : [];
+  admin\js\banners-brands.js:423:            link_url: (document.getElementById('b_link_url')?.value || '').trim() || null,
+  admin\js\banners-brands.js:424:            sort_order: Number(document.getElementById('b_sort_order')?.value || 1),
+> admin\js\banners-brands.js:425:            is_active: document.getElementById('b_is_active')?.value !== 'false',
+  admin\js\banners-brands.js:426:            section_id: secVal,
+  admin\js\banners-brands.js:427:            gallery_images: galleryList,
+  admin\js\banners-brands.js:428:            images: galleryList,
+  admin\js\banners-brands.js:447:    }
+  admin\js\banners-brands.js:448:
+> admin\js\banners-brands.js:449:    async function saveBanner() {
+  admin\js\banners-brands.js:450:        ensureBannerCustomizationFields();
+  admin\js\banners-brands.js:451:        const id = editingBannerId || (document.getElementById('b_id')?.value || '').trim() || null;
+  admin\js\banners-brands.js:452:        const payload = buildBannerPayload();
+  admin\js\banners-brands.js:459:            }
+  admin\js\banners-brands.js:460:            resetBannerForm();
+> admin\js\banners-brands.js:461:            await loadBanners();
+  admin\js\banners-brands.js:462:            triggerStorefrontRefreshIfAvailable();
+  admin\js\banners-brands.js:463:            toast('تم حفظ البانر');
+  admin\js\banners-brands.js:464:        } catch (err) {
+  admin\js\banners-brands.js:468:    }
+  admin\js\banners-brands.js:469:
+> admin\js\banners-brands.js:470:    async function toggleBannerActive(id, nextActive) {
+  admin\js\banners-brands.js:471:        await sbFetchSafe(`banners?id=eq.${encodeURIComponent(String(id))}`, {
+  admin\js\banners-brands.js:472:            method: 'PATCH',
+  admin\js\banners-brands.js:473:            body: JSON.stringify({ is_active: Boolean(nextActive), updated_at: new Date().toISOString() }),
+  admin\js\banners-brands.js:474:        });
+> admin\js\banners-brands.js:475:        await loadBanners();
+  admin\js\banners-brands.js:476:        triggerStorefrontRefreshIfAvailable();
+  admin\js\banners-brands.js:477:    }
+  admin\js\banners-brands.js:478:
+  admin\js\banners-brands.js:480:        if (!confirm('حذف هذا البانر؟')) return;
+  admin\js\banners-brands.js:481:        await sbFetchSafe(`banners?id=eq.${encodeURIComponent(String(id))}`, { method: 'DELETE' });
+> admin\js\banners-brands.js:482:        await loadBanners();
+  admin\js\banners-brands.js:483:        triggerStorefrontRefreshIfAvailable();
+  admin\js\banners-brands.js:484:        toast('تم حذف البانر');
+  admin\js\banners-brands.js:485:    }
+  admin\js\banners-brands.js:486:
+> admin\js\banners-brands.js:487:    async function loadBanners() {
+  admin\js\banners-brands.js:488:        if (typeof window.loadHomeSections === 'function' && !getAvailableSections().length) {
+  admin\js\banners-brands.js:489:            try { await window.loadHomeSections(); } catch (_) {}
+  admin\js\banners-brands.js:490:        }
+  admin\js\banners-brands.js:492:        ensureBannerCustomizationFields();
+  admin\js\banners-brands.js:493:
+> admin\js\banners-brands.js:494:        const tbody = document.querySelector('#bannersTable tbody') || document.getElementById('bannersTable');
+> admin\js\banners-brands.js:495:        const rows = await sbFetchSafe('banners?select=*&order=sort_order.asc.nullslast');
+  admin\js\banners-brands.js:496:        cachedBanners = Array.isArray(rows) ? rows : [];
+  admin\js\banners-brands.js:497:        window.cachedBanners = cachedBanners;
+  admin\js\banners-brands.js:498:        window.state = window.state || {};
+  admin\js\banners-brands.js:522:                <td>${isActive ? 'ظاهر' : 'مخفي'}</td>
+  admin\js\banners-brands.js:523:                <td class="row-actions">
+> admin\js\banners-brands.js:524:                  <button type="button" class="btn btn-outline" onclick="toggleBannerActive('${escapeHtml(String(b.id))}', ${!isActive})">${isActive ? 'إخفاء' : 'إظهار'}</button>
+> admin\js\banners-brands.js:525:                  <button type="button" class="btn btn-outline" onclick='editBanner(${JSON.stringify(b).replace(/'/g, "&#39;")})'>تعديل</button>
+  admin\js\banners-brands.js:526:                  <button type="button" class="btn btn-danger" onclick="deleteBanner('${escapeHtml(String(b.id))}')">حذف</button>
+  admin\js\banners-brands.js:527:                </td>
+  admin\js\banners-brands.js:528:              </tr>
+  admin\js\banners-brands.js:538:            if (el) el.value = '';
+  admin\js\banners-brands.js:539:        });
+> admin\js\banners-brands.js:540:        if (document.getElementById('br_title_color')) document.getElementById('br_title_color').value = '#111111';
+> admin\js\banners-brands.js:541:        if (document.getElementById('br_font_family')) document.getElementById('br_font_family').value = 'Cairo';
+  admin\js\banners-brands.js:542:        if (document.getElementById('br_sort_order')) document.getElementById('br_sort_order').value = 1;
+  admin\js\banners-brands.js:543:        if (document.getElementById('br_is_featured')) document.getElementById('br_is_featured').value = 'false';
+> admin\js\banners-brands.js:544:        if (document.getElementById('br_is_active')) document.getElementById('br_is_active').value = 'true';
+> admin\js\banners-brands.js:545:        const multi = document.getElementById('br_home_sections');
+  admin\js\banners-brands.js:546:        if (multi && multi.options) {
+  admin\js\banners-brands.js:547:            Array.from(multi.options).forEach(o => { o.selected = false; });
+  admin\js\banners-brands.js:548:        }
+  admin\js\banners-brands.js:549:    }
+  admin\js\banners-brands.js:550:
+> admin\js\banners-brands.js:551:    function editBrand(br) {
+  admin\js\banners-brands.js:552:        ensureBrandCustomizationFields();
+  admin\js\banners-brands.js:553:        populateBrandSectionsMultiSelect(getAvailableSections());
+  admin\js\banners-brands.js:554:        const item = typeof br === 'string' ? JSON.parse(br) : (br || {});
+  admin\js\banners-brands.js:559:        if (document.getElementById('br_slug')) document.getElementById('br_slug').value = item.slug || '';
+  admin\js\banners-brands.js:560:        const col = normalizeHexColor(item.title_color || item.text_color || '#111111', '#111111');
+> admin\js\banners-brands.js:561:        if (document.getElementById('br_title_color')) document.getElementById('br_title_color').value = col;
+> admin\js\banners-brands.js:562:        if (document.getElementById('br_font_family')) document.getElementById('br_font_family').value = item.font_family || 'Cairo';
+  admin\js\banners-brands.js:563:        if (document.getElementById('br_logo_url')) document.getElementById('br_logo_url').value = item.logo_url || item.icon_url || '';
+  admin\js\banners-brands.js:564:        if (document.getElementById('br_banner_url')) document.getElementById('br_banner_url').value = item.banner_url || '';
+  admin\js\banners-brands.js:565:        if (document.getElementById('br_image_url')) document.getElementById('br_image_url').value = item.image_url || '';
+  admin\js\banners-brands.js:566:        if (document.getElementById('br_sort_order')) document.getElementById('br_sort_order').value = item.sort_order ?? 1;
+  admin\js\banners-brands.js:567:        if (document.getElementById('br_is_featured')) document.getElementById('br_is_featured').value = String(Boolean(item.is_featured));
+> admin\js\banners-brands.js:568:        if (document.getElementById('br_is_active')) document.getElementById('br_is_active').value = String(item.is_active !== false);
+  admin\js\banners-brands.js:569:
+  admin\js\banners-brands.js:570:        const secIds = new Set(Array.isArray(item.home_section_ids) ? item.home_section_ids.map(String) : []);
+> admin\js\banners-brands.js:571:        const multi = document.getElementById('br_home_sections');
+  admin\js\banners-brands.js:572:        if (multi && multi.options) {
+  admin\js\banners-brands.js:573:            Array.from(multi.options).forEach(o => { o.selected = secIds.has(String(o.value)); });
+  admin\js\banners-brands.js:574:        }
+  admin\js\banners-brands.js:581:            || nameAr.toLowerCase().replace(/\s+/g, '-').replace(/[^\u0600-\u06FFa-z0-9_-]/g, '')
+  admin\js\banners-brands.js:582:            || `brand-${Date.now()}`;
+> admin\js\banners-brands.js:583:        const multi = document.getElementById('br_home_sections');
+  admin\js\banners-brands.js:584:        const selectedSecs = multi ? Array.from(multi.selectedOptions || []).map(o => o.value) : [];
+> admin\js\banners-brands.js:585:        const rawColor = (document.getElementById('br_title_color')?.value || '').trim();
+  admin\js\banners-brands.js:586:        const safeColor = isSafeColor(rawColor) ? normalizeHexColor(rawColor, '#111111') : '#111111';
+  admin\js\banners-brands.js:587:        const existingItem = id
+  admin\js\banners-brands.js:588:            ? (cachedBrands.find(b => String(b.id) === String(id)) || (window.cachedBrands || []).find(b => String(b.id) === String(id)) || null)
+  admin\js\banners-brands.js:600:            sort_order: Number(document.getElementById('br_sort_order')?.value || 1),
+  admin\js\banners-brands.js:601:            is_featured: document.getElementById('br_is_featured')?.value === 'true',
+> admin\js\banners-brands.js:602:            is_active: document.getElementById('br_is_active')?.value !== 'false',
+  admin\js\banners-brands.js:603:            home_section_ids: selectedSecs,
+  admin\js\banners-brands.js:604:            text_color: safeColor,
+  admin\js\banners-brands.js:605:            title_color: safeColor,
+> admin\js\banners-brands.js:606:            font_family: (document.getElementById('br_font_family')?.value || '').trim() || 'Cairo',
+  admin\js\banners-brands.js:607:            image_url: imageInput || (existingItem?.image_url ?? null),
+  admin\js\banners-brands.js:608:            updated_at: new Date().toISOString(),
+  admin\js\banners-brands.js:609:        };
+  admin\js\banners-brands.js:610:    }
+  admin\js\banners-brands.js:611:
+> admin\js\banners-brands.js:612:    async function saveBrand() {
+  admin\js\banners-brands.js:613:        ensureBrandCustomizationFields();
+  admin\js\banners-brands.js:614:        const id = editingBrandId || (document.getElementById('br_id')?.value || '').trim() || null;
+  admin\js\banners-brands.js:615:        const payload = buildBrandPayload();
+  admin\js\banners-brands.js:622:            }
+  admin\js\banners-brands.js:623:            resetBrandForm();
+> admin\js\banners-brands.js:624:            await loadBrands();
+  admin\js\banners-brands.js:625:            triggerStorefrontRefreshIfAvailable();
+  admin\js\banners-brands.js:626:            toast('تم حفظ البراند');
+  admin\js\banners-brands.js:627:        } catch (err) {
+  admin\js\banners-brands.js:634:        if (!confirm('حذف هذا البراند؟')) return;
+  admin\js\banners-brands.js:635:        await sbFetchSafe(`brands?id=eq.${encodeURIComponent(String(id))}`, { method: 'DELETE' });
+> admin\js\banners-brands.js:636:        await loadBrands();
+  admin\js\banners-brands.js:637:        triggerStorefrontRefreshIfAvailable();
+  admin\js\banners-brands.js:638:        toast('تم حذف البراند');
+  admin\js\banners-brands.js:639:    }
+  admin\js\banners-brands.js:640:
+> admin\js\banners-brands.js:641:    async function loadBrands() {
+  admin\js\banners-brands.js:642:        if (typeof window.loadHomeSections === 'function' && !getAvailableSections().length) {
+  admin\js\banners-brands.js:643:            try { await window.loadHomeSections(); } catch (_) {}
+  admin\js\banners-brands.js:644:        }
+  admin\js\banners-brands.js:646:        ensureBrandCustomizationFields();
+  admin\js\banners-brands.js:647:
+> admin\js\banners-brands.js:648:        const tbody = document.querySelector('#brandsTable tbody') || document.getElementById('brandsTable');
+> admin\js\banners-brands.js:649:        const rows = await sbFetchSafe('brands?select=*&order=sort_order.asc.nullslast');
+  admin\js\banners-brands.js:650:        cachedBrands = Array.isArray(rows) ? rows : [];
+  admin\js\banners-brands.js:651:        window.cachedBrands = cachedBrands;
+  admin\js\banners-brands.js:652:        window.state = window.state || {};
+  admin\js\banners-brands.js:681:                <td>${br.is_active !== false ? 'نشط' : 'غير نشط'}</td>
+  admin\js\banners-brands.js:682:                <td class="row-actions">
+> admin\js\banners-brands.js:683:                  <button type="button" class="btn btn-outline" onclick='editBrand(${JSON.stringify(br).replace(/'/g, "&#39;")})'>تعديل</button>
+  admin\js\banners-brands.js:684:                  <button type="button" class="btn btn-danger" onclick="deleteBrand('${escapeHtml(String(br.id))}')">حذف</button>
+  admin\js\banners-brands.js:685:                </td>
+  admin\js\banners-brands.js:686:              </tr>
+  admin\js\banners-brands.js:698:    window.toggleBannerMediaInputs = toggleBannerMediaInputs;
+  admin\js\banners-brands.js:699:    window.resetBannerForm = resetBannerForm;
+> admin\js\banners-brands.js:700:    window.editBanner = editBanner;
+  admin\js\banners-brands.js:701:    window.buildBannerPayload = buildBannerPayload;
+> admin\js\banners-brands.js:702:    window.saveBanner = saveBanner;
+> admin\js\banners-brands.js:703:    window.toggleBannerActive = toggleBannerActive;
+  admin\js\banners-brands.js:704:    window.deleteBanner = deleteBanner;
+> admin\js\banners-brands.js:705:    window.loadBanners = loadBanners;
+  admin\js\banners-brands.js:706:    window.resetBrandForm = resetBrandForm;
+> admin\js\banners-brands.js:707:    window.editBrand = editBrand;
+  admin\js\banners-brands.js:708:    window.buildBrandPayload = buildBrandPayload;
+> admin\js\banners-brands.js:709:    window.saveBrand = saveBrand;
+  admin\js\banners-brands.js:710:    window.deleteBrand = deleteBrand;
+> admin\js\banners-brands.js:711:    window.loadBrands = loadBrands;
+  admin\js\banners-brands.js:712:
+  admin\js\banners-brands.js:713:    (function initBannerAndBrandControls() {
+  admin\js\banners-brands.js:714:        const initFields = () => {
+  admin\js\banners-brands.js:741:                populateBannerSectionSelect(getAvailableSections());
+  admin\js\banners-brands.js:742:                ensureBannerCustomizationFields();
+> admin\js\banners-brands.js:743:                await loadBanners();
+  admin\js\banners-brands.js:744:            }
+  admin\js\banners-brands.js:745:            if (tabName === 'brands') {
+  admin\js\banners-brands.js:746:                if (typeof window.loadHomeSections === 'function') {
+  admin\js\banners-brands.js:749:                populateBrandSectionsMultiSelect(getAvailableSections());
+  admin\js\banners-brands.js:750:                ensureBrandCustomizationFields();
+> admin\js\banners-brands.js:751:                await loadBrands();
+  admin\js\banners-brands.js:752:            }
+  admin\js\banners-brands.js:753:            if (tabName === 'sections' && typeof window.loadHomeSections === 'function') {
+  admin\js\banners-brands.js:754:                await window.loadHomeSections();
+  admin\js\config.js:131:        } else if (tabName === 'banners') {
+  admin\js\config.js:132:            if (typeof loadHomeSections === 'function') await loadHomeSections();
+> admin\js\config.js:133:            if (typeof loadBanners === 'function') await loadBanners();
+  admin\js\config.js:134:        } else if (tabName === 'sections') {
+  admin\js\config.js:135:            if (typeof loadHomeSections === 'function') await loadHomeSections();
+  admin\js\config.js:136:        } else if (tabName === 'categories') {
+  admin\js\config.js:138:        } else if (tabName === 'brands') {
+  admin\js\config.js:139:            if (typeof loadHomeSections === 'function') await loadHomeSections();
+> admin\js\config.js:140:            if (typeof loadBrands === 'function') await loadBrands();
+  admin\js\config.js:141:        } else if (tabName === 'products') {
+  admin\js\config.js:142:            if (typeof loadCategories === 'function') await loadCategories();
+> admin\js\config.js:143:            if (typeof loadBrands === 'function') await loadBrands();
+  admin\js\config.js:144:            if (typeof loadHomeSections === 'function') await loadHomeSections();
+  admin\js\config.js:145:            if (typeof loadProducts === 'function') await loadProducts(1);
+  admin\js\config.js:146:        } else if (tabName === 'coupons') {
+  admin\js\config.js:160:            typeof loadPolicies === 'function' ? loadPolicies() : Promise.resolve(),
+  admin\js\config.js:161:            typeof loadHomeSections === 'function' ? loadHomeSections() : Promise.resolve(),
+> admin\js\config.js:162:            typeof loadBanners === 'function' ? loadBanners() : Promise.resolve(),
+  admin\js\config.js:163:            typeof loadCategories === 'function' ? loadCategories() : Promise.resolve(),
+> admin\js\config.js:164:            typeof loadBrands === 'function' ? loadBrands() : Promise.resolve(),
+  admin\js\config.js:165:            typeof loadProducts === 'function' ? loadProducts(1) : Promise.resolve(),
+  admin\js\config.js:166:            typeof loadCoupons === 'function' ? loadCoupons() : Promise.resolve(),
+  admin\js\config.js:167:            typeof loadOrders === 'function' ? loadOrders() : Promise.resolve(),
+  admin\js\sections-categories-fix.js:104:    function triggerStorefrontRefreshIfAvailable() {
+  admin\js\sections-categories-fix.js:105:        try {
+> admin\js\sections-categories-fix.js:106:            if (typeof window.renderAllStorefront === 'function') {
+> admin\js\sections-categories-fix.js:107:                window.renderAllStorefront();
+> admin\js\sections-categories-fix.js:108:            } else if (typeof window.refreshStorefront === 'function') {
+> admin\js\sections-categories-fix.js:109:                window.refreshStorefront();
+  admin\js\sections-categories-fix.js:110:            }
+  admin\js\sections-categories-fix.js:111:        } catch (_) { }
+  admin\js\sections-categories-fix.js:112:    }
+  admin\js\sections-categories-fix.js:118:            .join('');
+  admin\js\sections-categories-fix.js:119:
+> admin\js\sections-categories-fix.js:120:        ['br_home_sections', 'p_home_sections', 'be_home_sections'].forEach((id) => {
+  admin\js\sections-categories-fix.js:121:            const sel = document.getElementById(id);
+  admin\js\sections-categories-fix.js:122:            if (!sel) return;
+  admin\js\sections-categories-fix.js:123:            const prev = Array.from(sel.selectedOptions || []).map(o => String(o.value));
+  admin\js\sections-categories-fix.js:741:            await window.loadHomeSections();
+  admin\js\sections-categories-fix.js:742:            if (typeof window.loadCategories === 'function') await window.loadCategories();
+> admin\js\sections-categories-fix.js:743:            if (typeof window.loadBrands === 'function') await window.loadBrands();
+  admin\js\sections-categories-fix.js:744:            populateFilterBrandSelect(window.state.brands || []);
+  admin\js\sections-categories-fix.js:745:        } else if (tabName === 'brands') {
+> admin\js\sections-categories-fix.js:746:            if (typeof window.loadBrands === 'function') await window.loadBrands();
+  admin\js\sections-categories-fix.js:747:            populateFilterBrandSelect(window.state.brands || []);
+  admin\js\sections-categories-fix.js:748:        }
+  admin\js\sections-categories-fix.js:749:    };
+  admin\js\sections-categories-fix.js:753:        if (typeof window.loadCategories === 'function') window.loadCategories().catch(() => { });
+  admin\js\sections-categories-fix.js:754:        if (typeof window.loadHomeSections === 'function') window.loadHomeSections().catch(() => { });
+> admin\js\sections-categories-fix.js:755:        if (typeof window.loadBrands === 'function') {
+> admin\js\sections-categories-fix.js:756:            window.loadBrands().then(() => populateFilterBrandSelect(window.state.brands || [])).catch(() => { });
+  admin\js\sections-categories-fix.js:757:        }
+  admin\js\sections-categories-fix.js:758:    };
+  admin\js\sections-categories-fix.js:759:
+  admin\js\storefront-layout.js:234:    localStorage.setItem('ofra_currency', next);
+  admin\js\storefront-layout.js:235:    syncCurrencyUi();
+> admin\js\storefront-layout.js:236:    renderAllStorefront();
+  admin\js\storefront-layout.js:237:}
+  admin\js\storefront-layout.js:238:
+  admin\js\storefront-layout.js:239:function toggleStoreLang() {
+  admin\js\storefront-layout.js:245:    if (btn) btn.textContent = currentLang === 'ar' ? 'EN' : 'AR';
+  admin\js\storefront-layout.js:246:    applySettingsToHeader(storeData.settings || {});
+> admin\js\storefront-layout.js:247:    if (typeof renderAllStorefront === 'function') renderAllStorefront();
+  admin\js\storefront-layout.js:248:}
+  admin\js\storefront-layout.js:249:
+  admin\js\storefront-layout.js:250:function isMarqueeMode(modeRaw) {
+  admin\js\storefront-layout.js:377:    };
+  admin\js\storefront-layout.js:378:    closeDrawer();
+> admin\js\storefront-layout.js:379:    renderAllStorefront();
+  admin\js\storefront-layout.js:380:    window.scrollTo({ top: 0, behavior: 'smooth' });
+  admin\js\storefront-layout.js:381:}
+  admin\js\storefront-layout.js:382:
+  admin\js\storefront-layout.js:393:    };
+  admin\js\storefront-layout.js:394:    closeDrawer();
+> admin\js\storefront-layout.js:395:    renderAllStorefront();
+  admin\js\storefront-layout.js:396:    window.scrollTo({ top: 0, behavior: 'smooth' });
+  admin\js\storefront-layout.js:397:}
+  admin\js\storefront-layout.js:398:
+  admin\js\storefront-layout.js:417:    };
+  admin\js\storefront-layout.js:418:    closeDrawer();
+> admin\js\storefront-layout.js:419:    renderAllStorefront();
+  admin\js\storefront-layout.js:420:    window.scrollTo({ top: 0, behavior: 'smooth' });
+  admin\js\storefront-layout.js:421:}
+  admin\js\storefront-layout.js:422:
+  admin\js\storefront-layout.js:445:    };
+  admin\js\storefront-layout.js:446:    closeDrawer();
+> admin\js\storefront-layout.js:447:    renderAllStorefront();
+  admin\js\storefront-layout.js:448:    window.scrollTo({ top: 0, behavior: 'smooth' });
+  admin\js\storefront-layout.js:449:}
+  admin\js\storefront-layout.js:450:
+  admin\js\storefront-layout.js:1108:        label: q ? `نتائج البحث: ${q}` : '',
+  admin\js\storefront-layout.js:1109:    };
+> admin\js\storefront-layout.js:1110:    renderAllStorefront();
+  admin\js\storefront-layout.js:1111:}
+  admin\js\storefront-layout.js:1112:
+  admin\js\storefront-layout.js:1113:function goHomeStorefront() {
+  admin\js\storefront-layout.js:1123:    const inp = document.getElementById('storeSearchInput');
+  admin\js\storefront-layout.js:1124:    if (inp) inp.value = '';
+> admin\js\storefront-layout.js:1125:    renderAllStorefront();
+  admin\js\storefront-layout.js:1126:}
+  admin\js\storefront-layout.js:1127:
+  admin\js\storefront-layout.js:1128:(function subscribeCustomerOrderUpdates() {
+  admin\js\storefront-layout.js:1161:        applySettingsToHeader(storeData.settings || {});
+  admin\js\storefront-layout.js:1162:    }
+> admin\js\storefront-layout.js:1163:    if (typeof renderAllStorefront === 'function') {
+> admin\js\storefront-layout.js:1164:        await renderAllStorefront();
+  admin\js\storefront-layout.js:1165:    }
+  admin\js\storefront-layout.js:1166:})();
+  admin\index.html:361:                        <div>
+  admin\index.html:362:                            <label>القسم المرتبط به البانر في الواجهة</label>
+> admin\index.html:363:                            <select id="b_section_id">
+  admin\index.html:364:                                <option value="">-- عام / بدون قسم محدد --</option>
+  admin\index.html:365:                            </select>
+  admin\index.html:366:                        </div>
+  admin\index.html:425:                        <div>
+  admin\index.html:426:                            <label>حالة الظهور في المتجر</label>
+> admin\index.html:427:                            <select id="b_is_active">
+  admin\index.html:428:                                <option value="true">ظاهر (نشط)</option>
+  admin\index.html:429:                                <option value="false">مخفي</option>
+  admin\index.html:430:                            </select>
+  admin\index.html:446:
+  admin\index.html:447:                    <div class="row-actions" style="margin-top:12px">
+> admin\index.html:448:                        <button type="button" class="btn btn-gold" onclick="saveBanner()">حفظ البانر</button>
+  admin\index.html:449:                        <button type="button" class="btn btn-outline" onclick="resetBannerForm()">تفريغ الحقول</button>
+  admin\index.html:450:                    </div>
+  admin\index.html:451:                </div>
+  admin\index.html:464:                                </tr>
+  admin\index.html:465:                            </thead>
+> admin\index.html:466:                            <tbody id="bannersTable"></tbody>
+  admin\index.html:467:                        </table>
+  admin\index.html:468:                    </div>
+  admin\index.html:469:                </div>
+  admin\index.html:767:                                <option value="true">نعم</option>
+  admin\index.html:768:                            </select></div>
+> admin\index.html:769:                        <div><label>الحالة</label><select id="br_is_active">
+  admin\index.html:770:                                <option value="true">نشط</option>
+  admin\index.html:771:                                <option value="false">غير نشط</option>
+  admin\index.html:772:                            </select></div>
+  admin\index.html:773:                        <div>
+  admin\index.html:774:                            <label>إظهار شريط البراندات تحت بانر الأقسام التالية:</label>
+> admin\index.html:775:                            <select id="br_home_sections" multiple style="min-height:66px"></select>
+  admin\index.html:776:                        </div>
+  admin\index.html:777:                    </div>
+  admin\index.html:778:                    <div class="row-actions" style="margin-top:12px">
+> admin\index.html:779:                        <button type="button" class="btn btn-gold" onclick="saveBrand()">حفظ البراند</button>
+  admin\index.html:780:                        <button type="button" class="btn btn-outline" onclick="resetBrandForm()">تفريغ الحقول</button>
+  admin\index.html:781:                    </div>
+  admin\index.html:782:                </div>
+  admin\index.html:794:                                </tr>
+  admin\index.html:795:                            </thead>
+> admin\index.html:796:                            <tbody id="brandsTable"></tbody>
+  admin\index.html:797:                        </table>
+  admin\index.html:798:                    </div>
+  admin\index.html:799:                </div>
+  storefront\js\store-sections.js:852:}
+  storefront\js\store-sections.js:853:
+> storefront\js\store-sections.js:854:async function renderAllStorefront() {
+  storefront\js\store-sections.js:855:    applySettingsToHeader(storeData.settings || {});
+  storefront\js\store-sections.js:856:    storeSync.bannerTimers.forEach(t => clearInterval(t));
+  storefront\js\store-sections.js:857:    storeSync.bannerTimers = [];
+  storefront\js\store-sections.js:922:                        const activeObj = subSec || activeFilter.sectionObj;
+  storefront\js\store-sections.js:923:                        activeFilter.label = currentLang === 'en' ? (activeObj.title_en || activeObj.title_ar) : (activeObj.title_ar || activeObj.title_en);
+> storefront\js\store-sections.js:924:                        renderAllStorefront();
+  storefront\js\store-sections.js:925:                    },
+  storefront\js\store-sections.js:926:                    activeFilter.subSectionObj ? activeFilter.subSectionObj.id : ''
+  storefront\js\store-sections.js:927:                );
+  storefront\js\store-sync.js:128:            this.fetchTable('store_settings?select=*&order=updated_at.desc.nullslast&limit=1'),
+  storefront\js\store-sync.js:129:            this.fetchTable('home_sections?select=*&is_active=eq.true&order=sort_order.asc.nullslast'),
+> storefront\js\store-sync.js:130:            this.fetchTable('banners?select=*&is_active=eq.true&order=sort_order.asc.nullslast'),
+  storefront\js\store-sync.js:131:            this.fetchTable('categories?select=*&is_active=eq.true&order=sort_order.asc.nullslast'),
+> storefront\js\store-sync.js:132:            this.fetchTable('brands?select=*&is_active=eq.true&order=sort_order.asc.nullslast'),
+  storefront\js\store-sync.js:133:            this.fetchTable('policies?select=*&is_active=eq.true&order=sort_order.asc.nullslast'),
+  storefront\js\store-sync.js:134:        ]);
+  storefront\js\store-sync.js:135:
+  storefront\js\store-ui.js:233:    localStorage.setItem('ofra_currency', next);
+  storefront\js\store-ui.js:234:    syncCurrencyUi();
+> storefront\js\store-ui.js:235:    renderAllStorefront();
+  storefront\js\store-ui.js:236:}
+  storefront\js\store-ui.js:237:
+  storefront\js\store-ui.js:238:function toggleStoreLang() {
+  storefront\js\store-ui.js:244:    if (btn) btn.textContent = currentLang === 'ar' ? 'EN' : 'AR';
+  storefront\js\store-ui.js:245:    applySettingsToHeader(storeData.settings || {});
+> storefront\js\store-ui.js:246:    if (typeof renderAllStorefront === 'function') renderAllStorefront();
+  storefront\js\store-ui.js:247:}
+  storefront\js\store-ui.js:248:
+  storefront\js\store-ui.js:249:function isMarqueeMode(modeRaw) {
+  storefront\js\store-ui.js:376:    };
+  storefront\js\store-ui.js:377:    closeDrawer();
+> storefront\js\store-ui.js:378:    renderAllStorefront();
+  storefront\js\store-ui.js:379:    window.scrollTo({ top: 0, behavior: 'smooth' });
+  storefront\js\store-ui.js:380:}
+  storefront\js\store-ui.js:381:
+  storefront\js\store-ui.js:392:    };
+  storefront\js\store-ui.js:393:    closeDrawer();
+> storefront\js\store-ui.js:394:    renderAllStorefront();
+  storefront\js\store-ui.js:395:    window.scrollTo({ top: 0, behavior: 'smooth' });
+  storefront\js\store-ui.js:396:}
+  storefront\js\store-ui.js:397:
+  storefront\js\store-ui.js:416:    };
+  storefront\js\store-ui.js:417:    closeDrawer();
+> storefront\js\store-ui.js:418:    renderAllStorefront();
+  storefront\js\store-ui.js:419:    window.scrollTo({ top: 0, behavior: 'smooth' });
+  storefront\js\store-ui.js:420:}
+  storefront\js\store-ui.js:421:
+  storefront\js\store-ui.js:444:    };
+  storefront\js\store-ui.js:445:    closeDrawer();
+> storefront\js\store-ui.js:446:    renderAllStorefront();
+  storefront\js\store-ui.js:447:    window.scrollTo({ top: 0, behavior: 'smooth' });
+  storefront\js\store-ui.js:448:}
+  storefront\js\store-ui.js:449:
+  storefront\js\store-ui.js:1107:        label: q ? `نتائج البحث: ${q}` : '',
+  storefront\js\store-ui.js:1108:    };
+> storefront\js\store-ui.js:1109:    renderAllStorefront();
+  storefront\js\store-ui.js:1110:}
+  storefront\js\store-ui.js:1111:
+  storefront\js\store-ui.js:1112:function goHomeStorefront() {
+  storefront\js\store-ui.js:1122:    const inp = document.getElementById('storeSearchInput');
+  storefront\js\store-ui.js:1123:    if (inp) inp.value = '';
+> storefront\js\store-ui.js:1124:    renderAllStorefront();
+  storefront\js\store-ui.js:1125:}
+  storefront\js\store-ui.js:1126:
+  storefront\js\store-ui.js:1127:(function subscribeCustomerOrderUpdates() {
+  storefront\js\store-ui.js:1160:        applySettingsToHeader(storeData.settings || {});
+  storefront\js\store-ui.js:1161:    }
+> storefront\js\store-ui.js:1162:    if (typeof renderAllStorefront === 'function') {
+> storefront\js\store-ui.js:1163:        await renderAllStorefront();
+  storefront\js\store-ui.js:1164:    }
+  storefront\js\store-ui.js:1165:})();
+
+
+
