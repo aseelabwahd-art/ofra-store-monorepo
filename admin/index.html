@@ -87,15 +87,6 @@
                                     onclick="pickMediaFile('s_app_icon_url', 'image/*')">📁 ملف</button>
                             </div>
                         </div>
-                        <div>
-                            <label>أيقونة السلة للإضافة السريعة (صورة / رابط / رمز)</label>
-                            <div class="media-input-row">
-                                <input id="s_quick_cart_icon" type="text"
-                                    placeholder="رابط صورة الأيقونة أو اختر ملف أو رمز مثل 🛒" />
-                                <button type="button" class="file-pick-btn"
-                                    onclick="pickMediaFile('s_quick_cart_icon', 'image/*')">📁 ملف</button>
-                            </div>
-                        </div>
                         <div><label>اللون الأساسي (Primary)</label><input id="s_primary_color" placeholder="#C6A15B" />
                         </div>
                         <div><label>اللون الثانوي (Secondary)</label><input id="s_secondary_color"
@@ -120,6 +111,30 @@
                 </div>
 
                 <div class="card">
+                    <h3>حاوية البراندات في الرئيسية</h3>
+                    <div class="grid-3">
+                        <div><label>إظهار الحاوية</label><select id="ofra_brand_visible"><option value="true">ظاهرة</option><option value="false">مخفية</option></select></div>
+                        <div><label>طريقة العرض</label><select id="ofra_brand_mode"><option value="horizontal">صف بالسحب</option><option value="grid">شبكة</option><option value="marquee">صف بتمرير تلقائي</option></select></div>
+                        <div><label>اتجاه الحركة التلقائية</label><select id="ofra_brand_direction"><option value="rtl">من اليمين إلى اليسار</option><option value="ltr">من اليسار إلى اليمين</option></select></div>
+                        <div><label>نص العنوان</label><input id="ofra_brand_heading" placeholder="البراندات"></div>
+                        <div><label>لون العنوان</label><input id="ofra_brand_title" placeholder="#111111"></div>
+                        <div><label>خط العنوان</label><input id="ofra_brand_font" placeholder="Cairo"></div>
+                        <div><label>لون خلفية الحاوية</label><input id="ofra_brand_bg" placeholder="#FFFFFF"></div>
+                    </div>
+                </div>
+                <div class="card">
+                    <h3>حاوية فئات المنتجات في الرئيسية</h3>
+                    <div class="grid-3">
+                        <div><label>إظهار الحاوية</label><select id="ofra_category_visible"><option value="true">ظاهرة</option><option value="false">مخفية</option></select></div>
+                        <div><label>طريقة العرض</label><select id="ofra_category_mode"><option value="horizontal">صف بالسحب</option><option value="grid">شبكة</option><option value="marquee">صف بتمرير تلقائي</option></select></div>
+                        <div><label>اتجاه الحركة التلقائية</label><select id="ofra_category_direction"><option value="rtl">من اليمين إلى اليسار</option><option value="ltr">من اليسار إلى اليمين</option></select></div>
+                        <div><label>نص العنوان</label><input id="ofra_category_heading" placeholder="فئات المنتجات"></div>
+                        <div><label>لون العنوان</label><input id="ofra_category_title" placeholder="#111111"></div>
+                        <div><label>خط العنوان</label><input id="ofra_category_font" placeholder="Cairo"></div>
+                        <div><label>لون خلفية الحاوية</label><input id="ofra_category_bg" placeholder="#FFFFFF"></div>
+                    </div>
+                </div>
+                <div class="card">
                     <h3>الشريط الإعلاني (نصوص متعددة + مدة زمنية + حركة من اليمين لليسار)</h3>
                     <div class="grid-3">
                         <div>
@@ -137,14 +152,16 @@
                         </div>
                         <div><label>رابط الشريط الإعلاني</label><input id="s_announcement_link" /></div>
                         <div>
-                            <label>مدة تبديل النصوص (بالثواني)</label>
-                            <input id="s_announcement_interval_sec" type="number" min="1" value="5" />
+                            <label>مدة العبارة بالثواني (متوسط مدة مرور العبارة في التمرير الدائري)</label>
+                            <input id="s_announcement_interval_sec" type="number" min="1" max="86400" step="1" value="5" />
                         </div>
                         <div>
                             <label>طريقة عرض النصوص</label>
                             <select id="s_announcement_display_mode">
                                 <option value="rotate">تبديل كل مدة محددة (مثال: كل 5 ثوانٍ)</option>
-                                <option value="marquee_rtl">شريط متحرك ببطء من اليمين إلى اليسار</option>
+                                <option value="drop">إسقاط رأسي من الأعلى</option>
+                                <option value="marquee_ltr">تمرير دائري من اليسار إلى اليمين</option>
+                                <option value="marquee_rtl">تمرير دائري من اليمين إلى اليسار</option>
                             </select>
                         </div>
                         <div>
@@ -175,11 +192,13 @@
                         </div>
                         <div><label>رقم الحساب أو رقم المحفظة</label><input id="pa_account"
                                 placeholder="123456789 / 77xxxxxxx" /></div>
+                        <div><label>تسمية الحساب (اختياري)</label><input id="pa_label" placeholder="مثلاً حساب التحويل" /></div>
+                        <div><label>العملة (اختياري)</label><input id="pa_currency" placeholder="YER" /></div>
                         <div><label>اسم المستفيد / ملاحظة (اختياري)</label><input id="pa_holder"
                                 placeholder="أوفرا ستور" /></div>
                     </div>
-                    <button type="button" class="btn btn-outline" onclick="addPaymentAccount()">+ إضافة حساب بنك /
-                        محفظة</button>
+                    <button type="button" class="btn btn-outline" onclick="addPaymentAccount()">+ إضافة بطاقة بنك / محفظة</button>
+                    <p>يمكنك إضافة أرقام أخرى داخل كل بطاقة. اضغط حفظ الإعدادات لتطبيق التعديلات.</p>
                     <div id="paymentAccountsList" style="margin-top:12px"></div>
                 </div>
 
@@ -206,6 +225,7 @@
                                 placeholder="support@ofrastore.com" oninput="renderFooterPreview()" /></div>
                     </div>
                     <div style="margin-top:12px">
+                        <label>نص الاشتراك</label><input id="ofra_subscribe">
                         <label>معلومات / نبذة المتجر في التذييل</label>
                         <textarea id="s_footer_about_ar" oninput="renderFooterPreview()"></textarea>
                     </div>
@@ -250,7 +270,7 @@
                                 oninput="renderFooterPreview()" /></div>
                     </div>
 
-                    <div class="card" style="margin-top:14px">
+                    <div id="ofra-controls-customizer" class="card" style="margin-top:14px">
                         <h3>التحكم في الأزرار والأيقونات والخطوط</h3>
                         <div class="grid-3">
                             <div><label>خلفية كل الأزرار (All Buttons BG)</label><input id="s_ctrl_all_btns_bg"
@@ -375,7 +395,12 @@
                         </div>
                         <div>
                             <label>مدة تغير الصورة تلقائياً (بالثواني)</label>
-                            <input id="b_slide_interval_sec" type="number" min="1" value="5" />
+                            <input id="b_slide_interval_sec" type="number" min="1" max="86400" step="1" value="5" />
+                            <label for="b_slide_mode">عرض صور البانر</label>
+                            <select id="b_slide_mode">
+                                <option value="auto">تبديل تلقائي</option>
+                                <option value="swipe">شريط تلقائي مع السحب</option>
+                            </select>
                         </div>
                         <div>
                             <label>نوع الوسيط</label>
@@ -421,6 +446,7 @@
                         <div>
                             <label>نوع الهدف (target_type)</label>
                             <select id="b_target_type">
+                                <option value="section">قسم (section)</option>
                                 <option value="">-- بدون هدف --</option>
                                 <option value="category">فئة (category)</option>
                                 <option value="brand">براند (brand)</option>
@@ -428,7 +454,8 @@
                                 <option value="url">رابط (url)</option>
                             </select>
                         </div>
-                        <div><label>قيمة الهدف (target_value)</label><input id="b_target_value" /></div>
+                        <div><label>قيمة الهدف (target_value)</label><input id="b_target_value" placeholder="معرّف أو slug أو رابط https://" /></div>
+                        <div><label for="b_link_url">رابط خارجي عند غياب الهدف</label><input type="url" dir="ltr" id="b_link_url" placeholder="https://" /></div>
                         <div><label>الترتيب (sort_order)</label><input id="b_sort_order" type="number" value="1" />
                         </div>
                         <div>
@@ -530,6 +557,16 @@
                             </select>
                         </div>
 
+                        <div>
+                            <label for="hs_category_ids">فئات شريط التصفية (اختيار متعدد)</label>
+                            <select id="hs_category_ids" multiple size="5"></select>
+                            <small>اضبط وسم كل فئة في تبويب الفئات، وأضف الوسم نفسه إلى منتجات القسم.</small>
+                        </div>
+                        <div>
+                            <label for="hs_brand_ids">براندات إضافية للقسم (اختيار متعدد)</label>
+                            <select id="hs_brand_ids" multiple size="5"></select>
+                            <small>تظهر أيضاً الروابط التي حُددت من صفحات البراندات والفئات.</small>
+                        </div>
                         <div id="hs_filter_category_wrap" class="hidden">
                             <label>اختر الفئة للفلترة</label>
                             <select id="hs_filter_category_id">
@@ -558,7 +595,7 @@
 
                         <div>
                             <label>عدد العناصر في الواجهة (الباقي في صفحة عرض الكل)</label>
-                            <input id="hs_items_limit" type="number" min="1" value="8" />
+                            <input id="hs_items_limit" type="number" min="1" max="15" value="8" />
                         </div>
 
                         <div>
@@ -575,7 +612,10 @@
                         </div>
 
                         <div>
-                            <label>طريقة عرض العناصر</label>
+                            <label><input type="checkbox" id="hs_show_banner" checked> إظهار بانرات القسم</label>
+                            <small>أضف الصور من تبويب البانرات واختر القسم عند تحديد موضع البانر.</small>
+                            <label><input type="checkbox" id="hs_show_brands" checked> إظهار شريط البراندات المرتبطة</label>
+                            <label>طريقة عرض المنتجات</label>
                             <select id="hs_display_mode" onchange="syncSectionFormVisibility()">
                                 <option value="grid">شبكة (Grid)</option>
                                 <option value="horizontal">سحب أفقي (Horizontal Scroll)</option>
@@ -583,6 +623,7 @@
                             </select>
                         </div>
 
+                        <div><label>اتجاه التمرير</label><select id="hs_direction"><option value="rtl">من اليمين لليسار</option><option value="ltr">من اليسار لليمين</option></select></div>
                         <div id="hs_speed_wrap" class="hidden">
                             <label>سرعة التمرير التلقائي (بالثواني)</label>
                             <input id="hs_marquee_speed" type="number" min="3" max="120" value="15" />
@@ -668,7 +709,8 @@
                         </div>
                         <div>
                             <label>ربط الفئة بقسم واجهة المتجر (اتركه فارغاً إذا لم تريد الربط)</label>
-                            <select id="c_home_section_id">
+                            <label>وسم التصفية داخل القسم (اختياري)</label><input id="c_filter_tag">
+<select id="c_home_section_id">
                                 <option value="">-- بدون ربط بقسم --</option>
                             </select>
                         </div>
@@ -757,7 +799,8 @@
                         <div>
                             <label>شعار البراند الدائري (رابط أو ملف)</label>
                             <div class="media-input-row">
-                                <input id="br_logo_url" type="text" />
+                                <select id="br_fit" aria-label="ضبط الصورة داخل الدائرة"><option value="contain">احتواء الشعار</option><option value="cover">ملء الدائرة</option></select>
+<input id="br_logo_url" type="text" />
                                 <button type="button" class="file-pick-btn"
                                     onclick="pickMediaFile('br_logo_url', 'image/*')">📁 ملف</button>
                             </div>
@@ -791,6 +834,17 @@
                 </div>
                 <div class="card">
                     <h3>قائمة البراندات</h3>
+                    <dialog id="brand-products" dir="rtl" style="width:min(92vw,580px);border:0;border-radius:16px">
+                        <form method="dialog"><button class="btn btn-outline" style="float:left">إغلاق</button></form>
+                        <h3 id="brand-products-title"></h3>
+                        <p>يمكنك ربط منتج غير مرتبط، أو فك ارتباط منتج دون حذفه من المتجر.</p>
+                        <select id="brand-products-scope"><option value="linked">منتجات البراند</option><option value="free">منتجات بلا براند</option></select>
+                        <div id="brand-products-list" aria-live="polite" style="max-height:50vh;overflow:auto"></div>
+                        <div class="row-actions">
+                            <button type="button" id="brand-products-prev" class="btn btn-outline">السابق</button>
+                            <button type="button" id="brand-products-next" class="btn btn-outline">التالي</button>
+                        </div>
+                    </dialog>
                     <div class="table-wrap">
                         <table>
                             <thead>
@@ -844,7 +898,8 @@
                             </select></div>
                         <div>
                             <label>ربط بأقسام الواجهة الرئيسية</label>
-                            <select id="p_home_sections" multiple style="min-height:66px"></select>
+                            <label>وسوم المنتج مفصولة بفواصل</label><input id="p_tags" placeholder="دهنية، حساسة، جافة">
+<select id="p_home_sections" multiple style="min-height:66px"></select>
                         </div>
                         <div>
                             <label>مميز</label>
@@ -962,7 +1017,7 @@
                     <h3>بحث المنتجات (مفهرس وسريع)</h3>
                     <div class="row-actions" style="margin-bottom:10px">
                         <input id="p_search" style="max-width:340px" placeholder="ابحث بالاسم أو SKU..."
-                            oninput="loadProducts(1)" />
+                            oninput="scheduleProductSearch()" />
                     </div>
                     <div class="table-wrap">
                         <table>
@@ -1097,6 +1152,7 @@
 
     <div id="header-icons-customizer"></div>
 
+    <script src="js/store-network.js"></script>
     <script src="js/config.js"></script>
     <script src="js/auth.js"></script>
     <script src="js/ui.js"></script>
@@ -1226,7 +1282,9 @@
 
         const activeSbUrl = typeof SB_URL !== 'undefined' ? SB_URL : (window.SB_URL || '');
         const activeSbKey = typeof SB_KEY !== 'undefined' ? SB_KEY : (window.SB_KEY || '');
-        if (activeSbUrl && activeSbKey && typeof loadAllData === 'function') loadAllData();
+        if (activeSbUrl && activeSbKey && typeof loadAllData === 'function') {
+            document.addEventListener('DOMContentLoaded', loadAllData, { once: true });
+        }
 
         (function subscribeNewOrdersAlert() {
             if (!activeSbUrl || !activeSbKey || typeof window.supabase === 'undefined') return;
@@ -1265,6 +1323,28 @@
     </script>
     <script src="js/sections-categories-fix.js"></script>
     <script defer src="js/ofra-customization-patch.js"></script>
+<script>
+    function openStoreTab() {
+        const match = /^#(?:sec|tab)-(categories|brands|sections|home_sections)$/.exec(location.hash);
+        if (!match) return;
+        const tab = match[1] === 'home_sections' ? 'sections' : match[1];
+        if (typeof restoreNormalAdminSectionOnOtherNavClick === 'function') {
+            restoreNormalAdminSectionOnOtherNavClick(tab);
+        }
+        handleTabSelect(tab, document.querySelector('[data-tab="' + tab + '"]'));
+    }
+    for (const [kind, tab] of [['category','categories'],['brand','brands']]) {
+        const card = document.getElementById('ofra_' + kind + '_mode').closest('.card');
+        const button = document.createElement('button');
+        button.className = 'btn btn-gold';
+        button.textContent = 'حفظ إعدادات الحاوية';
+        button.onclick = () => saveContainer(kind, button);
+        card.append(button);
+        document.getElementById('tab-' + tab).prepend(card);
+    }
+    window.addEventListener('hashchange',openStoreTab);
+    window.addEventListener('DOMContentLoaded',openStoreTab);
+</script>
 </body>
 
 </html>

@@ -1,29 +1,54 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:supabase_flutter/supabase_flutter.dart';
+
+import 'features/auth/data/datasources/auth_remote_datasource.dart';
+import 'features/auth/data/repositories/auth_repository_impl.dart';
+import 'features/auth/presentation/viewmodels/auth_viewmodel.dart'
+    show authRepositoryProvider;
+import 'features/storefront/data/store_read.dart';
+import 'core/network/dio_client.dart';
+import 'features/auth/data/auth_return.dart'
+    if (dart.library.js_interop) 'features/auth/data/auth_return_web.dart';
 
 import 'core/theme/app_theme.dart';
-import 'features/auth/presentation/screens/phone_otp_screen.dart';
-import 'features/auth/presentation/viewmodels/auth_viewmodel.dart';
-import 'features/checkout/presentation/screens/checkout_screen.dart';
-import 'features/products/presentation/screens/catalog_screen.dart';
-import 'features/products/presentation/screens/product_details_screen.dart';
 import 'features/storefront/presentation/screens/storefront_home_screen.dart';
 
-void main() {
+Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  runApp(const ProviderScope(child: OfraStoreApp()));
+  final entry = Uri.base;
+  final callback = kIsWeb && entry.queryParameters['ofra_auth'] == 'google';
+  if (callback) cleanAuthReturn(entry);
+  final sdk = await Supabase.initialize(
+    url: storeReadUrl,
+    publishableKey: storeReadKey,
+    authOptions: const FlutterAuthClientOptions(
+      authFlowType: AuthFlowType.pkce,
+      detectSessionInUri: !kIsWeb,
+    ),
+  );
+  final repository = AuthRepositoryImpl(
+    AuthRemoteDataSource(
+      DioClient.create(),
+      client: sdk.client.auth,
+      callback: callback ? entry : null,
+    ),
+  );
+  runApp(
+    ProviderScope(
+      overrides: [authRepositoryProvider.overrideWithValue(repository)],
+      child: OfraStoreApp(openAccount: callback || entry.fragment == 'account'),
+    ),
+  );
 }
 
-class OfraStoreApp extends ConsumerWidget {
-  const OfraStoreApp({super.key});
+class OfraStoreApp extends StatelessWidget {
+  final bool openAccount;
+  const OfraStoreApp({super.key, this.openAccount = false});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final authState = ref.watch(authViewModelProvider);
-    final isAllowedInStore =
-        authState.step == AuthStep.authenticated ||
-        authState.step == AuthStep.guest;
-
+  Widget build(BuildContext context) {
     return MaterialApp(
       title: 'OFRA STORE',
       debugShowCheckedModeBanner: false,
@@ -34,45 +59,8 @@ class OfraStoreApp extends ConsumerWidget {
           child: child ?? const SizedBox.shrink(),
         );
       },
-      home: isAllowedInStore ? const _HomeEntry() : const PhoneOtpScreen(),
-    );
-  }
-}
-
-class _HomeEntry extends StatelessWidget {
-  const _HomeEntry();
-
-  void _openCart(BuildContext context) {
-    Navigator.of(context)
-        .push(MaterialPageRoute(builder: (_) => const CheckoutScreen()));
-  }
-
-  void _openProduct(BuildContext context, dynamic product) {
-    Navigator.of(context).push(
-      MaterialPageRoute(
-        builder: (_) => ProductDetailsScreen(
-          initialProduct: product,
-          onOpenCart: () => _openCart(context),
-        ),
-      ),
-    );
-  }
-
-  void _openCatalog(BuildContext context) {
-    Navigator.of(context).push(
-      MaterialPageRoute(
-        builder: (_) => CatalogScreen(
-          onOpenProduct: (product) => _openProduct(context, product),
-        ),
-      ),
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return StorefrontHomeScreen(
-      onOpenFullCatalog: () => _openCatalog(context),
-      onOpenCart: () => _openCart(context),
+      initialRoute: '/',
+      home: StorefrontHomeScreen(openAccount: openAccount),
     );
   }
 }

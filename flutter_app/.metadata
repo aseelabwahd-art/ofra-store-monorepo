@@ -1,45 +1,71 @@
-# This file tracks properties of this Flutter project.
-# Used by Flutter tool to assess capabilities and perform upgrades etc.
-#
-# This file should be version controlled and should not be manually edited.
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
 
-version:
-  revision: "ae9b586f34a8443573f82ef57c3bf914a908cbf7"
-  channel: "stable"
+import 'core/theme/app_theme.dart';
+import 'features/checkout/presentation/screens/checkout_screen.dart';
+import 'features/products/presentation/screens/catalog_screen.dart';
+import 'features/products/presentation/screens/product_details_screen.dart';
+import 'features/storefront/presentation/screens/storefront_home_screen.dart';
 
-project_type: app
+void main() {
+  WidgetsFlutterBinding.ensureInitialized();
+  runApp(const ProviderScope(child: OfraStoreApp()));
+}
 
-# Tracks metadata for the flutter migrate command
-migration:
-  platforms:
-    - platform: root
-      create_revision: ae9b586f34a8443573f82ef57c3bf914a908cbf7
-      base_revision: ae9b586f34a8443573f82ef57c3bf914a908cbf7
-    - platform: android
-      create_revision: ae9b586f34a8443573f82ef57c3bf914a908cbf7
-      base_revision: ae9b586f34a8443573f82ef57c3bf914a908cbf7
-    - platform: ios
-      create_revision: ae9b586f34a8443573f82ef57c3bf914a908cbf7
-      base_revision: ae9b586f34a8443573f82ef57c3bf914a908cbf7
-    - platform: linux
-      create_revision: ae9b586f34a8443573f82ef57c3bf914a908cbf7
-      base_revision: ae9b586f34a8443573f82ef57c3bf914a908cbf7
-    - platform: macos
-      create_revision: ae9b586f34a8443573f82ef57c3bf914a908cbf7
-      base_revision: ae9b586f34a8443573f82ef57c3bf914a908cbf7
-    - platform: web
-      create_revision: ae9b586f34a8443573f82ef57c3bf914a908cbf7
-      base_revision: ae9b586f34a8443573f82ef57c3bf914a908cbf7
-    - platform: windows
-      create_revision: ae9b586f34a8443573f82ef57c3bf914a908cbf7
-      base_revision: ae9b586f34a8443573f82ef57c3bf914a908cbf7
+class OfraStoreApp extends StatelessWidget {
+  const OfraStoreApp({super.key});
 
-  # User provided section
+  @override
+  Widget build(BuildContext context) {
+    return MaterialApp(
+      title: 'OFRA STORE',
+      debugShowCheckedModeBanner: false,
+      theme: AppTheme.lightTheme,
+      builder: (context, child) {
+        return Directionality(
+          textDirection: TextDirection.rtl,
+          child: child ?? const SizedBox.shrink(),
+        );
+      },
+      home: const _HomeEntry(),
+    );
+  }
+}
 
-  # List of Local paths (relative to this file) that should be
-  # ignored by the migrate tool.
-  #
-  # Files that are not part of the templates will be ignored by default.
-  unmanaged_files:
-    - 'lib/main.dart'
-    - 'ios/Runner.xcodeproj/project.pbxproj'
+class _HomeEntry extends StatelessWidget {
+  const _HomeEntry();
+
+  void _openCart(BuildContext context) {
+    Navigator.of(context)
+        .push(MaterialPageRoute(builder: (_) => const CheckoutScreen()));
+  }
+
+  void _openProduct(BuildContext context, dynamic product) {
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => ProductDetailsScreen(
+          initialProduct: product,
+          onOpenCart: () => _openCart(context),
+        ),
+      ),
+    );
+  }
+
+  void _openCatalog(BuildContext context) {
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => CatalogScreen(
+          onOpenProduct: (product) => _openProduct(context, product),
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return StorefrontHomeScreen(
+      onOpenFullCatalog: () => _openCatalog(context),
+      onOpenCart: () => _openCart(context),
+    );
+  }
+}

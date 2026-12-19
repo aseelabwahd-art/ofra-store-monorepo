@@ -2,10 +2,10 @@
 
 ```
 admin/        لوحة التحكم      (index.html + css/ + js/)
-storefront/   واجهة المتجر     (index.html + css/ + js/)
+storefront/   تحويل إلى واجهة Flutter فقط
 shared/       مصدر ملف الـ patch الوحيد (js + css)
 supabase/     00 فحص | 01 مخطط | 02 RLS | 03 أقسام/وسوم/عملات | 04 توحيد السياسات والعملاء
-flutter_app/  تطبيق الجوال (لم يُلمس)
+flutter_app/  واجهة المتجر الموحدة للويب والجوال
 scripts/      apply_clean.ps1 | sync_shared.ps1
 _archive/     كل ما نُقل من المكرر (محلي فقط، خارج git)
 ```
@@ -21,7 +21,10 @@ _archive/     كل ما نُقل من المكرر (محلي فقط، خارج g
 - اللوحة تكتب في الجداول، والمتجر يقرأ منها (`store_settings`, `home_sections`, `banners`, `categories`, `brands`, `products`, `policies`).
 - بعد تشغيل `02_rls_admin_hardening.sql` تُقبل الكتابة من مستخدم موثَّق فقط: استخدم زر **دخول المدير** أعلى اللوحة (`admin/js/auth.js`).
 
-## ترتيب التشغيل
+## تشغيل المتجر الموحّد
+راجع [تقرير التشغيل والربط](STOREFRONT.md) وترحيل 07 الإضافي للمتجر القائم.
+
+## ترتيب التشغيل القديم
 1. `scripts\apply_clean.ps1 -DryRun` ثم بدونه.
 2. Supabase SQL Editor: `00_schema_check.sql` (قراءة فقط) وأرسل النتيجة.
 3. ثم `03_...` ثم `04_...` (آمنتان للتكرار). غيّر `admin@ofrastore.com` في `02` ببريد المدير قبل تشغيله.

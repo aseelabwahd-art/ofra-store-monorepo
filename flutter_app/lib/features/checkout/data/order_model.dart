@@ -1,11 +1,15 @@
 class OrderItemInput {
   final String productId;
+  final String? variantId;
+  final String? variantName;
   final String nameAr;
   final int quantity;
   final double unitPriceYer;
 
   const OrderItemInput({
     required this.productId,
+    this.variantId,
+    this.variantName,
     required this.nameAr,
     required this.quantity,
     required this.unitPriceYer,
@@ -13,7 +17,12 @@ class OrderItemInput {
 
   Map<String, dynamic> toJson() => {
     'product_id': productId,
+    if (variantId != null) 'variant_id': variantId,
+    if (variantName != null) 'variant_name': variantName,
     'quantity': quantity,
+    'name_ar': nameAr,
+    'unit_price_yer': unitPriceYer,
+    'total_price_yer': unitPriceYer * quantity,
   };
 }
 
@@ -25,6 +34,11 @@ class CreateOrderRequest {
   final String currency;
   final String paymentMethod; // 'cod' | 'transfer_wallet'
   final String? receiptUrl;
+  final double shippingYer;
+  double get subtotalYer => items.fold<double>(
+    0,
+    (sum, item) => sum + item.quantity * item.unitPriceYer,
+  );
   final List<OrderItemInput> items;
 
   const CreateOrderRequest({
@@ -35,18 +49,32 @@ class CreateOrderRequest {
     required this.currency,
     required this.paymentMethod,
     this.receiptUrl,
+    required this.shippingYer,
     required this.items,
   });
 
   Map<String, dynamic> toJson() => {
     'customer_name': customerName.trim(),
     'phone': phone.trim(),
+    'customer_phone': phone.trim(),
+    'shipping_address': {
+      'governorate': governorate.trim(),
+      'full_address': addressDetails.trim(),
+    },
+    'currency_code': currency,
+    'subtotal_yer': subtotalYer,
+    'shipping_yer': shippingYer,
+    'total_yer': subtotalYer + shippingYer,
     'governorate': governorate.trim(),
     'address_details': addressDetails.trim(),
     'currency': currency,
     'payment_method': paymentMethod,
-    if (receiptUrl != null && receiptUrl!.trim().isNotEmpty)
+    if (paymentMethod != 'cod' &&
+        receiptUrl != null &&
+        receiptUrl!.trim().isNotEmpty) ...{
       'receipt_url': receiptUrl!.trim(),
+      'payment_receipt_url': receiptUrl!.trim(),
+    },
     'items': items.map((e) => e.toJson()).toList(),
   };
 }
@@ -96,10 +124,14 @@ class OrderResponseModel {
             .toString();
 
     final subtotalVal = _d(
-      order['subtotal'] ?? order['display_subtotal'] ?? order['subtotal_yer'],
+      order['subtotal'] ??
+          order['subtotal_amount'] ??
+          order['display_subtotal'] ??
+          order['subtotal_yer'],
     );
     final shippingVal = _d(
       order['shipping_cost'] ??
+          order['shipping_amount'] ??
           order['display_shipping'] ??
           order['shipping_yer'],
     );

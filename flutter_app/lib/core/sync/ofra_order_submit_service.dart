@@ -1,7 +1,8 @@
-﻿import 'dart:convert';
+import 'dart:convert';
 import 'dart:typed_data';
+import 'dart:math';
 
-import 'package:http/http.dart' as http;
+import '../network/dio_client.dart';
 
 typedef JsonMap = Map<String, dynamic>;
 typedef JsonList = List<JsonMap>;
@@ -32,22 +33,24 @@ class OfraOrderSubmitService {
     String mimeType = 'image/jpeg',
   }) async {
     final cleanExt = fileExtension.replaceAll('.', '').toLowerCase();
-    final path = 'receipts/${DateTime.now().millisecondsSinceEpoch}.$cleanExt';
+    final random = Random.secure();
+    final id = base64UrlEncode(List.generate(18, (_) => random.nextInt(256)));
+    final path = 'receipts/$id.$cleanExt';
     final uri = Uri.parse('$_baseUrl/storage/v1/object/$bucket/$path');
 
-    final res = await http.post(
+    final res = await DioClient.send(
       uri,
       headers: {
         'apikey': anonKey,
-        'Authorization': 'Bearer $anonKey',
+        if (!anonKey.startsWith('sb_publishable_'))
+          'Authorization': 'Bearer $anonKey',
         'Content-Type': mimeType,
-        'x-upsert': 'true',
       },
       body: bytes,
     );
 
     if (res.statusCode < 200 || res.statusCode >= 300) {
-      throw Exception('Receipt upload failed (${res.statusCode}): ${res.body}');
+      throw Exception('تعذّر رفع الإيصال. تحقق من الصورة وحاول مرة أخرى.');
     }
 
     return '$_baseUrl/storage/v1/object/public/$bucket/$path';
@@ -94,7 +97,7 @@ class OfraOrderSubmitService {
       'order_status': 'pending_review',
     };
 
-    final res = await http.post(
+    final res = await DioClient.send(
       Uri.parse('$_baseUrl/rest/v1/orders'),
       headers: _headers({
         'Content-Type': 'application/json',
@@ -142,7 +145,7 @@ class OfraOrderSubmitService {
         };
       }).toList();
 
-      final itemsRes = await http.post(
+      final itemsRes = await DioClient.send(
         Uri.parse('$_baseUrl/rest/v1/order_items'),
         headers: _headers({
           'Content-Type': 'application/json',

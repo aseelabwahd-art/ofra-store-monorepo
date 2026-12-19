@@ -1,0 +1,580 @@
+import 'dart:ui' show PointerDeviceKind;
+
+import 'package:dio/dio.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:flutter_svg/flutter_svg.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:ofra_store_app/features/storefront/data/storefront_repository.dart';
+import 'package:ofra_store_app/features/products/presentation/viewmodels/products_viewmodel.dart';
+import 'package:ofra_store_app/features/storefront/presentation/screens/storefront_home_screen.dart';
+
+StorefrontRepository fixture(dynamic payload) {
+  final dio = Dio();
+  dio.interceptors.add(
+    InterceptorsWrapper(
+      onRequest: (options, handler) {
+        expect(options.headers.containsKey('Cache-Control'), isFalse);
+        expect(options.uri.path, '/api/storefront');
+        handler.resolve(
+          Response(requestOptions: options, data: payload, statusCode: 200),
+        );
+      },
+    ),
+  );
+  return StorefrontRepository(dio);
+}
+
+void main() {
+  test('normalizes alternate layout keys and section links without losing false flags', () async {
+    final result = await fixture({
+      'settings': {
+        'social_links': {
+          '__storefront': {
+            'brands': {
+              'slide_mode': 'auto',
+              'slide_direction': 'ltr',
+              'is_visible': false,
+              'title': 'Brands',
+            },
+          },
+        },
+      },
+      'home_sections': [
+        {'id': 's', 'title': 'Offers', 'display_mode': 'marquee_rtl'},
+      ],
+      'section_items': [
+        {'section_id': 's', 'item_type': 'product', 'item_id': 'p'},
+      ],
+    }).loadBundle();
+    final prefs = result.settings['social_links']['__storefront'];
+    expect(prefs['brand_visible'], false);
+    expect(prefs['brand_mode'], 'marquee');
+    expect(prefs['brand_direction'], 'ltr');
+    expect(result.sections.single['product_ids'], ['p']);
+    expect(result.sections.single['title_ar'], 'Offers');
+  });
+
+  test('Normalize WhatsApp phone numbers and preserve message text', () {
+    expect(whatsappLink('00 967-700 123'), 'https://wa.me/967700123');
+    expect(whatsappLink('wa.me/+967700123'), 'https://wa.me/967700123');
+    expect(
+      whatsappLink(
+        'https://api.whatsapp.com/send?phone=967700123&text=Order42',
+      ),
+      'https://wa.me/967700123?text=Order42',
+    );
+    expect(whatsappLink('invalid'), isNull);
+  });
+
+  testWidgets(
+    'Only roots on home, child labels and working cart actions on collection pages',
+    (t) async {
+      final repository = fixture({
+        'settings': {
+          'contact_whatsapp': '967700000000',
+          'customer_service_channels': [
+            {
+              'type': 'whatsapp',
+              'value': 'wa.me/+967700000000',
+              'label': 'Complaints',
+            },
+            {'type': 'phone', 'value': '1234', 'label': 'Call us'},
+          ],
+          'social_links': {
+            'facebook': 'https://facebook.com/shop',
+            'instagram': {'url': 'instagram.com/shop'},
+            'youtube': 'https://youtube.com/@shop',
+            'x': 'https://x.com/shop',
+            'tiktok': 'https://tiktok.com/@shop',
+            'snapchat': 'https://snapchat.com/add/shop',
+            '__storefront': {
+              'brand_heading': 'Our brands',
+              'category_mode': 'grid',
+            },
+          },
+        },
+        'brands': [
+          {'id': 'b', 'name_ar': 'Brand B'},
+          {'id': 'hidden', 'name_ar': 'Hidden', 'is_active': false},
+        ],
+        'categories': [
+          {'id': 'r', 'name_ar': 'Root'},
+          {'id': 42, 'name_ar': 'Shop', 'parent_id': 'r'},
+          {'id': 'c', 'name_ar': 'Child', 'parent_id': 'r'},
+          {'id': 'empty', 'name_ar': 'Empty', 'parent_id': 'R'},
+          {'id': 'l', 'name_ar': 'Leaf', 'parent_id': 'c'},
+        ],
+      });
+      var checkouts = 0;
+      var pages = 0;
+      var enrichments = 0;
+      final dio = Dio();
+      dio.interceptors.add(
+        InterceptorsWrapper(
+          onRequest: (request, handler) {
+            if (request.path.endsWith('/rest/v1/products')) {
+              enrichments++;
+              expect(request.queryParameters['id'], 'in.(p)');
+              expect(request.queryParameters['is_active'], 'not.is.false');
+              handler.resolve(
+                Response(
+                  requestOptions: request,
+                  data: [
+                    {
+                      'id': 'p',
+                      'category_id': null,
+                      'brand_id': 'b',
+                      'home_section_ids': [],
+                    },
+                  ],
+                ),
+              );
+              return;
+            }
+            final page = request.queryParameters['page'] as int;
+            pages++;
+            expect(page, lessThanOrEqualTo(3));
+            handler.resolve(
+              Response(
+                requestOptions: request,
+                data: {
+                  'ok': true,
+                  // Overlap on page two, then repeat it with a stale total.
+                  'total': 5,
+                  'page': page,
+                  'items': [
+                    {
+                      'id': 'other',
+                      'name_ar': 'Soap',
+                      'category_id': '42',
+                      'stock_quantity': 2,
+                      'tags': [],
+                      'home_section_ids': [],
+                    },
+                    if (page > 1)
+                      {
+                        'id': 'p',
+                        'is_active': null,
+                        'category_id': 'l',
+                        'name_ar': 'Perfume',
+                        'base_price': 1000,
+                        'stock_quantity': 2,
+                        'tags': [],
+                      },
+                  ],
+                },
+              ),
+            );
+          },
+        ),
+      );
+      await t.pumpWidget(
+        ProviderScope(
+          overrides: [dioProvider.overrideWithValue(dio)],
+          child: MaterialApp(
+            home: StorefrontHomeScreen(
+              repository: repository,
+              onOpenCart: () {
+                checkouts++;
+              },
+            ),
+          ),
+        ),
+      );
+      await t.pumpAndSettle();
+      expect(find.text('Our brands'), findsOneWidget);
+      expect(find.text('Hidden'), findsNothing);
+      expect(find.text('Child'), findsNothing);
+      Future<void> open(String name) async {
+        await t.ensureVisible(find.text(name));
+        await t.tap(find.text(name));
+        await t.pumpAndSettle();
+      }
+
+      await t.ensureVisible(find.text('تابعنا'));
+      await t.pumpAndSettle();
+      expect(find.byType(SvgPicture), findsNWidgets(5));
+      expect(
+        t.getCenter(find.text('Complaints')).dy,
+        closeTo(t.getCenter(find.byType(SvgPicture).first).dy, 1),
+      );
+      expect(
+        t.getCenter(find.text('Call us')).dy,
+        greaterThan(t.getCenter(find.text('Complaints')).dy),
+      );
+      for (final name in ['Facebook', 'Instagram', 'TikTok', 'Snapchat']) {
+        expect(find.byTooltip(name), findsOneWidget);
+        expect(
+          t.getCenter(find.byTooltip(name)).dy,
+          t.getCenter(find.byTooltip('Facebook')).dy,
+        );
+        expect(find.text(name), findsNothing);
+      }
+      await open('Root');
+      expect(find.text('Perfume'), findsOneWidget);
+      expect(pages, 3);
+      expect(enrichments, 1);
+      expect(find.text('Leaf'), findsNothing);
+      await open('Child');
+      expect(find.text('Perfume'), findsOneWidget);
+      expect(find.text('Soap'), findsNothing);
+      await open('Leaf');
+      expect(find.text('Perfume'), findsOneWidget);
+      await open('Shop');
+      expect(find.text('Soap'), findsOneWidget);
+      expect(find.text('Perfume'), findsNothing);
+      await open('Empty');
+      expect(find.text('لا توجد منتجات متاحة حالياً'), findsOneWidget);
+      expect(find.text('Soap'), findsNothing);
+      await t.pageBack();
+      await t.pumpAndSettle();
+      await open('Brand B');
+      await open('أضف إلى السلة');
+      final container = ProviderScope.containerOf(
+        t.element(find.text('Perfume')),
+        listen: false,
+      );
+      expect(container.read(cartProvider).single.quantity, 1);
+      await t.pump(const Duration(seconds: 3));
+      await t.pumpAndSettle();
+      await open('اشترِ الآن');
+      expect(checkouts, 1);
+      expect(container.read(cartProvider).single.quantity, 2);
+    },
+  );
+
+  testWidgets(
+    'Skin pills switch the products directly below them without reloading',
+    (t) async {
+      const titles = ['عادية', 'دهنية', 'جافة', 'حساسة', 'مختلطة'];
+      final repository = fixture({
+        'home_sections': [
+          {'id': 'skin', 'title_ar': 'العناية', 'filter_rule': 'by_branch'},
+          for (var i = 0; i < titles.length; i++)
+            {
+              'id': 's$i',
+              'title_ar': titles[i],
+              'parent_id': 'skin',
+              'filter_rule': 'by_tag',
+              'tag_slug': i == 0 ? 'جافة' : titles[i],
+              if (i == 1) 'slug': 'oily-skin',
+            },
+        ],
+      });
+      final products = [
+        {
+          'home_section_ids': [' S0 '],
+        },
+        {
+          'categories': [
+            {'id': 'legacy', 'slug': ' OILY_skin '},
+          ],
+        },
+        {
+          'tags': [
+            {'name_ar': 'جَافَّة'},
+          ],
+        },
+        {'subcategory_id': 'S3', 'category_id': 'skin'},
+        {'parent_id': 's4'},
+      ];
+      var calls = 0;
+      final dio = Dio();
+      dio.interceptors.add(
+        InterceptorsWrapper(
+          onRequest: (request, handler) {
+            calls++;
+            handler.resolve(
+              Response(
+                requestOptions: request,
+                data: {
+                  'ok': true,
+                  'total': products.length,
+                  'items': [
+                    for (var i = 0; i < products.length; i++)
+                      {
+                        'id': 'p$i',
+                        'name_ar': 'Product $i',
+                        'stock_quantity': 2,
+                        'tags': [],
+                        'home_section_ids': [],
+                        ...products[i],
+                      },
+                  ],
+                },
+              ),
+            );
+          },
+        ),
+      );
+      await t.pumpWidget(
+        ProviderScope(
+          overrides: [dioProvider.overrideWithValue(dio)],
+          child: MaterialApp(
+            home: StorefrontHomeScreen(repository: repository),
+          ),
+        ),
+      );
+      await t.pumpAndSettle();
+      Future<void> switchTo(int index) async {
+        final pill = find.widgetWithText(ChoiceChip, titles[index]);
+        await t.ensureVisible(pill);
+        await t.tap(pill);
+        await t.pump();
+        expect(t.widget<ChoiceChip>(pill).selected, isTrue);
+        final item = find.text('Product $index');
+        expect(item, findsOneWidget);
+        expect(t.getTopLeft(item).dy, greaterThan(t.getBottomLeft(pill).dy));
+        for (var i = 0; i < titles.length; i++) {
+          if (i != index) expect(find.text('Product $i'), findsNothing);
+        }
+        expect(find.textContaining('لا توجد منتجات'), findsNothing);
+        await t.pumpAndSettle();
+      }
+
+      for (final i in [0, 1, 2, 3, 4, 0]) {
+        await switchTo(i);
+      }
+      await t.ensureVisible(find.text('عرض الكل'));
+      await t.pumpAndSettle();
+      await t.tap(find.text('عرض الكل'));
+      await t.pumpAndSettle();
+      expect(find.byType(AppBar), findsOneWidget);
+      await switchTo(2);
+      await switchTo(1);
+      expect(calls, 1);
+    },
+  );
+
+  test('API errors propagate', () async {
+    await expectLater(
+      fixture({'ok': false, 'error': 'failure'}).loadBundle(),
+      throwsStateError,
+    );
+  });
+  testWidgets(
+    'Pinned announcement, responsive controls and section placement',
+    (t) async {
+      addTearDown(() => t.binding.setSurfaceSize(null));
+      final repository = fixture({
+        'settings': {
+          'announcement_items': ['A', 'B'],
+          'announcement_display_mode': 'drop',
+          'announcement_interval_sec': 2,
+        },
+        'banners': [
+          {'id': 'a', 'title_ar': 'global'},
+          {'id': 'b', 'title_ar': 'local', 'section_id': 'sec'},
+        ],
+        'brands': [
+          {'name_ar': 'brand'},
+        ],
+        'categories': [
+          {'name_ar': 'category'},
+        ],
+        'home_sections': [
+          {'id': 'sec', 'title_ar': 'section'},
+        ],
+      });
+      final products = Dio();
+      products.interceptors.add(
+        InterceptorsWrapper(
+          onRequest: (request, handler) {
+            handler.resolve(
+              Response(
+                requestOptions: request,
+                data: {'ok': true, 'items': [], 'total': 0},
+              ),
+            );
+          },
+        ),
+      );
+      await t.pumpWidget(
+        ProviderScope(
+          overrides: [dioProvider.overrideWithValue(products)],
+          child: MaterialApp(
+            home: StorefrontHomeScreen(repository: repository),
+          ),
+        ),
+      );
+      await t.pumpAndSettle();
+      for (final width in [320, 362, 375, 619, 620, 1366, 362]) {
+        await t.binding.setSurfaceSize(Size(width.toDouble(), 640));
+        await t.pump();
+        expect(t.takeException(), isNull);
+        expect(find.byType(IconButton), findsNWidgets(width < 620 ? 8 : 7));
+        final bar = find.byKey(const ValueKey('mobile-store-bar'));
+        expect(bar, width < 620 ? findsOneWidget : findsNothing);
+        if (width < 620) {
+          Offset position(String id) =>
+              t.getCenter(find.byKey(ValueKey('store-$id')));
+          final center = t.getCenter(find.text('OFRA STORE'));
+          for (final id in ['menu', 'home', 'language', 'currency']) {
+            expect(position(id).dy, closeTo(center.dy, 1));
+            expect(
+              position(id).dx,
+              ['menu', 'home'].contains(id)
+                  ? greaterThan(center.dx)
+                  : lessThan(center.dx),
+            );
+          }
+          final xs = [
+            'back',
+            'search',
+            'cart',
+            'account',
+          ].map((id) => position(id).dx).toList();
+          expect(
+            xs,
+            orderedEquals(xs.toList()..sort((a, b) => b.compareTo(a))),
+          );
+          expect(position('back').dy, greaterThan(580));
+        }
+        expect(t.getCenter(find.text('OFRA STORE')).dx, closeTo(width / 2, 1));
+        expect(
+          t.getTopLeft(find.text('A')).dy,
+          lessThan(t.getTopLeft(find.text('OFRA STORE')).dy),
+        );
+        expect(
+          find.descendant(of: find.byType(Card), matching: find.text('local')),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(of: find.byType(Card), matching: find.text('global')),
+          findsNothing,
+        );
+      }
+      final y = t.getTopLeft(find.text('OFRA STORE')).dy;
+      await t.drag(
+        find.byType(SingleChildScrollView).first,
+        const Offset(0, -300),
+      );
+      await t.pump(const Duration(seconds: 2));
+      await t.pump(const Duration(milliseconds: 400));
+      expect(find.text('B'), findsOneWidget);
+      expect(t.getTopLeft(find.text('OFRA STORE')).dy, y);
+    },
+  );
+  testWidgets(
+    'Mobile back uses saved colors, pops account and safely handles root',
+    (t) async {
+      FlutterSecureStorage.setMockInitialValues({});
+      addTearDown(() => t.binding.setSurfaceSize(null));
+      await t.binding.setSurfaceSize(const Size(362, 640));
+      final repository = fixture({
+        'settings': {
+          'header_icons': {
+            'back': {'color': '#112233', 'bg_color': '#ffeecc'},
+          },
+        },
+        'banners': [],
+        'categories': [],
+        'brands': [],
+        'sections': [],
+      });
+      await t.pumpWidget(
+        ProviderScope(
+          child: MaterialApp(
+            home: StorefrontHomeScreen(repository: repository),
+          ),
+        ),
+      );
+      await t.pumpAndSettle();
+      final back = find.byKey(const ValueKey('store-back'));
+      final button = t.widget<IconButton>(back);
+      expect((button.icon as Icon).color, const Color(0xff112233));
+      expect(
+        button.style!.backgroundColor!.resolve({}),
+        const Color(0xffffeecc),
+      );
+      await t.tap(find.byKey(const ValueKey('store-account')));
+      await t.pumpAndSettle();
+      expect(find.byKey(const ValueKey('كلمة المرور')), findsOneWidget);
+      expect(find.text('OFRA STORE'), findsNothing);
+      await t.tap(back);
+      await t.pumpAndSettle();
+      expect(find.text('OFRA STORE'), findsOneWidget);
+      await t.tap(back);
+      await t.pumpAndSettle();
+      expect(find.text('أنت في الصفحة الرئيسية'), findsOneWidget);
+      expect(t.takeException(), isNull);
+    },
+  );
+  testWidgets('Automatic and swipe banners advance and dispose timers', (
+    t,
+  ) async {
+    // Keep the swipe test independent of network errors and retry delays.
+    for (final name in ['a', 'b']) {
+      final key = NetworkImage('https://example.invalid/$name');
+      final image = (await t.runAsync(() => createTestImage()))!;
+      imageCache.putIfAbsent(
+        key,
+        () =>
+            OneFrameImageStreamCompleter(Future.value(ImageInfo(image: image))),
+      );
+      addTearDown(() => imageCache.evict(key));
+    }
+    for (final swipe in [false, true]) {
+      await t.pumpWidget(
+        MaterialApp(
+          home: BannerSlides(
+            key: ValueKey(swipe),
+            urls: const [
+              'https://example.invalid/a',
+              'https://example.invalid/b',
+            ],
+            interval: const Duration(seconds: 2),
+            swipe: swipe,
+          ),
+        ),
+      );
+      String url() =>
+          (t.widget<Image>(find.byType(Image).first).image as NetworkImage).url;
+      expect(url(), endsWith('/a'));
+      await t.pump(const Duration(seconds: 2));
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 400));
+      expect(url(), endsWith('/b'));
+      if (swipe) {
+        await t.drag(find.byType(PageView), const Offset(-600, 0));
+        await t.pumpAndSettle();
+        expect(url(), endsWith('/a'));
+        await t.drag(
+          find.byType(PageView),
+          const Offset(600, 0),
+          kind: PointerDeviceKind.mouse,
+        );
+        await t.pumpAndSettle();
+        expect(url(), endsWith('/b'));
+      }
+    }
+  });
+  for (final mode in ['rotate', 'marquee_ltr', 'marquee_rtl']) {
+    testWidgets(mode, (t) async {
+      await t.pumpWidget(
+        MaterialApp(
+          home: AnnouncementStrip(
+            messages: const ['one', 'two'],
+            mode: mode,
+            duration: const Duration(seconds: 1),
+            style: const TextStyle(fontSize: 14),
+          ),
+        ),
+      );
+      await t.pump(const Duration(seconds: 1));
+      if (mode == 'rotate') {
+        expect(find.text('two'), findsOneWidget);
+      } else {
+        final message = find.textContaining('one').first;
+        final start = t.getTopLeft(message).dx;
+        await t.pump(const Duration(milliseconds: 500));
+        final delta = t.getTopLeft(message).dx - start;
+        expect(delta, mode == 'marquee_ltr' ? greaterThan(0) : lessThan(0));
+        expect(delta.abs(), closeTo(t.getSize(message).width / 4 + 8, 1));
+      }
+      expect(t.takeException(), isNull);
+    });
+  }
+}

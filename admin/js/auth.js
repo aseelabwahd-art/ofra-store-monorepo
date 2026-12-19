@@ -18,6 +18,8 @@
   var STORE_KEY = 'ofra_admin_session_v1';
   var nativeFetch = window.fetch.bind(window);
   var session = readSession();
+  if (session && session.project && session.project !== base()) session = null;
+  if (session && !session.project) writeSession(Object.assign({}, session, {project: base()}));
   var refreshing = null;
   var lastWarnAt = 0;
 
@@ -35,11 +37,12 @@
     try {
       if (session) sessionStorage.setItem(STORE_KEY, JSON.stringify(session));
       else sessionStorage.removeItem(STORE_KEY);
-    } catch (_) {}
+    } catch (_) { }
   }
   function toSession(data, fallbackEmail) {
     var exp = data.expires_at || Math.floor(Date.now() / 1000) + Number(data.expires_in || 3600);
     return {
+      project: base(),
       access_token: data.access_token,
       refresh_token: data.refresh_token,
       expires_at: exp,
@@ -66,9 +69,10 @@
   async function refresh() {
     if (!session || !session.refresh_token) { writeSession(null); paint(); return null; }
     if (!refreshing) {
+      var original = session;
       refreshing = authCall('refresh_token', { refresh_token: session.refresh_token })
-        .then(function (data) { writeSession(toSession(data, session.email)); return session; })
-        .catch(function () { writeSession(null); return null; })
+        .then(function (data) { if (session === original) writeSession(toSession(data, original.email)); return session; })
+        .catch(function () { if (session === original) writeSession(null); return null; })
         .then(function (s) { refreshing = null; paint(); return s; });
     }
     return refreshing;
@@ -81,7 +85,9 @@
   }
 
   async function login(email, password) {
+    var project = base();
     var data = await authCall('password', { email: String(email || '').trim(), password: String(password || '') });
+    if (project !== base()) throw new Error('تغيّر اتصال المتجر، أعد تسجيل الدخول');
     writeSession(toSession(data, email));
     paint();
     return session;
@@ -97,7 +103,7 @@
           method: 'POST',
           headers: { apikey: anon(), Authorization: 'Bearer ' + token },
         });
-      } catch (_) {}
+      } catch (_) { }
     }
   }
 
@@ -114,7 +120,7 @@
     var ours = !!(b && k && url.indexOf(b + '/') === 0 && url.indexOf(b + '/auth/v1/') !== 0);
     if (ours && session) {
       var token = await currentToken();
-      if (token) {
+      if (token && b === base() && session?.project === b) {
         var src = (init && init.headers) || (typeof input !== 'string' && input && input.headers) || undefined;
         var h = new Headers(src);
         var cur = h.get('Authorization');
@@ -130,7 +136,9 @@
     return res;
   };
 
-  /* ---------- tiny UI (skipped when there is no DOM) ---------- */
+  // store-network.js already calls the authenticated fetch wrapper above.
+  if (!window.ofraRequest) window.ofraRequest = (input, init) => window.fetch(input, init);
+
   function paint() {
     if (typeof document === 'undefined') return;
     var btn = document.getElementById('ofraAuthBadge');
@@ -199,6 +207,7 @@
   }
 
   window.OfraAdminAuth = {
+    resetProject: function () { writeSession(null); paint(); },
     login: login,
     logout: logout,
     isLoggedIn: function () { return !!session; },

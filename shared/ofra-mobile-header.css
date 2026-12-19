@@ -1,0 +1,34 @@
+﻿/* OFRA Store - Unified Mobile Header Anti-Overlap Layout */
+@media (max-width: 768px) {
+  #stickyTopHeader,
+  header,
+  .site-header {
+    width: 100% !important;
+    max-width: 100% !important;
+    box-sizing: border-box !important;
+    overflow-x: hidden !important;
+  }
+
+  #stickyTopHeader .hdr-icon-btn,
+  header .hdr-icon-btn,
+  .site-header .hdr-icon-btn {
+    flex: 0 0 auto !important;
+    min-width: 34px !important;
+    min-height: 34px !important;
+    padding: 4px !important;
+  }
+
+  #stickyTopHeader img.ofra-custom-header-img,
+  header img.ofra-custom-header-img,
+  .site-header img.ofra-custom-header-img {
+    width: 22px !important;
+    height: 22px !important;
+    object-fit: contain !important;
+  }
+
+  #storeSearchInput {
+    width: 100% !important;
+    max-width: 100% !important;
+    box-sizing: border-box !important;
+  }
+}

@@ -2,6 +2,75 @@ let allPolicies = [];
 let customerChannels = [];
 let announcementItems = [];
 let hasCustomerServiceChannelsCol = false;
+const appearanceDefaults = {subscribe: ''};
+for (const kind of ['brand', 'category']) {
+    for (const [key, value] of Object.entries({
+        visible: true, mode: 'horizontal', direction: 'rtl', heading: '', title: '', bg: '', font: ''
+    })) appearanceDefaults[kind + '_' + key] = value;
+}
+const containerFields = {visible:'visible', mode:'display_mode', direction:'direction',
+    heading:'title', title:'title_color', bg:'bg_color', font:'font_family'};
+function normalizedAppearance(raw = {}) {
+    const out = {...raw};
+    for (const kind of ['brand','category']) {
+        const box = raw[kind === 'brand' ? 'brands' : 'categories'] || {};
+        for (const [suffix, field] of Object.entries(containerFields)) {
+            const key = kind + '_' + suffix;
+            const preferred = suffix === 'direction' ? box.slide_direction : null;
+            out[key] = preferred || box[field] || (box[field] === false ? false :
+                ({visible:box.is_visible, mode:box.slide_mode})[suffix] ?? raw[key] ?? appearanceDefaults[key]);
+        }
+        const mode = String(out[kind+'_mode']).trim().toLowerCase();
+        if (mode === 'marquee_ltr' && !box.slide_direction && !box.direction) out[kind+'_direction']='ltr';
+        out[kind+'_mode'] = ['grid','شبكة','شبكية','أعمدة'].includes(mode) ? 'grid' :
+            /^(auto|auto_scroll|marquee|marquee_ltr|marquee_rtl|تمرير تلقائي|صف بتمرير تلقائي|متحرك)$/.test(mode) ? 'marquee' : 'horizontal';
+    }
+    return out;
+}
+function readAppearance(previous, only) {
+    const result = {...previous};
+    for (const key of Object.keys(appearanceDefaults)) {
+        if (only && !key.startsWith(only + '_')) continue;
+        const val = document.getElementById('ofra_' + key).value.trim();
+        if (/_(title|bg)$/.test(key) && val && !/^#[a-f0-9]{6}$/i.test(val)) {
+            throw new Error('استخدم #RRGGBB لألوان حاويات البراندات والفئات');
+        }
+        result[key] = key.endsWith('_visible') ? val !== 'false' : val;
+    }
+    for (const kind of only ? [only] : ['brand','category']) {
+        const name = kind === 'brand' ? 'brands' : 'categories';
+        const box = {...result[name]};
+        for (const [suffix, field] of Object.entries(containerFields)) box[field] = result[kind+'_'+suffix];
+        box.slide_direction = box.direction;
+        result[name] = box;
+    }
+    return result;
+}
+
+let loadedSettingsId;
+async function saveContainer(kind, button) {
+    button.disabled = true;
+    try {
+        if (loadedSettingsId == null) throw new Error('انتظر تحميل إعدادات المتجر');
+        const path = 'store_settings?id=eq.' + encodeURIComponent(loadedSettingsId);
+        const {data} = await sbReq(path+'&select=social_links,updated_at');
+        if (!data?.length) throw new Error('تعذر قراءة الإعدادات');
+        const row=data[0];
+        const social = Array.isArray(row.social_links) ? {items:row.social_links} : {...row.social_links};
+        social.__storefront = readAppearance(social.__storefront,kind);
+        const guard = row.updated_at ? '&updated_at=eq.' + encodeURIComponent(row.updated_at) : '';
+        const saved = await sbReq(path+guard,'PATCH',{social_links:social,updated_at:new Date().toISOString()},{Prefer:'return=representation'});
+        const field = kind==='brand'?'brands':'categories';
+        const actual = saved.data?.[0]?.social_links?.__storefront?.[field];
+        if (!actual || Object.values(containerFields).some(k=>actual[k]!==social.__storefront[field][k]))
+            throw new Error('لم يتم تأكيد الحفظ. تحقق من جلسة المدير والصلاحيات أو أعد تحميل الإعدادات');
+        latestSocialLinksFromDb = saved.data[0].social_links;
+        showToast('تم حفظ الحاوية في المتجر');
+    } catch(error) {
+        console.error(error);
+        showToast(error.message,true);
+    } finally { button.disabled = false; }
+}
 let latestSocialLinksFromDb = null;
 
 const settingFields = [
@@ -85,7 +154,7 @@ function collectVisualButtonControlsPayload(existingSocialLinks = null) {
     } else if (existingSocialLinks && typeof existingSocialLinks === 'object') {
         baseSocial = { ...existingSocialLinks };
     }
-    baseSocial.__button_controls = nested;
+    baseSocial.__button_controls = { ...baseSocial.__button_controls, ...nested };
 
     return { fields: payload, socialLinksWithControls: baseSocial };
 }
@@ -245,9 +314,10 @@ function renderFooterPreview() {
 
 async function loadStoreSettings() {
     try {
-        const { data } = await sbReq('store_settings?select=*&limit=1');
-        if (!Array.isArray(data) || !data[0]) return;
+        const { data } = await sbReq('store_settings?select=*&order=updated_at.desc.nullslast&limit=1');
+        if (!Array.isArray(data) || !data[0]) throw new Error('لم يُعثر على إعدادات المتجر');
         const row = data[0];
+        loadedSettingsId = row.id;
         latestSocialLinksFromDb = row.social_links ?? null;
         hasCustomerServiceChannelsCol = Object.prototype.hasOwnProperty.call(row, 'customer_service_channels');
 
@@ -262,7 +332,12 @@ async function loadStoreSettings() {
             document.getElementById('s_announcement_interval_sec').value = row.announcement_interval_sec || 5;
         }
         if (document.getElementById('s_announcement_display_mode')) {
-            document.getElementById('s_announcement_display_mode').value = row.announcement_display_mode || 'rotate';
+            const select = document.getElementById('s_announcement_display_mode');
+            const mode = row.announcement_display_mode || 'rotate';
+            if (!Array.from(select.options).some(option => option.value === mode)) {
+                select.add(new Option('طريقة محفوظة غير معروفة: ' + mode, mode));
+            }
+            select.value = mode;
         }
         announcementItems = Array.isArray(row.announcement_items) ? [...row.announcement_items] : [];
         window.state = window.state || {};
@@ -279,14 +354,12 @@ async function loadStoreSettings() {
         if (document.getElementById('soc_youtube')) document.getElementById('soc_youtube').value = soc.youtube || '';
         if (document.getElementById('soc_x')) document.getElementById('soc_x').value = soc.x || soc.twitter || '';
 
-        const quickCartInput = document.getElementById('s_quick_cart_icon');
-        if (quickCartInput) {
-            const qcFromSocial = soc.__quick_cart_card_custom && soc.__quick_cart_card_custom.image_url;
-            const qcVal = qcFromSocial ?? row.quick_cart_icon ?? '';
-            quickCartInput.value = qcVal;
+        for (const [key, fallback] of Object.entries(appearanceDefaults)) {
+            document.getElementById('ofra_' + key).value = String(normalizedAppearance(soc.__storefront ?? {})[key] ?? fallback);
         }
-
         hydrateVisualButtonControls(row);
+        window.ofraHeaderSettings = row;
+        window.dispatchEvent(new Event('ofra-header-loaded'));
 
         customerChannels = Array.isArray(row.customer_service_channels) ? row.customer_service_channels : [];
         if (!customerChannels.length) {
@@ -297,10 +370,22 @@ async function loadStoreSettings() {
         renderFooterPreview();
     } catch (err) {
         console.error('loadStoreSettings error:', err);
+        showToast('تعذر تحميل إعدادات المتجر: ' + err.message, true);
     }
 }
 
 async function saveStoreSettings() {
+    let paymentAccounts;
+    try {
+        paymentAccounts = getPaymentAccountsPayload();
+    } catch (error) {
+        return showToast(error.message || 'تعذر قراءة حسابات الدفع', true);
+    }
+    const interval = Number(document.getElementById('s_announcement_interval_sec').value);
+    if (!Number.isInteger(interval) || interval < 1 || interval > 86400) {
+        showToast('حدّد مدة من ثانية إلى 86400 ثانية', true);
+        return;
+    }
     const firstWa = customerChannels.find(c => c.type === 'whatsapp')?.value || null;
     const firstPh = customerChannels.find(c => c.type === 'phone')?.value || null;
     const baseSocialLinks = {
@@ -312,52 +397,22 @@ async function saveStoreSettings() {
         x: document.getElementById('soc_x').value.trim() || null,
     };
 
-    const preservedExtra = (latestSocialLinksFromDb && typeof latestSocialLinksFromDb === 'object' && !Array.isArray(latestSocialLinksFromDb))
-        ? Object.fromEntries(Object.entries(latestSocialLinksFromDb).filter(([k]) => k.startsWith('__')))
-        : {};
-    const { fields: btnControlFields, socialLinksWithControls } = collectVisualButtonControlsPayload({
-        ...preservedExtra,
-        ...baseSocialLinks,
-    });
-
-    const quickCartInput = document.getElementById('s_quick_cart_icon');
-    if (quickCartInput) {
-        const rawQcVal = quickCartInput.value.trim();
-        const prevQc = (
-            latestSocialLinksFromDb &&
-            typeof latestSocialLinksFromDb === 'object' &&
-            !Array.isArray(latestSocialLinksFromDb) &&
-            latestSocialLinksFromDb.__quick_cart_card_custom &&
-            typeof latestSocialLinksFromDb.__quick_cart_card_custom === 'object'
-        ) ? latestSocialLinksFromDb.__quick_cart_card_custom : {};
-
-        socialLinksWithControls.__quick_cart_card_custom = {
-            bg_color: prevQc.bg_color || '#C6A15B',
-            icon_color: prevQc.icon_color || '#0D0D0D',
-            image_url: rawQcVal
-        };
-
-        try {
-            localStorage.setItem(
-                'ofra_quick_cart_card_custom_v1',
-                JSON.stringify(socialLinksWithControls.__quick_cart_card_custom)
-            );
-        } catch (_) { }
-
-        const patchQcField = document.querySelector('[name="quick_cart_card_image"]');
-        if (patchQcField) {
-            patchQcField.value = rawQcVal;
-            patchQcField.dispatchEvent(new Event('change', { bubbles: true }));
-        }
-    }
-
+    // The identity form owns the newsletter, not the independent layout editors.
+    if (loadedSettingsId == null) return showToast('انتظر تحميل الإعدادات', true);
+    const latest = await sbReq('store_settings?id=eq.' + encodeURIComponent(loadedSettingsId) + '&select=social_links,updated_at');
+    const current = latest.data?.[0];
+    if (!current) throw new Error('تعذر تحديث إعدادات المتجر');
+    const social = Array.isArray(current.social_links) ? { items: current.social_links } : current.social_links;
+    const socialLinksWithControls = { ...social, ...baseSocialLinks };
+    socialLinksWithControls.__storefront = {
+        ...current.social_links?.__storefront, subscribe:document.getElementById('ofra_subscribe').value.trim()
+    };
     const payload = {
-        ...btnControlFields,
         announcement_active: document.getElementById('s_announcement_active').value === 'true',
-        announcement_interval_sec: parseInt(document.getElementById('s_announcement_interval_sec').value || '5', 10),
+        announcement_interval_sec: interval,
         announcement_display_mode: document.getElementById('s_announcement_display_mode').value || 'rotate',
         announcement_items: announcementItems,
-        payment_accounts: typeof getPaymentAccountsPayload === 'function' ? getPaymentAccountsPayload() : [],
+        payment_accounts: paymentAccounts,
         social_links: socialLinksWithControls,
         contact_whatsapp: firstWa,
         contact_phone: firstPh,
@@ -370,10 +425,14 @@ async function saveStoreSettings() {
         const el = document.getElementById('s_' + f);
         if (el) payload[f] = el.value.trim() || null;
     });
-    await sbReq('store_settings?id=eq.1', 'PATCH', payload, { Prefer: 'return=representation' });
+    const {data: updated} = await sbReq('store_settings?id=eq.' + encodeURIComponent(loadedSettingsId) + (current.updated_at ? '&updated_at=eq.' + encodeURIComponent(current.updated_at) : ''), 'PATCH', payload, { Prefer: 'return=representation' });
+    if (!Array.isArray(updated) || !updated.length) {
+        showToast('لم يتم تحديث إعدادات المتجر، تحقق من صلاحيات الحفظ', true);
+        throw new Error('No store settings row updated');
+    }
     latestSocialLinksFromDb = socialLinksWithControls;
     renderFooterPreview();
-    showToast('تم حفظ إعدادات الهوية والتذييل والأزرار وحسابات البنوك والمحافظ');
+    showToast('تم حفظ إعدادات الهوية والتذييل وحسابات البنوك والمحافظ');
 }
 
 async function loadPolicies() {

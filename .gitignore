@@ -91,3 +91,5 @@ _archive/
 *.zip
 *.bak
 _backups/
+
+/.work/

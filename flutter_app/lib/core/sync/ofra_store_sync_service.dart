@@ -1,6 +1,7 @@
 import 'dart:convert';
 
-import 'package:http/http.dart' as http;
+import '../network/dio_client.dart';
+import 'store_layout.dart';
 
 typedef JsonMap = Map<String, dynamic>;
 typedef JsonList = List<JsonMap>;
@@ -20,7 +21,8 @@ class OfraStoreSyncService {
 
   Map<String, String> _headers([Map<String, String>? extra]) => {
     'apikey': anonKey,
-    'Authorization': 'Bearer $anonKey',
+    if (!anonKey.startsWith('sb_publishable_'))
+      'Authorization': 'Bearer $anonKey',
     'Accept': 'application/json',
     ...?extra,
   };
@@ -30,7 +32,7 @@ class OfraStoreSyncService {
     Map<String, String>? headers,
   }) async {
     final uri = Uri.parse('$_baseUrl/rest/v1/$query');
-    final res = await http.get(uri, headers: _headers(headers));
+    final res = await DioClient.send(uri, headers: _headers(headers));
     if (res.statusCode < 200 || res.statusCode >= 300) {
       throw Exception('Supabase fetch error (${res.statusCode}): ${res.body}');
     }
@@ -63,11 +65,12 @@ class OfraStoreSyncService {
       ),
     ]);
 
+    final settings = results.first.firstOrNull ?? <String, dynamic>{};
+    final sections = mergeSections({'home_sections': results[1]}, settings);
     return <String, dynamic>{
-      'settings': results[0].isNotEmpty
-          ? results[0].first
-          : <String, dynamic>{},
-      'sections': results[1],
+      'settings': settings,
+      'sections': sections,
+      'home_sections': sections,
       'banners': results[2],
       'categories': results[3],
       'brands': results[4],

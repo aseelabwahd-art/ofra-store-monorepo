@@ -1,3 +1,5 @@
+import '../../../checkout/presentation/screens/checkout_screen.dart';
+
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -28,7 +30,18 @@ class ProductDetailsScreen extends ConsumerStatefulWidget {
 
 class _ProductDetailsScreenState extends ConsumerState<ProductDetailsScreen> {
   int _selectedImageIndex = 0;
+  String? _variantKey;
   int _quantity = 1;
+
+  void _checkout() {
+    if (widget.onOpenCart != null) {
+      widget.onOpenCart!();
+    } else {
+      Navigator.of(
+        context,
+      ).push(MaterialPageRoute<void>(builder: (_) => const CheckoutScreen()));
+    }
+  }
 
   void _openSuggested(BuildContext context, ProductModel suggested) {
     if (widget.onSelectSuggestedProduct != null) {
@@ -48,9 +61,8 @@ class _ProductDetailsScreenState extends ConsumerState<ProductDetailsScreen> {
   @override
   Widget build(BuildContext context) {
     final currency = ref.watch(currencyProvider);
-    final cartCount = ref
-        .watch(cartProvider)
-        .fold<int>(0, (sum, item) => sum + item.quantity);
+    final cart = ref.watch(cartProvider);
+    final cartCount = cart.fold<int>(0, (sum, item) => sum + item.quantity);
 
     final catalogState = ref.watch(catalogViewModelProvider);
     final suggestedProducts = catalogState.items
@@ -62,14 +74,52 @@ class _ProductDetailsScreenState extends ConsumerState<ProductDetailsScreen> {
         ? ref.watch(productDetailsProvider(widget.initialProduct.slug))
         : null;
 
-    final product = detailsAsync?.asData?.value ?? widget.initialProduct;
-    final images = product.allImages;
+    final details = detailsAsync?.asData?.value ?? widget.initialProduct;
+    final options = details.variants.isEmpty
+        ? widget.initialProduct.variants
+        : details.variants;
+    final product =
+        options.where((v) => v.cartKey == _variantKey).firstOrNull ??
+        options.where((v) => v.isInStock).firstOrNull ??
+        options.firstOrNull ??
+        details;
+    final images = {
+      ...product.allImages,
+      ...widget.initialProduct.allImages,
+    }.toList();
+    final descriptionImages = product.descriptionImages.isNotEmpty
+        ? product.descriptionImages
+        : widget.initialProduct.descriptionImages;
     final safeIndex = images.isEmpty
         ? 0
         : _selectedImageIndex.clamp(0, images.length - 1);
 
-    final maxQty = product.stockQuantity > 0 ? product.stockQuantity : 10;
-    final currentQty = _quantity.clamp(1, maxQty);
+    final inCart =
+        cart
+            .where((item) => item.product.cartKey == product.cartKey)
+            .firstOrNull
+            ?.quantity ??
+        0;
+    final remaining = product.quantityLimit - inCart;
+    final canAdd = product.isInStock && remaining > 0;
+    final quantity = canAdd ? _quantity.clamp(1, remaining) : 0;
+    void add({bool checkout = false}) {
+      if (!canAdd) return;
+      final messenger = ScaffoldMessenger.of(context)..hideCurrentSnackBar();
+      ref.read(cartProvider.notifier).addItem(product, quantity: quantity);
+      if (checkout) {
+        _checkout();
+      } else {
+        messenger.showSnackBar(
+          SnackBar(
+            content: Text(
+              'تمت إضافة ($quantity) من "${product.nameAr}" إلى السلة',
+            ),
+            backgroundColor: AppColors.black,
+          ),
+        );
+      }
+    }
 
     return Scaffold(
       appBar: AppBar(
@@ -80,11 +130,7 @@ class _ProductDetailsScreenState extends ConsumerState<ProductDetailsScreen> {
                 onPressed: () => Navigator.of(context).pop(),
               )
             : null,
-        title: Text(
-          product.nameAr,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-        ),
+        title: const Text('تفاصيل المنتج'),
         actions: [
           Stack(
             alignment: Alignment.center,
@@ -95,7 +141,7 @@ class _ProductDetailsScreenState extends ConsumerState<ProductDetailsScreen> {
                   Icons.shopping_bag_outlined,
                   color: AppColors.white,
                 ),
-                onPressed: widget.onOpenCart,
+                onPressed: _checkout,
               ),
               if (cartCount > 0)
                 Positioned(
@@ -138,19 +184,52 @@ class _ProductDetailsScreenState extends ConsumerState<ProductDetailsScreen> {
               child: ClipRRect(
                 borderRadius: BorderRadius.circular(14),
                 child: images.isNotEmpty
-                    ? CachedNetworkImage(
-                        imageUrl: images[safeIndex],
-                        fit: BoxFit.cover,
-                        placeholder: (_, _) => const Center(
-                          child: CircularProgressIndicator(
-                            color: AppColors.metallicGold,
+                    ? Stack(
+                        fit: StackFit.expand,
+                        children: [
+                          PageView.builder(
+                            key: ValueKey(product.cartKey),
+                            itemCount: images.length,
+                            onPageChanged: (index) =>
+                                setState(() => _selectedImageIndex = index),
+                            itemBuilder: (_, index) => CachedNetworkImage(
+                              imageUrl: images[index],
+                              fit: BoxFit.contain,
+                              placeholder: (_, _) => const Center(
+                                child: CircularProgressIndicator(
+                                  color: AppColors.metallicGold,
+                                ),
+                              ),
+                              errorWidget: (_, _, _) => const Icon(
+                                Icons.spa_outlined,
+                                size: 48,
+                                color: AppColors.metallicGold,
+                              ),
+                            ),
                           ),
-                        ),
-                        errorWidget: (_, _, _) => const Icon(
-                          Icons.spa_outlined,
-                          size: 48,
-                          color: AppColors.metallicGold,
-                        ),
+                          if (images.length > 1)
+                            PositionedDirectional(
+                              bottom: 10,
+                              end: 10,
+                              child: DecoratedBox(
+                                decoration: BoxDecoration(
+                                  color: Colors.black54,
+                                  borderRadius: BorderRadius.circular(12),
+                                ),
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 10,
+                                    vertical: 3,
+                                  ),
+                                  child: Text(
+                                    '${safeIndex + 1} / ${images.length}',
+                                    textDirection: TextDirection.ltr,
+                                    style: const TextStyle(color: Colors.white),
+                                  ),
+                                ),
+                              ),
+                            ),
+                        ],
                       )
                     : const Icon(
                         Icons.spa_outlined,
@@ -160,43 +239,6 @@ class _ProductDetailsScreenState extends ConsumerState<ProductDetailsScreen> {
               ),
             ),
           ),
-          if (images.length > 1) ...[
-            const SizedBox(height: 10),
-            SizedBox(
-              height: 64,
-              child: ListView.separated(
-                scrollDirection: Axis.horizontal,
-                itemCount: images.length,
-                separatorBuilder: (_, _) => const SizedBox(width: 8),
-                itemBuilder: (context, index) {
-                  final selected = index == safeIndex;
-                  return InkWell(
-                    onTap: () => setState(() => _selectedImageIndex = index),
-                    borderRadius: BorderRadius.circular(8),
-                    child: Container(
-                      width: 64,
-                      decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(8),
-                        border: Border.all(
-                          color: selected
-                              ? AppColors.metallicGold
-                              : AppColors.borderGray,
-                          width: selected ? 2 : 1,
-                        ),
-                      ),
-                      child: ClipRRect(
-                        borderRadius: BorderRadius.circular(7),
-                        child: CachedNetworkImage(
-                          imageUrl: images[index],
-                          fit: BoxFit.cover,
-                        ),
-                      ),
-                    ),
-                  );
-                },
-              ),
-            ),
-          ],
           const SizedBox(height: 16),
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -249,6 +291,27 @@ class _ProductDetailsScreenState extends ConsumerState<ProductDetailsScreen> {
                 ),
             ],
           ),
+          if (options.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            Wrap(
+              spacing: 8,
+              runSpacing: 4,
+              children: [
+                for (final option in options)
+                  ChoiceChip(
+                    label: Text(option.variantName!),
+                    selected: option == product,
+                    onSelected: option.isInStock
+                        ? (_) => setState(() {
+                            _variantKey = option.cartKey;
+                            _selectedImageIndex = 0;
+                            _quantity = 1;
+                          })
+                        : null,
+                  ),
+              ],
+            ),
+          ],
           const SizedBox(height: 12),
           Container(
             padding: const EdgeInsets.all(12),
@@ -257,7 +320,10 @@ class _ProductDetailsScreenState extends ConsumerState<ProductDetailsScreen> {
               borderRadius: BorderRadius.circular(12),
               border: Border.all(color: AppColors.metallicGold, width: 0.7),
             ),
-            child: Row(
+            child: Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 10,
               children: [
                 Text(
                   ApiConstants.formatPriceFromYer(
@@ -271,7 +337,6 @@ class _ProductDetailsScreenState extends ConsumerState<ProductDetailsScreen> {
                   ),
                 ),
                 if (product.hasDiscount) ...[
-                  const SizedBox(width: 10),
                   Text(
                     ApiConstants.formatPriceFromYer(
                       product.basePrice,
@@ -284,9 +349,12 @@ class _ProductDetailsScreenState extends ConsumerState<ProductDetailsScreen> {
                     ),
                   ),
                 ],
-                const Spacer(),
                 Text(
-                  product.isInStock
+                  product.isInStock && remaining <= 0
+                      ? 'الكمية المتاحة في السلة'
+                      : !product.manageStock
+                      ? 'متوفر'
+                      : product.isInStock
                       ? 'متوفر (${product.stockQuantity})'
                       : 'نفدت الكمية',
                   style: TextStyle(
@@ -299,6 +367,95 @@ class _ProductDetailsScreenState extends ConsumerState<ProductDetailsScreen> {
                 ),
               ],
             ),
+          ),
+          const SizedBox(height: 16),
+          Row(
+            textDirection: TextDirection.rtl,
+            children: [
+              Expanded(
+                child: ElevatedButton(
+                  style: ElevatedButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(horizontal: 4),
+                    minimumSize: const Size(0, 48),
+                  ),
+                  onPressed: canAdd ? () => add(checkout: true) : null,
+                  child: const FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text('الشراء الآن'),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: OutlinedButton(
+                  style: OutlinedButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(horizontal: 4),
+                    minimumSize: const Size(0, 48),
+                  ),
+                  onPressed: canAdd ? () => add() : null,
+                  child: const FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text('إضافة إلى السلة'),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Container(
+                width: 112,
+                height: 48,
+                decoration: BoxDecoration(
+                  border: Border.all(color: AppColors.borderGray),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Row(
+                  textDirection: TextDirection.ltr,
+                  children: [
+                    IconButton(
+                      tooltip: 'تقليل الكمية',
+                      padding: EdgeInsets.zero,
+                      constraints: const BoxConstraints.tightFor(
+                        width: 38,
+                        height: 46,
+                      ),
+                      style: IconButton.styleFrom(
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      ),
+                      icon: const Icon(Icons.remove, size: 18),
+                      onPressed: quantity > 1
+                          ? () => setState(() => _quantity = quantity - 1)
+                          : null,
+                    ),
+                    Expanded(
+                      child: Center(
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text(
+                            '$quantity',
+                            key: const ValueKey('quantity'),
+                            semanticsLabel: 'الكمية $quantity',
+                          ),
+                        ),
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: 'زيادة الكمية',
+                      padding: EdgeInsets.zero,
+                      constraints: const BoxConstraints.tightFor(
+                        width: 38,
+                        height: 46,
+                      ),
+                      style: IconButton.styleFrom(
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      ),
+                      icon: const Icon(Icons.add, size: 18),
+                      onPressed: canAdd && quantity < remaining
+                          ? () => setState(() => _quantity = quantity + 1)
+                          : null,
+                    ),
+                  ],
+                ),
+              ),
+            ],
           ),
           if (product.shortDescriptionAr != null &&
               product.shortDescriptionAr!.trim().isNotEmpty) ...[
@@ -341,70 +498,23 @@ class _ProductDetailsScreenState extends ConsumerState<ProductDetailsScreen> {
               ),
             ),
           ],
+          for (final url in descriptionImages)
+            if (['http', 'https'].contains(Uri.tryParse(url)?.scheme))
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: CachedNetworkImage(
+                  imageUrl: url,
+                  fit: BoxFit.contain,
+                  memCacheWidth: 1080,
+                  errorWidget: (_, _, _) => const SizedBox.shrink(),
+                ),
+              ),
           if (detailsAsync != null && detailsAsync.isLoading) ...[
             const SizedBox(height: 12),
             const Center(
               child: LinearProgressIndicator(color: AppColors.metallicGold),
             ),
           ],
-          const SizedBox(height: 20),
-          Row(
-            children: [
-              Container(
-                decoration: BoxDecoration(
-                  color: AppColors.white,
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: AppColors.borderGray),
-                ),
-                child: Row(
-                  children: [
-                    IconButton(
-                      icon: const Icon(Icons.remove, size: 18),
-                      onPressed: currentQty > 1
-                          ? () => setState(() => _quantity = currentQty - 1)
-                          : null,
-                    ),
-                    Text(
-                      '$currentQty',
-                      style: const TextStyle(
-                        fontWeight: FontWeight.bold,
-                        fontSize: 14,
-                      ),
-                    ),
-                    IconButton(
-                      icon: const Icon(Icons.add, size: 18),
-                      onPressed: currentQty < maxQty
-                          ? () => setState(() => _quantity = currentQty + 1)
-                          : null,
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: ElevatedButton.icon(
-                  icon: const Icon(Icons.add_shopping_cart, size: 18),
-                  label: const Text('إضافة إلى السلة'),
-                  onPressed: product.isInStock
-                      ? () {
-                          ref
-                              .read(cartProvider.notifier)
-                              .addItem(product, quantity: currentQty);
-                          ScaffoldMessenger.of(context).hideCurrentSnackBar();
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(
-                              content: Text(
-                                'تمت إضافة ($currentQty) من "${product.nameAr}"',
-                              ),
-                              backgroundColor: AppColors.black,
-                            ),
-                          );
-                        }
-                      : null,
-                ),
-              ),
-            ],
-          ),
           if (suggestedProducts.isNotEmpty) ...[
             const SizedBox(height: 24),
             const Divider(color: AppColors.borderGray),
@@ -441,6 +551,10 @@ class _ProductDetailsScreenState extends ConsumerState<ProductDetailsScreen> {
                     currency: currency,
                     onTap: () => _openSuggested(context, item),
                     onAddToCart: () {
+                      if (item.variants.isNotEmpty) {
+                        _openSuggested(context, item);
+                        return;
+                      }
                       ref.read(cartProvider.notifier).addItem(item);
                       ScaffoldMessenger.of(context).hideCurrentSnackBar();
                       ScaffoldMessenger.of(context).showSnackBar(

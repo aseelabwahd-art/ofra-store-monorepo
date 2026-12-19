@@ -1,29 +1,44 @@
+function cardAccounts(card) {
+    const list = [card.accounts, card.account_numbers].find(a => Array.isArray(a) && a.length);
+    const legacy = card.account_number || card.account || '';
+    return (list || [legacy]).map(row => ({
+        number: String(typeof row === 'object' ? row?.number ?? row?.account_number ?? row?.account ?? '' : row).trim(),
+        label: String(row?.label || '').trim(),
+        currency: String(row?.currency || '').trim(),
+    })).filter(row => row.number);
+}
+
+function paymentCard(card) {
+    const accounts = cardAccounts(card);
+    const number = accounts[0]?.number || '';
+    const logo = card.logo_url || card.logo || '';
+    const holder = card.holder_name || card.holder || '';
+    return {...card, name: card.name || card.bank_name || card.provider || '',
+        logo, logo_url: logo, holder, holder_name: holder, accounts,
+        account: number, account_number: number, account_numbers: accounts.map(a => a.number)};
+}
+
 function hydratePaymentAccounts(rawAccounts) {
     window.state = window.state || {};
-    const list = Array.isArray(rawAccounts) ? rawAccounts : [];
-    window.state.paymentAccounts = list.map(acc => ({
-        name: acc?.name || acc?.bank_name || '',
-        logo: acc?.logo || acc?.logo_url || '',
-        logo_url: acc?.logo_url || acc?.logo || '',
-        account: acc?.account || acc?.account_number || '',
-        account_number: acc?.account_number || acc?.account || '',
-        holder: acc?.holder || acc?.holder_name || '',
-        holder_name: acc?.holder_name || acc?.holder || '',
-    }));
+    window.state.paymentAccounts = Array.isArray(rawAccounts) ? rawAccounts.filter(Boolean).map(paymentCard) : [];
     renderPaymentAccounts();
 }
 
 function getPaymentAccountsPayload() {
-    const list = Array.isArray(window.state?.paymentAccounts) ? window.state.paymentAccounts : [];
-    return list.map(acc => ({
-        name: acc.name || '',
-        logo: acc.logo_url || acc.logo || '',
-        logo_url: acc.logo_url || acc.logo || '',
-        account: acc.account_number || acc.account || '',
-        account_number: acc.account_number || acc.account || '',
-        holder: acc.holder_name || acc.holder || '',
-        holder_name: acc.holder_name || acc.holder || '',
-    }));
+    return (window.state?.paymentAccounts || []).map(card => {
+        const accounts = card.accounts || [];
+        if (accounts.some(row => !row.number.trim())) {
+            throw new Error('أدخل رقم الحساب أو احذف السطر الفارغ قبل الحفظ');
+        }
+        return paymentCard(card);
+    });
+}
+
+function changePaymentRows(cardIndex, removeIndex) {
+    const rows = window.state.paymentAccounts[cardIndex].accounts;
+    if (removeIndex == null) rows.push({number: '', label: '', currency: ''});
+    else if (rows.length > 1) rows.splice(removeIndex, 1);
+    renderPaymentAccounts();
 }
 
 function addAnnouncementItem() {
@@ -84,11 +99,13 @@ function addPaymentAccount() {
         logo_url: logo,
         account,
         account_number: account,
+        accounts: [{number: account, label: document.getElementById('pa_label')?.value.trim() || '',
+            currency: document.getElementById('pa_currency')?.value.trim() || ''}],
         holder,
         holder_name: holder,
     });
 
-    ['pa_name', 'pa_logo', 'pa_account', 'pa_holder'].forEach(id => {
+    ['pa_name', 'pa_logo', 'pa_account', 'pa_holder', 'pa_label', 'pa_currency'].forEach(id => {
         const el = document.getElementById(id);
         if (el) el.value = '';
     });
@@ -113,7 +130,15 @@ function renderPaymentAccounts() {
     }
     box.innerHTML = list.map((acc, idx) => {
         const logoSrc = acc.logo_url || acc.logo || '';
-        const accNum = acc.account_number || acc.account || '';
+        const inputs = acc.accounts.map((row, i) => `
+            <div style="display:flex;flex-wrap:wrap;gap:6px;margin:8px 0">
+                ${Object.entries({number:'رقم الحساب',label:'التسمية',currency:'العملة'}).map(([key,title]) => `
+                    <label style="flex:1;min-width:100px">${title}
+                        <input type="text" value="${escapeHtml(row[key])}"
+                            oninput="window.state.paymentAccounts[${idx}].accounts[${i}].${key}=this.value">
+                    </label>`).join('')}
+                ${acc.accounts.length > 1 ? `<button type="button" class="btn btn-outline" onclick="changePaymentRows(${idx},${i})">حذف الرقم</button>` : ''}
+            </div>`).join('');
         const holderName = acc.holder_name || acc.holder || '';
         const safeLogo = typeof safeUrl === 'function' ? safeUrl(logoSrc) : logoSrc;
         return `
@@ -121,7 +146,8 @@ function renderPaymentAccounts() {
             <div>
                 ${safeLogo
                 ? `<img src="${escapeHtml(safeLogo)}" alt="${escapeHtml(acc.name)}" style="width:42px;height:42px;object-fit:contain;border-radius:8px;border:1px solid #e5e5e5;background:#fff" />`
-                : `<span class="badge">${escapeHtml(acc.name)}</span>`} </div> <div> <strong>${escapeHtml(acc.name)}</strong> <div style="font-size:12px;color:#444">رقم الحساب/المحفظة: ${escapeHtml(accNum)}</div> </div> <div style="font-size:12px;color:#666">${holderName ? `المستفيد: ${escapeHtml(holderName)}` : ''}</div>
+                : `<span class="badge">${escapeHtml(acc.name)}</span>`} </div> <div> <strong>${escapeHtml(acc.name)}</strong> ${inputs}
+                <button type="button" class="btn btn-outline" onclick="changePaymentRows(${idx})">+ إضافة رقم لهذه البطاقة</button> </div> <div style="font-size:12px;color:#666">${holderName ? `المستفيد: ${escapeHtml(holderName)}` : ''}</div>
             <div><button type="button" class="btn btn-danger" onclick="removePaymentAccount(${idx})">حذف</button></div>
         </div>
     `;
@@ -172,7 +198,7 @@ async function addCoupon() {
         is_active: true,
     };
 
-    const res = await fetch(`${SB_URL}/rest/v1/coupons`, {
+    const res = await window.ofraRequest(`${SB_URL}/rest/v1/coupons`, {
         method: 'POST',
         headers: sbHeaders({ 'Content-Type': 'application/json', Prefer: 'return=minimal' }),
         body: JSON.stringify(payload),
@@ -187,7 +213,7 @@ async function addCoupon() {
 }
 
 async function deleteCoupon(id) {
-    const res = await fetch(`${SB_URL}/rest/v1/coupons?id=eq.${encodeURIComponent(id)}`, {
+    const res = await window.ofraRequest(`${SB_URL}/rest/v1/coupons?id=eq.${encodeURIComponent(id)}`, {
         method: 'DELETE',
         headers: sbHeaders(),
     });

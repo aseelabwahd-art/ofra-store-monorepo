@@ -65,7 +65,9 @@
 
     async function apiWrite(path, method, payload) {
         if (typeof window.sbReq === 'function') {
-            return await window.sbReq(path, method, payload);
+            const response = await window.sbReq(path, method, payload, {Prefer:'return=representation'});
+            if (!response?.data?.length) throw new Error('لم يتم تعديل أي صف. تحقق من صلاحيات المدير');
+            return response;
         }
         const client = getClient();
         if (!client) {
@@ -144,7 +146,29 @@
         }
     }
 
+    function sectionChoices(kind, rows, ids) {
+        const field = document.getElementById('hs_' + kind + '_ids');
+        const chosen = new Set((ids ?? Array.from(field.selectedOptions, o => o.value)).map(String));
+        field.replaceChildren();
+        for (const row of rows) {
+            const id = String(row.id);
+            field.add(new Option(row.name_ar || row.name_en || id, id, false, chosen.delete(id)));
+        }
+        // Preserve saved links while lists are still loading.
+        for (const id of chosen) field.add(new Option(id, id, false, true));
+    }
+
+    function showSectionLinks(sec = {}) {
+        for (const kind of ['category','brand']) {
+            const rows = kind === 'brand' ? window.state.brands : window.state.categories;
+            const ids = sec[kind + '_ids'] || [];
+            const filter = sec.filter_rule === 'by_' + kind ? sec[kind + '_id'] : null;
+            sectionChoices(kind, rows || [], ids.filter(id => id !== filter));
+        }
+    }
+
     function populateFilterBrandSelect(brands) {
+        sectionChoices('brand', brands || []);
         const sel = document.getElementById('hs_filter_brand_id');
         if (!sel) return;
         const list = Array.isArray(brands) ? brands : [];
@@ -266,7 +290,7 @@
                             ${children.map((ch) => {
                 const nestedCount = cats.filter(x => String(getCatParentId(x) ?? '') === String(ch.id)).length;
                 const imgSrc = ch.icon_url || ch.banner_url || ch.image_url || '';
-                const safeJson = JSON.stringify(ch).replace(/'/g, '&#39;');
+                const safeJson = esc(JSON.stringify(ch));
                 return `
                                     <tr>
                                         <td>
@@ -304,7 +328,7 @@
             const el = document.getElementById(id);
             if (el) el.value = v;
         };
-        setVal('c_id', '');
+        setVal('c_id', ''); setVal('c_filter_tag', '');
         setVal('c_name_ar', '');
         setVal('c_name_en', '');
         setVal('c_slug', '');
@@ -326,7 +350,7 @@
             const el = document.getElementById(id);
             if (el) el.value = v ?? '';
         };
-        setVal('c_id', cat.id || '');
+        setVal('c_id', cat.id || ''); setVal('c_filter_tag', cat.filter_tag || '');
         setVal('c_name_ar', cat.name_ar || cat.name || '');
         setVal('c_name_en', cat.name_en || '');
         setVal('c_slug', cat.slug || '');
@@ -357,6 +381,13 @@
             slug = nameAr.toLowerCase().replace(/\s+/g, '-').replace(/[^؀-ۿa-z0-9\-_]/g, '') || ('cat-' + Date.now());
         }
         const parentVal = (document.getElementById('c_parent_id')?.value || '').trim() || null;
+        const ancestors = new Set(id ? [String(id)] : []);
+        for (let next = parentVal; next;) {
+            if (ancestors.has(String(next))) return toast('لا يمكن جعل الفئة فرعاً لنفسها', true);
+            ancestors.add(String(next));
+            const parent = window.state.categories.find(c => String(c.id) === String(next));
+            next = parent && getCatParentId(parent);
+        }
         const secVal = (document.getElementById('c_home_section_id')?.value || '').trim() || null;
         const iconUrl = (document.getElementById('c_icon_url')?.value || '').trim() || null;
         const bannerUrl = (document.getElementById('c_banner_url')?.value || '').trim() || null;
@@ -370,6 +401,8 @@
             parent_id: parentVal,
             parent_category_id: parentVal,
             home_section_id: secVal,
+            ...(document.getElementById('c_filter_tag').value.trim() || window.state.categories.find(c=>String(c.id)===id)?.filter_tag
+                ? {filter_tag: document.getElementById('c_filter_tag').value.trim() || null} : {}),
             icon_url: iconUrl,
             image_url: iconUrl || bannerUrl,
             banner_url: bannerUrl,
@@ -417,6 +450,7 @@
         const rows = await apiGet('categories?select=*&order=sort_order.asc.nullslast');
         const cats = Array.isArray(rows) ? rows : [];
         window.state.categories = cats;
+        sectionChoices('category', cats);
 
         const parentSel = document.getElementById('c_parent_id');
         if (parentSel) {
@@ -449,7 +483,7 @@
         tbody.innerHTML = rootCats.map((c) => {
             const subCount = cats.filter(ch => String(getCatParentId(ch) ?? '') === String(c.id)).length;
             const imgSrc = c.icon_url || c.banner_url || c.image_url || '';
-            const safeJson = JSON.stringify(c).replace(/'/g, '&#39;');
+            const safeJson = esc(JSON.stringify(c));
             return `
                 <tr>
                     <td>
@@ -530,7 +564,8 @@
             const el = document.getElementById(id);
             if (el) el.value = v;
         };
-        setVal('hs_id', '');
+        showSectionLinks();
+        setVal('hs_id', ''); document.getElementById('hs_show_banner').checked = true; document.getElementById('hs_show_brands').checked = true;
         setVal('hs_title_ar', '');
         setVal('hs_title_en', '');
         setVal('hs_section_type', 'products');
@@ -544,7 +579,7 @@
         setVal('hs_items_limit', '8');
         setVal('hs_sort_order', '1');
         setVal('hs_is_active', 'true');
-        setVal('hs_display_mode', 'grid');
+        setVal('hs_direction', 'rtl'); setVal('hs_display_mode', 'grid');
         setVal('hs_marquee_speed', '15');
         setVal('hs_title_color', '#111111');
         setVal('hs_title_color_picker', '#111111');
@@ -565,7 +600,8 @@
             const el = document.getElementById(id);
             if (el) el.value = v ?? '';
         };
-        setVal('hs_id', sec.id || '');
+        showSectionLinks(sec);
+        setVal('hs_id', sec.id || ''); document.getElementById('hs_show_banner').checked = sec.show_banner !== false; document.getElementById('hs_show_brands').checked = sec.show_brands_bar !== false;
         setVal('hs_title_ar', sec.title_ar || '');
         setVal('hs_title_en', sec.title_en || '');
         setVal('hs_section_type', sec.section_type || 'products');
@@ -579,7 +615,9 @@
         setVal('hs_items_limit', sec.items_limit ?? 8);
         setVal('hs_sort_order', sec.sort_order ?? 1);
         setVal('hs_is_active', String(sec.is_active !== false));
-        setVal('hs_display_mode', sec.display_mode || 'grid');
+        const layout = sec.display_mode || sec.slide_mode || 'grid';
+        setVal('hs_display_mode', /^(auto|marquee)/.test(layout) ? 'marquee' : layout === 'grid' ? 'grid' : 'horizontal');
+        setVal('hs_direction', sec.direction || sec.slide_direction || (layout==='marquee_ltr'?'ltr':'rtl'));
         setVal('hs_marquee_speed', sec.marquee_speed ?? 15);
         const tCol = sec.title_color || sec.text_color || '#111111';
         setVal('hs_title_color', tCol);
@@ -624,6 +662,19 @@
         const fontFamily = (document.getElementById('hs_font_family')?.value || '').trim() || 'Cairo';
         const bgColor = (document.getElementById('hs_bg_color')?.value || '').trim() || '#FFFFFF';
 
+        if (id && (parentId === id || (rule === 'by_branch' && filterValue === id))) {
+            return toast('لا يمكن ربط القسم بنفسه', true);
+        }
+        const count = Number(document.getElementById('hs_items_limit').value);
+        if (!Number.isInteger(count) || count < 1 || count > 15) {
+            return toast('عدد منتجات المعاينة من 1 إلى 15', true);
+        }
+        const existing = window.state.sections.find(s => String(s.id) === id);
+        function keepLinks(type, selected) {
+            const field = document.getElementById('hs_' + type + '_ids');
+            const links = Array.from(field.selectedOptions, o => o.value);
+            return [...new Set([...links, ...(selected ? [selected] : [])])];
+        }
         const payload = {
             title_ar: titleAr,
             title_en: (document.getElementById('hs_title_en')?.value || '').trim() || null,
@@ -631,15 +682,21 @@
             parent_section_id: parentId,
             parent_id: parentId,
             filter_rule: rule,
+            ...(!document.getElementById('hs_show_banner').checked || existing?.show_banner === false
+                ? {show_banner: document.getElementById('hs_show_banner').checked} : {}),
+            ...(!document.getElementById('hs_show_brands').checked || window.state.sections.find(s=>String(s.id)===id)?.show_brands_bar === false
+                ? {show_brands_bar: document.getElementById('hs_show_brands').checked} : {}),
             filter_value: filterValue,
             tag_slug: tagSlug,
             category_id: categoryId,
             brand_id: brandId,
-            category_ids: categoryId ? [categoryId] : [],
-            brand_ids: brandId ? [brandId] : [],
-            items_limit: Number(document.getElementById('hs_items_limit')?.value || 8),
+            category_ids: keepLinks('category', categoryId),
+            brand_ids: keepLinks('brand', brandId),
+            items_limit: count,
             sort_order: Number(document.getElementById('hs_sort_order')?.value || 1),
             is_active: document.getElementById('hs_is_active')?.value !== 'false',
+            ...(existing?.direction != null || document.getElementById('hs_direction').value === 'ltr'
+                ? {direction: document.getElementById('hs_direction').value} : {}),
             display_mode: document.getElementById('hs_display_mode')?.value || 'grid',
             marquee_speed: Number(document.getElementById('hs_marquee_speed')?.value || 15),
             title_color: titleColor,
@@ -656,7 +713,7 @@
                 await apiWrite('home_sections', 'POST', payload);
             }
             window.resetHomeSectionForm();
-            await window.loadHomeSections();
+            await window.loadHomeSections(true);
             triggerStorefrontRefreshIfAvailable();
             toast('تم حفظ القسم بنجاح');
         } catch (err) {
@@ -668,7 +725,7 @@
         if (!id) return;
         try {
             await apiWrite(`home_sections?id=eq.${encodeURIComponent(String(id))}`, 'DELETE');
-            await window.loadHomeSections();
+            await window.loadHomeSections(true);
             triggerStorefrontRefreshIfAvailable();
             toast('تم حذف القسم');
         } catch (err) {
@@ -676,9 +733,23 @@
         }
     };
 
-    window.loadHomeSections = async function loadHomeSections() {
+    let pendingSections;
+    window.loadHomeSections = function loadHomeSections(force = false) {
+        if (pendingSections && !force) return pendingSections;
+        const request = renderHomeSections().finally(() => {
+            if (pendingSections === request) pendingSections = null;
+        });
+        pendingSections = request;
+        return request;
+    };
+
+    let sectionVersion = 0;
+
+    async function renderHomeSections() {
+        const version = ++sectionVersion;
         const tbody = ensureSectionsTableContainer();
         const rows = await apiGet('home_sections?select=*&order=sort_order.asc.nullslast');
+        if (version !== sectionVersion) return;
         const secs = Array.isArray(rows) ? rows : [];
         window.state.sections = secs;
         window.cachedSections = secs;
@@ -704,7 +775,7 @@
         tbody.innerHTML = secs.map((s) => {
             const pid = s.parent_section_id ?? s.parent_id ?? null;
             const parentSec = pid ? byId.get(String(pid)) : null;
-            const safeJson = JSON.stringify(s).replace(/'/g, '&#39;');
+            const safeJson = esc(JSON.stringify(s));
             return `
                 <tr>
                     <td>
@@ -735,26 +806,19 @@
         if (typeof origRefresh === 'function') {
             await origRefresh(tabName);
         }
-        if (tabName === 'categories') {
-            await window.loadCategories();
-        } else if (tabName === 'sections') {
-            await window.loadHomeSections();
+        if (tabName === 'sections') {
             if (typeof window.loadCategories === 'function') await window.loadCategories();
             if (typeof window.loadBrands === 'function') await window.loadBrands();
             populateFilterBrandSelect(window.state.brands || []);
         } else if (tabName === 'brands') {
-            if (typeof window.loadBrands === 'function') await window.loadBrands();
             populateFilterBrandSelect(window.state.brands || []);
         }
     };
 
+    window.refreshSectionBrandFilter = () => populateFilterBrandSelect(window.state.brands || []);
     const boot = () => {
         window.syncSectionFormVisibility();
-        if (typeof window.loadCategories === 'function') window.loadCategories().catch(() => { });
-        if (typeof window.loadHomeSections === 'function') window.loadHomeSections().catch(() => { });
-        if (typeof window.loadBrands === 'function') {
-            window.loadBrands().then(() => populateFilterBrandSelect(window.state.brands || [])).catch(() => { });
-        }
+        populateFilterBrandSelect(window.state.brands || []);
     };
 
     if (document.readyState === 'loading') {

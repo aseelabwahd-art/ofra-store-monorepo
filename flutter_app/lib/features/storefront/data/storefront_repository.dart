@@ -1,4 +1,10 @@
+import 'dart:convert';
+
 import 'package:dio/dio.dart';
+
+import '../../../core/constants/api_constants.dart';
+import 'store_read.dart';
+import '../../../core/sync/store_layout.dart';
 
 class StorefrontBundle {
   final Map<String, dynamic> settings;
@@ -21,76 +27,146 @@ class StorefrontBundle {
 class StorefrontRepository {
   final Dio _dio;
 
-  StorefrontRepository(this._dio);
+  final bool direct;
+  StorefrontRepository(this._dio, {this.direct = false});
 
-  static const String _supabaseUrl = String.fromEnvironment('SUPABASE_URL');
-  static const String _supabaseAnonKey =
-      String.fromEnvironment('SUPABASE_ANON_KEY');
+  Map<String, dynamic> _normalize(Map raw) {
+    final r = Map<String, dynamic>.from(raw);
+    r['visible'] ??= r['is_visible'] ?? r['is_active'] ?? true;
+    if (r['visible'] == 'false' || r['visible'] == 0) r['visible'] = false;
+    r['title_ar'] ??= r['title'];
+    r['tags'] ??= r['tag_slug'];
+    return r;
+  }
 
-  bool get isConfigured =>
-      _supabaseUrl.trim().isNotEmpty && _supabaseAnonKey.trim().isNotEmpty;
-
-  Future<List<Map<String, dynamic>>> _fetchTable(String query) async {
-    if (!isConfigured) return const [];
-    final base = _supabaseUrl.trim().replaceAll(RegExp(r'/+$'), '');
-    final key = _supabaseAnonKey.trim();
-
-    try {
-      final res = await _dio.get<dynamic>(
-        '$base/rest/v1/$query',
-        options: Options(
-          headers: {
-            'apikey': key,
-            'Authorization': 'Bearer $key',
-            'Accept': 'application/json',
-            'Cache-Control': 'no-cache',
-          },
-        ),
-      );
-      final data = res.data;
-      if (data is List) {
-        return data
-            .whereType<Map>()
-            .map((e) => Map<String, dynamic>.from(e))
-            .toList();
-      }
-      return const [];
-    } catch (_) {
-      return const [];
+  Map<String, dynamic> _settings(Map raw) {
+    final settings = Map<String, dynamic>.from(raw);
+    final social = _decode(
+      settings['social_links'] ?? settings['contacts_and_social'],
+    );
+    final links = <String, dynamic>{
+      if (social is Map) ...Map<String, dynamic>.from(social),
+      if (social is List) 'items': social,
+    };
+    final prefs = Map<String, dynamic>.from(
+      _decode(links['__storefront']) ?? {},
+    );
+    for (final kind in ['brand', 'category']) {
+      final name = kind == 'brand' ? 'brands' : 'categories';
+      final box = prefs[name] ?? settings['${name}_container'];
+      final layout = resolveLayout([
+        box,
+        {
+          'mode': prefs['${kind}_mode'],
+          'direction': prefs['${kind}_direction'],
+        },
+        settings,
+      ]);
+      prefs['${kind}_mode'] = layout.mode;
+      prefs['${kind}_direction'] = layout.direction;
+      if (box is! Map) continue;
+      final values = _normalize(box);
+      const fields = {
+        'visible': 'visible',
+        'heading': 'title',
+        'title': 'title_color',
+        'font': 'font_family',
+        'bg': 'bg_color',
+      };
+      fields.forEach((suffix, key) {
+        if (values[key] != null) prefs['${kind}_$suffix'] = values[key];
+      });
     }
+    links['__storefront'] = prefs;
+    settings['social_links'] = links;
+    return settings;
+  }
+
+  Future<StorefrontBundle> _readDatabase() async {
+    const tables = [
+      'store_settings',
+      'home_sections',
+      'categories',
+      'brands',
+      'banners',
+      'policies',
+    ];
+
+    final entries = await Future.wait(
+      tables.map((table) async {
+        final result = await _dio.get(
+          '$storeReadUrl/rest/v1/$table',
+          options: Options(headers: {'apikey': storeReadKey}),
+          queryParameters: {
+            'select': '*,ofra_rev_${DateTime.now().millisecondsSinceEpoch}:id',
+            if (table == 'store_settings')
+              'limit': 1
+            else
+              'is_active': 'eq.true',
+            'order': table == 'store_settings'
+                ? 'id.asc'
+                : 'sort_order.asc,id.asc',
+          },
+        );
+        return MapEntry(table, result.data);
+      }),
+    );
+    return _bundle(Map.fromEntries(entries));
+  }
+
+  dynamic _decode(dynamic raw) => raw is String ? jsonDecode(raw) : raw;
+
+  List<Map<String, dynamic>> _rows(dynamic value) {
+    final rows = (_decode(value ?? []) as List)
+        .map((row) => _normalize(row as Map))
+        .where(
+          (row) =>
+              row['is_active'] != false &&
+              row['visible'] != false &&
+              row['visible'] != 'false',
+        )
+        .toList();
+    int order(Map row) => int.tryParse('${row['sort_order']}') ?? 2147483647;
+    final positions = rows.asMap().map((i, row) => MapEntry(row, i));
+    rows.sort(
+      (a, b) => order(a) == order(b)
+          ? positions[a]!.compareTo(positions[b]!)
+          : order(a).compareTo(order(b)),
+    );
+    return rows;
   }
 
   Future<StorefrontBundle> loadBundle() async {
-    if (!isConfigured) return const StorefrontBundle();
+    if (direct) return _readDatabase();
+    final base = ApiConstants.baseUrl.trim().replaceAll(RegExp(r'/+$'), '');
+    final res = await _dio.get<dynamic>(
+      '$base/api/storefront',
+      queryParameters: {'_rev': DateTime.now().microsecondsSinceEpoch},
+      options: Options(headers: const {'Accept': 'application/json'}),
+    );
+    final root = _decode(res.data) as Map;
+    if (root['ok'] == false) {
+      throw StateError(root['error']?.toString() ?? 'فشل تحميل المتجر');
+    }
+    final payload = _decode(root['data'] ?? root) as Map;
+    return _bundle(payload);
+  }
 
-    final results = await Future.wait([
-      _fetchTable(
-        'store_settings?select=*&order=updated_at.desc.nullslast&limit=1',
-      ),
-      _fetchTable(
-        'home_sections?select=*&is_active=eq.true&order=sort_order.asc.nullslast',
-      ),
-      _fetchTable(
-        'banners?select=*&is_active=eq.true&order=sort_order.asc.nullslast',
-      ),
-      _fetchTable(
-        'categories?select=*&is_active=eq.true&order=sort_order.asc.nullslast',
-      ),
-      _fetchTable(
-        'brands?select=*&is_active=eq.true&order=sort_order.asc.nullslast',
-      ),
-      _fetchTable(
-        'policies?select=*&is_active=eq.true&order=sort_order.asc.nullslast',
-      ),
-    ]);
-
+  StorefrontBundle _bundle(Map payload) {
+    final settings = _decode(payload['settings'] ?? payload['store_settings']);
+    final normalized = _settings(
+      (settings is List ? settings.firstOrNull ?? {} : settings ?? {}) as Map,
+    );
+    final sections = _rows(
+      mergeSections(Map<String, dynamic>.from(payload), normalized),
+    );
     return StorefrontBundle(
-      settings: results[0].isNotEmpty ? results[0].first : const {},
-      sections: results[1],
-      banners: results[2],
-      categories: results[3],
-      brands: results[4],
-      policies: results[5],
+      settings: normalized,
+      sections: sections,
+      banners: _rows(payload['banners']),
+      categories: _rows(payload['categories']),
+      brands: _rows(payload['brands']),
+      policies: _rows(payload['policies'] ?? []),
     );
   }
 }

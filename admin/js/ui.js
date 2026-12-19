@@ -33,27 +33,7 @@ function showToast(msg) {
     window._toastTimer = setTimeout(() => { el.style.display = 'none'; }, 3200);
 }
 
-function openReceiptModal(src) {
-    const cleanSrc = typeof safeUrl === 'function' ? safeUrl(src) : src;
-    if (!cleanSrc) { showToast('لا يوجد إيصال مرفق لهذا الطلب'); return; }
-    const modal = document.getElementById('receiptModal');
-    const img = document.getElementById('receiptModalImg');
-    if (!modal || !img) return;
-    img.src = cleanSrc;
-    modal.classList.remove('hidden');
-    modal.style.display = 'flex';
-}
-
-function closeReceiptModal() {
-    const modal = document.getElementById('receiptModal');
-    const img = document.getElementById('receiptModalImg');
-    if (modal) {
-        modal.classList.add('hidden');
-        modal.style.display = 'none';
-    }
-    if (img) img.src = '';
-}
-
+// Receipt controls live in orders.js.
 function renderProductMediaLists() {
     const galEl = document.getElementById('p_gallery_list');
     const descEl = document.getElementById('p_desc_images_list');
@@ -65,7 +45,7 @@ function renderProductMediaLists() {
             : `prodDescImages.splice(${index},1);renderProductMediaLists()`;
         return `
           <div class="real-prod-img-card" style="display:inline-flex;align-items:center;gap:8px;background:#fff;border:1px solid #e2e2e2;border-radius:10px;padding:5px 8px;margin:4px">
-            ${safeSrc ? `<img src="${escapeHtml(safeSrc)}" alt="${escapeHtml(label)}" style="width:54px;height:54px;object-fit:cover;border-radius:7px;border:1px solid #eee;background:#fafafa" />` : ''}
+            ${safeSrc ? `<img loading="lazy" decoding="async" src="${escapeHtml(safeSrc)}" alt="${escapeHtml(label)}" style="width:54px;height:54px;object-fit:cover;border-radius:7px;border:1px solid #eee;background:#fafafa" />` : ''}
             <span style="font-size:12px;font-weight:700">${escapeHtml(label)}</span>
             <button type="button" onclick="event.preventDefault();${removeExpr}" style="border:none;background:#fdecea;color:#c62828;border-radius:6px;padding:2px 7px;cursor:pointer;font-weight:800">✕</button>
           </div>
@@ -100,11 +80,14 @@ function renderProductMediaLists() {
             inp.insertAdjacentElement('afterend', box);
         }
         const val = (inp.value || '').trim();
+        if (box.previewInput === inp && box.previewValue === val) return;
+        box.previewInput = inp;
+        box.previewValue = val;
         const isImgUrl = /^(https?:\/\/|data:image\/|\/)/i.test(val) && !/\.(mp4|webm|ogg)(\?|$)/i.test(val);
         const safeSrc = isImgUrl && typeof safeUrl === 'function' ? safeUrl(val) : (isImgUrl ? val : '');
         if (safeSrc) {
             box.style.display = 'flex';
-            box.innerHTML = `<img src="${escapeHtml(safeSrc)}" alt="" style="width:68px;height:68px;object-fit:cover;border-radius:8px;border:1px solid #ddd;background:#fff" />`;
+            box.innerHTML = `<img loading="lazy" decoding="async" src="${escapeHtml(safeSrc)}" alt="" style="width:68px;height:68px;object-fit:cover;border-radius:8px;border:1px solid #ddd;background:#fff" />`;
         } else {
             box.style.display = 'none';
             box.innerHTML = '';
@@ -118,6 +101,7 @@ function renderProductMediaLists() {
         if (e.target && previewIds.includes(e.target.id)) syncInputPreview(e.target);
     });
     setInterval(() => {
+        if (document.hidden) return;
         previewIds.forEach(id => {
             const el = document.getElementById(id);
             if (el) syncInputPreview(el);
@@ -134,7 +118,7 @@ function renderProductMediaLists() {
             : `prodDescImages.splice(${index},1);renderProductMediaLists()`;
         return `
           <div class="real-prod-img-card" style="display:inline-flex;align-items:center;gap:8px;background:#fff;border:1px solid #e0e0e0;border-radius:10px;padding:6px 8px;margin:4px">
-            ${cleanSrc ? `<img src="${escapeHtml(cleanSrc)}" alt="${escapeHtml(label)}" style="width:54px;height:54px;object-fit:cover;border-radius:7px;border:1px solid #eee;background:#fafafa" />` : ''}
+            ${cleanSrc ? `<img loading="lazy" decoding="async" src="${escapeHtml(cleanSrc)}" alt="${escapeHtml(label)}" style="width:54px;height:54px;object-fit:cover;border-radius:7px;border:1px solid #eee;background:#fafafa" />` : ''}
             <span style="font-size:12px;font-weight:700">${escapeHtml(label)}</span>
             <button type="button" onclick="event.preventDefault();${delAction}" style="border:none;background:#fdecea;color:#c62828;border-radius:6px;padding:2px 7px;cursor:pointer;font-weight:800">✕</button>
           </div>
@@ -179,5 +163,5 @@ function renderProductMediaLists() {
         startObserving();
     }
 
-    setInterval(syncAllProductImageBoxes, 500);
+
 })();

@@ -1,4 +1,4 @@
-import 'package:cached_network_image/cached_network_image.dart';
+import 'product_card.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -12,7 +12,15 @@ class CatalogScreen extends ConsumerStatefulWidget {
   final VoidCallback? onOpenCart;
   final void Function(ProductModel product)? onOpenProduct;
 
-  const CatalogScreen({super.key, this.onOpenCart, this.onOpenProduct});
+  final Map<String, dynamic> controls;
+  final bool english;
+  const CatalogScreen({
+    super.key,
+    this.onOpenCart,
+    this.onOpenProduct,
+    this.controls = const {},
+    this.english = false,
+  });
 
   @override
   ConsumerState<CatalogScreen> createState() => _CatalogScreenState();
@@ -236,7 +244,7 @@ class _CatalogScreenState extends ConsumerState<CatalogScreen> {
               color: AppColors.metallicGold,
               onRefresh: () =>
                   ref.read(catalogViewModelProvider.notifier).loadInitial(),
-              child: _buildBody(catalogState, currency),
+              child: _buildBody(catalogState),
             ),
           ),
         ],
@@ -244,7 +252,7 @@ class _CatalogScreenState extends ConsumerState<CatalogScreen> {
     );
   }
 
-  Widget _buildBody(CatalogState state, AppCurrency currency) {
+  Widget _buildBody(CatalogState state) {
     if (state.isLoading && state.items.isEmpty) {
       return const Center(
         child: CircularProgressIndicator(color: AppColors.metallicGold),
@@ -293,19 +301,10 @@ class _CatalogScreenState extends ConsumerState<CatalogScreen> {
       );
     }
 
-    final screenWidth = MediaQuery.sizeOf(context).width;
-    // عرض 3 منتجات في الصف الواحد على الجوال، وزيادة الأعمدة على الشاشات العريضة
-    final crossAxisCount = screenWidth < 600 ? 3 : (screenWidth < 1000 ? 4 : 5);
-
     return GridView.builder(
       controller: _scrollController,
-      padding: const EdgeInsets.all(8),
-      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-        crossAxisCount: crossAxisCount,
-        mainAxisSpacing: 8,
-        crossAxisSpacing: 8,
-        childAspectRatio: screenWidth < 600 ? 0.56 : 0.64,
-      ),
+      padding: const EdgeInsets.all(10),
+      gridDelegate: StoreProductCard.grid,
       itemCount: state.items.length + (state.isLoadingMore ? 3 : 0),
       itemBuilder: (context, index) {
         if (index >= state.items.length) {
@@ -317,21 +316,12 @@ class _CatalogScreenState extends ConsumerState<CatalogScreen> {
           );
         }
         final product = state.items[index];
-        return _ProductCard3Col(
+        return StoreProductCard(
           product: product,
-          currency: currency,
-          onTap: () => _openProductModalOrScreen(product),
-          onAddToCart: () {
-            ref.read(cartProvider.notifier).addItem(product);
-            ScaffoldMessenger.of(context).hideCurrentSnackBar();
-            ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(
-                content: Text('تمت إضافة "${product.nameAr}" إلى السلة'),
-                backgroundColor: AppColors.black,
-                duration: const Duration(seconds: 1),
-              ),
-            );
-          },
+          controls: widget.controls,
+          english: widget.english,
+          onDetails: () => _openProductModalOrScreen(product),
+          onCheckout: widget.onOpenCart,
         );
       },
     );
@@ -353,190 +343,6 @@ class FractionallyScaleModal extends StatelessWidget {
       ),
       clipBehavior: Clip.antiAlias,
       child: child,
-    );
-  }
-}
-
-class _ProductCard3Col extends StatelessWidget {
-  final ProductModel product;
-  final AppCurrency currency;
-  final VoidCallback? onTap;
-  final VoidCallback? onAddToCart;
-
-  const _ProductCard3Col({
-    required this.product,
-    required this.currency,
-    this.onTap,
-    this.onAddToCart,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final priceText = ApiConstants.formatPriceFromYer(
-      product.effectivePrice,
-      currency,
-    );
-    final oldPriceText = ApiConstants.formatPriceFromYer(
-      product.basePrice,
-      currency,
-    );
-
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(10),
-      child: Container(
-        decoration: BoxDecoration(
-          color: AppColors.white,
-          borderRadius: BorderRadius.circular(10),
-          border: Border.all(
-            color: product.isFeatured
-                ? AppColors.metallicGold
-                : AppColors.borderGray,
-            width: product.isFeatured ? 1.0 : 0.7,
-          ),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Expanded(
-              child: Stack(
-                children: [
-                  ClipRRect(
-                    borderRadius: const BorderRadius.vertical(
-                      top: Radius.circular(9),
-                    ),
-                    child: SizedBox.expand(
-                      child:
-                          (product.mainImageUrl != null &&
-                              product.mainImageUrl!.isNotEmpty)
-                          ? CachedNetworkImage(
-                              imageUrl: product.mainImageUrl!,
-                              fit: BoxFit.cover,
-                              placeholder: (_, _) => Container(
-                                color: AppColors.offWhite,
-                                child: const Center(
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 1.8,
-                                    color: AppColors.metallicGold,
-                                  ),
-                                ),
-                              ),
-                              errorWidget: (_, _, _) => Container(
-                                color: AppColors.offWhite,
-                                child: const Icon(
-                                  Icons.spa_outlined,
-                                  color: AppColors.metallicGold,
-                                  size: 24,
-                                ),
-                              ),
-                            )
-                          : Container(
-                              color: AppColors.offWhite,
-                              child: const Icon(
-                                Icons.spa_outlined,
-                                color: AppColors.metallicGold,
-                                size: 24,
-                              ),
-                            ),
-                    ),
-                  ),
-                  if (product.hasDiscount)
-                    Positioned(
-                      top: 5,
-                      right: 5,
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 5,
-                          vertical: 2,
-                        ),
-                        decoration: BoxDecoration(
-                          color: AppColors.black,
-                          borderRadius: BorderRadius.circular(5),
-                          border: Border.all(
-                            color: AppColors.metallicGold,
-                            width: 0.6,
-                          ),
-                        ),
-                        child: const Text(
-                          'عرض',
-                          style: TextStyle(
-                            color: AppColors.metallicGold,
-                            fontSize: 9,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                      ),
-                    ),
-                ],
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(6, 6, 6, 6),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    product.nameAr,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      color: AppColors.black,
-                      fontWeight: FontWeight.w700,
-                      fontSize: 10.5,
-                      height: 1.2,
-                    ),
-                  ),
-                  const SizedBox(height: 3),
-                  Text(
-                    priceText,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      color: AppColors.black,
-                      fontWeight: FontWeight.w800,
-                      fontSize: 10.5,
-                    ),
-                  ),
-                  if (product.hasDiscount)
-                    Text(
-                      oldPriceText,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        color: AppColors.mutedText,
-                        fontSize: 9,
-                        decoration: TextDecoration.lineThrough,
-                      ),
-                    ),
-                  const SizedBox(height: 5),
-                  SizedBox(
-                    height: 26,
-                    width: double.infinity,
-                    child: ElevatedButton(
-                      style: ElevatedButton.styleFrom(
-                        padding: EdgeInsets.zero,
-                        minimumSize: const Size(double.infinity, 26),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(6),
-                          side: const BorderSide(
-                            color: AppColors.metallicGold,
-                            width: 0.6,
-                          ),
-                        ),
-                      ),
-                      onPressed: product.isInStock ? onAddToCart : null,
-                      child: Text(
-                        product.isInStock ? 'أضف' : 'نفد',
-                        style: const TextStyle(fontSize: 10),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
     );
   }
 }

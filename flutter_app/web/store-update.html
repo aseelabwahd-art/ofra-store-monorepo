@@ -1,0 +1,8 @@
+<!doctype html><meta charset="utf-8"><script>
+if (document.referrer && window.parent !== window &&
+    new URL(document.referrer).origin === location.protocol + '//' + location.hostname + ':8080') {
+  const channel = new BroadcastChannel('ofra-store-updates');
+  channel.postMessage('changed');
+  channel.close();
+}
+</script>

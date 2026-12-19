@@ -1,31 +1,174 @@
-import 'package:cached_network_image/cached_network_image.dart';
+import 'dart:ui' show PointerDeviceKind;
+import 'dart:async';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_svg/flutter_svg.dart';
+import 'package:url_launcher/url_launcher.dart';
+
+import '../../../../core/constants/api_constants.dart';
+import '../../../auth/presentation/screens/phone_otp_screen.dart';
+import '../../../products/data/product_model.dart';
+import '../../../products/presentation/screens/catalog_screen.dart';
+import '../../../checkout/presentation/screens/checkout_screen.dart';
+import '../../../products/presentation/screens/product_details_screen.dart';
+import '../../../products/presentation/viewmodels/products_viewmodel.dart';
+
+import 'dart:convert';
+
+import '../../data/store_catalog.dart';
+import '../../../../core/sync/store_layout.dart';
+import '../../data/store_read.dart';
+import '../../data/store_signals.dart';
+import '../../../products/presentation/screens/product_card.dart';
+import '../../data/updates.dart'
+    if (dart.library.js_interop) '../../data/updates_web.dart';
+import '../../../auth/presentation/viewmodels/auth_viewmodel.dart';
+
 import 'package:dio/dio.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../data/storefront_repository.dart';
 
-class StorefrontHomeScreen extends StatefulWidget {
+part 'store_header.dart';
+part 'store_banner.dart';
+part 'store_navigation.dart';
+part 'store_collections.dart';
+part 'store_footer.dart';
+
+typedef _Row = Map<String, dynamic>;
+
+class StorefrontHomeScreen extends ConsumerStatefulWidget {
   final VoidCallback? onOpenFullCatalog;
   final VoidCallback? onOpenCart;
 
+  final StorefrontRepository? repository;
+  final bool openAccount;
   const StorefrontHomeScreen({
+    this.repository,
+    this.openAccount = false,
     super.key,
     this.onOpenFullCatalog,
     this.onOpenCart,
   });
 
   @override
-  State<StorefrontHomeScreen> createState() => _StorefrontHomeScreenState();
+  ConsumerState<StorefrontHomeScreen> createState() =>
+      _StorefrontHomeScreenState();
 }
 
-class _StorefrontHomeScreenState extends State<StorefrontHomeScreen> {
-  final StorefrontRepository _repo = StorefrontRepository(Dio());
+class _StorefrontHomeScreenState extends ConsumerState<StorefrontHomeScreen> {
+  late final StorefrontRepository _repo =
+      widget.repository ??
+      StorefrontRepository(ref.read(dioProvider), direct: true);
+  late final VoidCallback _stopUpdates;
+  StoreSignals? _signals;
+  Timer? _pendingChange;
+  bool _syncing = false;
+  bool _dirty = false;
+
+  void _changed() {
+    if (!mounted) return;
+    _dirty = true;
+    _pendingChange?.cancel();
+    _pendingChange = Timer(const Duration(milliseconds: 100), _sync);
+  }
+
+  Future<void> _sync() async {
+    if (_syncing || !_dirty || !mounted) return;
+    _syncing = true;
+    _dirty = false;
+    try {
+      final previous = _future;
+      final bundle = await _repo.loadBundle();
+      if (!mounted || previous != _future) return;
+      setState(() {
+        _chips.clear();
+        _branches.clear();
+        _resetListing();
+        _future = Future.value(bundle);
+      });
+    } catch (error) {
+      if (mounted) _error(error);
+    } finally {
+      _syncing = false;
+      if (_dirty && mounted) _changed();
+    }
+  }
+
+  Future<List<_Row>>? _listing;
+  CancelToken _requests = CancelToken();
+  void _resetListing() {
+    _requests.cancel();
+    _requests = CancelToken();
+    _listing = null;
+  }
+
+  final _branches = <String, _Row>{};
+  final _activeBundle = ValueNotifier<StorefrontBundle?>(null);
+  Map<String, dynamic> _controls = const {};
+
+  void _selectBranch(String id, _Row branch, bool selected) {
+    setState(() {
+      _chips.remove(id);
+      if (selected) {
+        _branches[id] = branch;
+      } else {
+        _branches.remove(id);
+      }
+    });
+  }
+
+  final _chips = <String, _Row>{};
+
+  void _toggleChip(String id, _Row chip, bool selected) {
+    setState(() {
+      if (selected) {
+        _chips[id] = chip;
+      } else {
+        _chips.remove(id);
+      }
+    });
+  }
+
+  void _reload() {
+    if (!mounted) return;
+    setState(() {
+      _chips.clear();
+      _branches.clear();
+      _resetListing();
+      _future = _repo.loadBundle();
+    });
+  }
+
   late Future<StorefrontBundle> _future;
+
+  late Widget _mobileBar;
+  bool english = false;
+  final scroll = ScrollController();
+  final sectionKeys = <String, GlobalKey>{};
+  @override
+  void dispose() {
+    _requests.cancel();
+    _stopUpdates();
+    _signals?.dispose();
+    _pendingChange?.cancel();
+    _activeBundle.dispose();
+    scroll.dispose();
+    super.dispose();
+  }
+
+  void toggleLanguage() => setState(() => english = !english);
 
   @override
   void initState() {
     super.initState();
+    _stopUpdates = watchStore(_changed);
     _future = _repo.loadBundle();
+    if (widget.openAccount) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _account();
+      });
+    }
   }
 
   String _text(
@@ -33,7 +176,10 @@ class _StorefrontHomeScreenState extends State<StorefrontHomeScreen> {
     List<String> keys, [
     String fallback = '',
   ]) {
-    for (final k in keys) {
+    for (final k in [
+      if (english) ...keys.where((k) => k.endsWith('_en')),
+      ...keys,
+    ]) {
       final v = row[k];
       if (v != null && v.toString().trim().isNotEmpty) {
         return v.toString().trim();
@@ -42,329 +188,283 @@ class _StorefrontHomeScreenState extends State<StorefrontHomeScreen> {
     return fallback;
   }
 
+  Map<String, dynamic> _asMap(dynamic raw) {
+    if (raw is Map) {
+      return raw.map((k, v) => MapEntry(k.toString(), v));
+    }
+    if (raw is String && raw.trim().isNotEmpty) {
+      try {
+        final decoded = jsonDecode(raw);
+        if (decoded is Map) {
+          return decoded.map((k, v) => MapEntry(k.toString(), v));
+        }
+      } catch (error, stack) {
+        FlutterError.reportError(
+          FlutterErrorDetails(exception: error, stack: stack),
+        );
+      }
+    }
+    return const {};
+  }
+
+  Color _parseColor(dynamic raw, Color fallback) {
+    if (raw == null) return fallback;
+    var s = raw.toString().trim();
+    if (s.isEmpty) return fallback;
+    if (s.startsWith('#')) s = s.substring(1);
+    if (s.length == 3) {
+      s = s.split('').map((c) => '$c$c').join();
+    }
+    if (s.length == 6) s = 'FF$s';
+    if (s.length != 8) return fallback;
+    final val = int.tryParse(s, radix: 16);
+    return val == null ? fallback : Color(val);
+  }
+
   @override
   Widget build(BuildContext context) {
     return Directionality(
-      textDirection: TextDirection.rtl,
-      child: Scaffold(
-        backgroundColor: const Color(0xFFF8F7F4),
-        appBar: AppBar(
-          backgroundColor: const Color(0xFF0D0D0F),
-          foregroundColor: const Color(0xFFC6A15B),
-          title: const Text(
-            'OFRA STORE',
-            style: TextStyle(fontWeight: FontWeight.w700),
-          ),
-          actions: [
-            TextButton(
-              onPressed: widget.onOpenFullCatalog,
-              child: const Text(
-                'Catalog',
-                style: TextStyle(color: Colors.white),
-              ),
-            ),
-            IconButton(
-              onPressed: widget.onOpenCart,
-              icon: const Icon(
-                Icons.shopping_bag_outlined,
-                color: Color(0xFFC6A15B),
-              ),
-            ),
-          ],
-        ),
-        body: FutureBuilder<StorefrontBundle>(
-          future: _future,
-          builder: (context, snapshot) {
-            if (snapshot.connectionState == ConnectionState.waiting) {
-              return const Center(
+      textDirection: english ? TextDirection.ltr : TextDirection.rtl,
+      child: FutureBuilder<StorefrontBundle>(
+        future: _future,
+        builder: (context, snapshot) {
+          if (snapshot.connectionState == ConnectionState.waiting &&
+              !snapshot.hasData) {
+            return const Scaffold(
+              backgroundColor: Color(0xFFF8F7F4),
+              body: Center(
                 child: CircularProgressIndicator(color: Color(0xFFC6A15B)),
-              );
-            }
-            final bundle = snapshot.data ?? const StorefrontBundle();
-            return RefreshIndicator(
-              onRefresh: () async {
-                setState(() => _future = _repo.loadBundle());
-                await _future;
-              },
-              child: ListView(
-                padding: const EdgeInsets.all(16),
-                children: [
-                  if (bundle.banners.isNotEmpty) ...[
-                    SizedBox(
-                      height: 210,
-                      child: PageView.builder(
-                        itemCount: bundle.banners.length,
-                        itemBuilder: (context, index) {
-                          final b = bundle.banners[index];
-                          final img = _text(b, [
-                            'image_url',
-                            'banner_url',
-                            'url',
-                          ]);
-                          final title = _text(b, [
-                            'title_ar',
-                            'title',
-                            'name_ar',
-                          ]);
-                          return Container(
-                            margin: const EdgeInsets.only(left: 8),
-                            decoration: BoxDecoration(
-                              color: const Color(0xFF0D0D0F),
-                              borderRadius: BorderRadius.circular(14),
-                              border: Border.all(
-                                color: const Color(0xFFC6A15B),
-                                width: 0.6,
-                              ),
-                            ),
-                            clipBehavior: Clip.antiAlias,
-                            child: Stack(
-                              fit: StackFit.expand,
-                              children: [
-                                if (img.isNotEmpty)
-                                  CachedNetworkImage(
-                                    imageUrl: img,
-                                    fit: BoxFit.cover,
-                                    placeholder: (_, _) => const Center(
-                                      child: CircularProgressIndicator(
-                                        color: Color(0xFFC6A15B),
-                                      ),
-                                    ),
-                                    errorWidget: (_, _, _) => const Center(
-                                      child: Icon(
-                                        Icons.image_not_supported_outlined,
-                                        color: Color(0xFFC6A15B),
-                                        size: 36,
-                                      ),
-                                    ),
-                                  ),
-                                if (title.isNotEmpty)
-                                  Align(
-                                    alignment: Alignment.bottomRight,
-                                    child: Container(
-                                      width: double.infinity,
-                                      padding: const EdgeInsets.all(12),
-                                      color: Colors.black54,
-                                      child: Text(
-                                        title,
-                                        style: const TextStyle(
-                                          color: Colors.white,
-                                          fontWeight: FontWeight.w700,
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                              ],
-                            ),
-                          );
-                        },
-                      ),
-                    ),
-                    const SizedBox(height: 18),
-                  ],
-                  if (bundle.brands.isNotEmpty) ...[
-                    const Text(
-                      'Brands',
-                      style: TextStyle(
-                        fontSize: 18,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                    const SizedBox(height: 10),
-                    SizedBox(
-                      height: 100,
-                      child: ListView.separated(
-                        scrollDirection: Axis.horizontal,
-                        itemCount: bundle.brands.length,
-                        separatorBuilder: (_, _) => const SizedBox(width: 10),
-                        itemBuilder: (context, index) {
-                          final br = bundle.brands[index];
-                          final name = _text(br, [
-                            'name_ar',
-                            'name_en',
-                            'name',
-                          ], 'Brand');
-                          final logo = _text(br, [
-                            'logo_url',
-                            'image_url',
-                            'banner_url',
-                          ]);
-                          return InkWell(
-                            onTap: widget.onOpenFullCatalog,
-                            borderRadius: BorderRadius.circular(12),
-                            child: Container(
-                              width: 104,
-                              padding: const EdgeInsets.all(8),
-                              decoration: BoxDecoration(
-                                color: Colors.white,
-                                borderRadius: BorderRadius.circular(12),
-                                border: Border.all(
-                                  color: const Color(0xFFE6E4DD),
-                                ),
-                              ),
-                              child: Column(
-                                mainAxisAlignment: MainAxisAlignment.center,
-                                children: [
-                                  Expanded(
-                                    child: logo.isNotEmpty
-                                        ? CachedNetworkImage(
-                                            imageUrl: logo,
-                                            fit: BoxFit.contain,
-                                            errorWidget: (_, _, _) =>
-                                                const Icon(
-                                                  Icons.storefront_outlined,
-                                                ),
-                                          )
-                                        : const Icon(Icons.storefront_outlined),
-                                  ),
-                                  const SizedBox(height: 6),
-                                  Text(
-                                    name,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(
-                                      fontSize: 12,
-                                      fontWeight: FontWeight.w600,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          );
-                        },
-                      ),
-                    ),
-                    const SizedBox(height: 18),
-                  ],
-                  if (bundle.categories.isNotEmpty) ...[
-                    const Text(
-                      'Categories',
-                      style: TextStyle(
-                        fontSize: 18,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                    const SizedBox(height: 10),
-                    GridView.builder(
-                      shrinkWrap: true,
-                      physics: const NeverScrollableScrollPhysics(),
-                      gridDelegate:
-                          const SliverGridDelegateWithMaxCrossAxisExtent(
-                            maxCrossAxisExtent: 220,
-                            mainAxisSpacing: 12,
-                            crossAxisSpacing: 12,
-                            childAspectRatio: 1.25,
-                          ),
-                      itemCount: bundle.categories.length,
-                      itemBuilder: (context, index) {
-                        final cat = bundle.categories[index];
-                        final name = _text(cat, [
-                          'name_ar',
-                          'name_en',
-                          'name',
-                        ], 'Category');
-                        final img = _text(cat, [
-                          'image_url',
-                          'icon_url',
-                          'banner_url',
-                        ]);
-                        return InkWell(
-                          onTap: widget.onOpenFullCatalog,
-                          borderRadius: BorderRadius.circular(12),
-                          child: Container(
-                            decoration: BoxDecoration(
-                              color: Colors.white,
-                              borderRadius: BorderRadius.circular(12),
-                              border: Border.all(
-                                color: const Color(0xFFE6E4DD),
-                              ),
-                            ),
-                            clipBehavior: Clip.antiAlias,
-                            child: Column(
-                              children: [
-                                Expanded(
-                                  child: img.isNotEmpty
-                                      ? CachedNetworkImage(
-                                          imageUrl: img,
-                                          width: double.infinity,
-                                          fit: BoxFit.cover,
-                                          errorWidget: (_, _, _) => const Icon(
-                                            Icons.category_outlined,
-                                          ),
-                                        )
-                                      : const Icon(Icons.category_outlined),
-                                ),
-                                Padding(
-                                  padding: const EdgeInsets.all(8),
-                                  child: Text(
-                                    name,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(
-                                      fontWeight: FontWeight.w600,
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        );
-                      },
-                    ),
-                    const SizedBox(height: 18),
-                  ],
-                  if (bundle.sections.isNotEmpty) ...[
-                    const Text(
-                      'Sections',
-                      style: TextStyle(
-                        fontSize: 18,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                    const SizedBox(height: 10),
-                    ...bundle.sections.map((sec) {
-                      final title = _text(sec, [
-                        'title_ar',
-                        'title_en',
-                        'name_ar',
-                      ], 'Section');
-                      return Card(
-                        color: Colors.white,
-                        elevation: 0,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(12),
-                          side: const BorderSide(color: Color(0xFFE6E4DD)),
-                        ),
-                        margin: const EdgeInsets.only(bottom: 10),
-                        child: ListTile(
-                          title: Text(
-                            title,
-                            style: const TextStyle(fontWeight: FontWeight.w700),
-                          ),
-                          trailing: const Icon(
-                            Icons.arrow_forward_ios,
-                            size: 16,
-                          ),
-                          onTap: widget.onOpenFullCatalog,
-                        ),
-                      );
-                    }),
-                  ],
-                  const SizedBox(height: 12),
-                  ElevatedButton.icon(
-                    onPressed: widget.onOpenFullCatalog,
-                    icon: const Icon(Icons.grid_view),
-                    label: const Text('All Products'),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: const Color(0xFF0D0D0F),
-                      foregroundColor: const Color(0xFFC6A15B),
-                      padding: const EdgeInsets.symmetric(vertical: 14),
-                    ),
-                  ),
-                ],
               ),
             );
-          },
-        ),
+          }
+
+          if (snapshot.hasError) {
+            return Scaffold(
+              body: Center(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text('تعذّر تحميل الواجهة\n${snapshot.error}'),
+                    ElevatedButton(
+                      onPressed: () => _reload(),
+                      child: const Text('إعادة المحاولة'),
+                    ),
+                  ],
+                ),
+              ),
+            );
+          }
+          final bundle = snapshot.data ?? const StorefrontBundle();
+          final settings = bundle.settings;
+          final social = _asMap(
+            settings['social_links'] ?? settings['contacts_and_social'],
+          );
+          final btnCtrls = _asMap(social['__button_controls']);
+
+          final appearance = _asMap(social['__storefront']);
+          _controls = {...settings, ...btnCtrls};
+          if (_activeBundle.value != bundle) {
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              if (!mounted) return;
+              _activeBundle.value = bundle;
+              if (_signals == null &&
+                  widget.repository == null &&
+                  snapshot.hasData) {
+                _signals = StoreSignals(_changed);
+                unawaited(_signals!.start());
+              }
+            });
+          }
+          final storeTitle = _text(settings, [
+            'store_name_ar',
+            'store_name_en',
+          ], 'OFRA STORE');
+          final primaryColor = _parseColor(
+            settings['primary_color'] ?? settings['accent_color'],
+            const Color(0xFFC6A15B),
+          );
+          final secondaryColor = _parseColor(
+            settings['secondary_color'] ?? settings['dark_color'],
+            const Color(0xFF0D0D0F),
+          );
+          final bgColor = _parseColor(
+            settings['background_color'] ?? settings['bg_color'],
+            const Color(0xFFF8F7F4),
+          );
+          final fontFamily = _text(settings, [
+            'font_family_ar',
+            'font_family_en',
+          ]);
+
+          final buttonBgColor = _parseColor(
+            btnCtrls['ctrl_all_btns_bg'] ??
+                btnCtrls['ctrl_shop_now_bg'] ??
+                settings['button_bg_color'],
+            secondaryColor,
+          );
+          final buttonFgColor = _parseColor(
+            btnCtrls['ctrl_all_btns_text'] ??
+                btnCtrls['ctrl_shop_now_text'] ??
+                settings['button_fg_color'],
+            primaryColor,
+          );
+
+          final announcementActive = settings['announcement_active'] != false;
+          final announcementItems = settings['announcement_items'] is List
+              ? (settings['announcement_items'] as List)
+                    .map((e) => e.toString().trim())
+                    .where((e) => e.isNotEmpty)
+                    .toList()
+              : const <String>[];
+          final announcementText = _text(settings, [
+            'announcement_text_ar',
+            'announcement_text_en',
+          ], announcementItems.isNotEmpty ? announcementItems.first : '');
+          final announcementBg = _parseColor(
+            settings['announcement_bg_color'],
+            secondaryColor,
+          );
+          final announcementFg = _parseColor(
+            settings['announcement_text_color'],
+            primaryColor,
+          );
+
+          final messages = {
+            ...announcementItems,
+            if (announcementText.isNotEmpty) announcementText,
+          }.toList();
+          final showBar = announcementActive && messages.isNotEmpty;
+          final banners = bundle.banners
+              .where((b) => b['is_active'] != false)
+              .toList();
+          final sectionIds = bundle.sections
+              .map((s) => _text(s, ['id']))
+              .toSet();
+          final orphan = banners.where(
+            (b) => _section(b).isNotEmpty && !sectionIds.contains(_section(b)),
+          );
+          Widget banner(_Row b) => _banner(b, bundle, fontFamily);
+
+          final controls = _header(
+            bundle,
+            storeTitle,
+            primaryColor,
+            secondaryColor,
+          );
+          _mobileBar = controls.bar;
+          return Scaffold(
+            bottomNavigationBar: controls.bar,
+            backgroundColor: bgColor,
+
+            body: Column(
+              children: [
+                Material(
+                  color: secondaryColor,
+                  child: SafeArea(
+                    bottom: false,
+                    child: Column(
+                      children: [
+                        if (showBar)
+                          _announcement(
+                            settings,
+                            messages,
+                            announcementBg,
+                            announcementFg,
+                            fontFamily,
+                          ),
+                        controls.header,
+                      ],
+                    ),
+                  ),
+                ),
+                Expanded(
+                  child: SafeArea(
+                    top: false,
+                    child: RefreshIndicator(
+                      color: primaryColor,
+                      onRefresh: () async {
+                        _reload();
+                        await _future.then<void>(
+                          (_) {},
+                          onError: (Object e, StackTrace st) =>
+                              debugPrint("$e\n$st"),
+                        );
+                      },
+                      child: SingleChildScrollView(
+                        controller: scroll,
+                        physics: const AlwaysScrollableScrollPhysics(),
+                        child: Padding(
+                          padding: const EdgeInsets.all(16),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              Align(
+                                alignment: AlignmentDirectional.centerEnd,
+                                child: TextButton.icon(
+                                  onPressed: _changed,
+                                  icon: const Icon(Icons.refresh, size: 18),
+                                  label: Text(english ? 'Refresh' : 'تحديث'),
+                                ),
+                              ),
+                              for (final b in banners.where(
+                                (b) => _section(b).isEmpty,
+                              ))
+                                banner(b),
+                              for (final b in orphan)
+                                Text(
+                                  'تعذّر ربط البانر ${b['id']} بالقسم ${_section(b)}',
+                                ),
+                              if (bundle.brands.isNotEmpty &&
+                                  appearance['brand_visible'] != false)
+                                _group(
+                                  bundle,
+                                  bundle.brands,
+                                  appearance,
+                                  'brand',
+                                ),
+                              if (bundle.children('').isNotEmpty &&
+                                  appearance['category_visible'] != false)
+                                _group(
+                                  bundle,
+                                  bundle.children(''),
+                                  appearance,
+                                  'category',
+                                ),
+                              for (final sec in bundle.sections)
+                                if (parentOf(sec).isEmpty)
+                                  _sectionCard(bundle, sec, banner),
+                              const SizedBox(height: 12),
+                              ElevatedButton.icon(
+                                onPressed: _openCatalog,
+                                icon: const Icon(Icons.grid_view),
+                                label: Text(
+                                  english ? 'All products' : 'كل المنتجات',
+                                  style: TextStyle(
+                                    fontFamily: fontFamily.isNotEmpty
+                                        ? fontFamily
+                                        : null,
+                                  ),
+                                ),
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: buttonBgColor,
+                                  foregroundColor: buttonFgColor,
+                                  padding: const EdgeInsets.symmetric(
+                                    vertical: 14,
+                                  ),
+                                ),
+                              ),
+                              _footer(bundle),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          );
+        },
       ),
     );
   }

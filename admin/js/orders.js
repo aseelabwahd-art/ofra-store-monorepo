@@ -348,12 +348,14 @@ async function updateOrderStatus(id, order_status) {
         }
     }
 
+    let polling = false;
     async function pollOrdersForAlerts() {
-        if (typeof sbReq !== 'function') return;
+        if (polling || typeof sbReq !== 'function') return;
+        polling = true;
         try {
-            const res = await sbReq('orders?select=*');
+            const res = await sbReq('orders?select=id,order_number,customer_name,total_amount,currency_code,created_at&order=created_at.desc,id.desc&limit=100');
             const rows = Array.isArray(res && res.data) ? res.data : [];
-            rows.sort((a, b) => new Date(b.created_at || 0) - new Date(a.created_at || 0));
+
 
             const currentIds = rows.map((o) => String(o.id ?? o.order_number ?? '')).filter(Boolean);
 
@@ -386,6 +388,8 @@ async function updateOrderStatus(id, order_status) {
             }
         } catch (err) {
             console.error('pollOrdersForAlerts error:', err);
+        } finally {
+            polling = false;
         }
     }
 

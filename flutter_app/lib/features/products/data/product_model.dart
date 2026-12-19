@@ -1,4 +1,9 @@
 class ProductModel {
+  final List<ProductModel> variants;
+  final String? variantId;
+  final String? variantName;
+  String get cartKey =>
+      variantName == null ? id : '$id:${variantId ?? variantName}';
   final String id;
   final String slug;
   final String sku;
@@ -8,6 +13,7 @@ class ProductModel {
   final String? descriptionAr;
   final String? mainImageUrl;
   final List<String> galleryUrls;
+  final List<String> descriptionImages;
   final double basePrice;
   final double? salePrice;
   final int stockQuantity;
@@ -17,6 +23,9 @@ class ProductModel {
   final String? fontFamily;
 
   const ProductModel({
+    this.variants = const [],
+    this.variantId,
+    this.variantName,
     required this.id,
     required this.slug,
     required this.sku,
@@ -26,6 +35,7 @@ class ProductModel {
     this.descriptionAr,
     this.mainImageUrl,
     this.galleryUrls = const [],
+    this.descriptionImages = const [],
     required this.basePrice,
     this.salePrice,
     required this.stockQuantity,
@@ -45,7 +55,11 @@ class ProductModel {
   bool get hasDiscount =>
       salePrice != null && salePrice! > 0 && salePrice! < basePrice;
 
-  bool get isInStock => !manageStock || stockQuantity > 0;
+  bool get isInStock => variants.isEmpty
+      ? !manageStock || stockQuantity > 0
+      : variants.any((option) => option.isInStock);
+
+  int get quantityLimit => manageStock ? stockQuantity : 99;
 
   List<String> get allImages {
     final list = <String>[];
@@ -64,7 +78,8 @@ class ProductModel {
   static double _parseDouble(dynamic value, {double fallback = 0.0}) {
     if (value == null) return fallback;
     if (value is num) return value.toDouble();
-    return double.tryParse(value.toString().replaceAll(',', '').trim()) ?? fallback;
+    return double.tryParse(value.toString().replaceAll(',', '').trim()) ??
+        fallback;
   }
 
   static double? _parseNullableDouble(dynamic value) {
@@ -122,15 +137,55 @@ class ProductModel {
     if (value == null) return const [];
     if (value is List) {
       return value
-          .map((e) => e?.toString().trim() ?? '')
+          .map((e) => e is Map ? (e['url'] ?? e['src']) : e)
+          .whereType<String>()
+          .map((url) => url.trim())
           .where((e) => e.isNotEmpty)
           .toList();
     }
     return const [];
   }
 
+  static ProductModel _variant(Map<String, dynamic> parent, Map option) {
+    final price = _parseNullableDouble(option['price']);
+    final salePrice = _parseNullableDouble(option['sale_price']);
+    final variantName =
+        _parseNullableString(option['option_value_ar']) ??
+        _parseNullableString(option['option_name_ar']) ??
+        _parseNullableString(option['option_value']) ??
+        _parseNullableString(option['option_name']) ??
+        _parseNullableString(option['name_ar']) ??
+        _parseNullableString(option['label_ar']) ??
+        _parseNullableString(option['title']) ??
+        _parseNullableString(option['name']) ??
+        option['id']?.toString() ??
+        'خيار';
+
+    return ProductModel.fromJson({
+      ...parent,
+      'variants': null,
+      'variant_id': option['id'] ?? option['variant_id'],
+      'variant_name': variantName,
+      'base_price': ?price,
+      'sale_price': salePrice,
+      if (option['stock_quantity'] != null)
+        'stock_quantity': option['stock_quantity'],
+      if (_parseNullableString(option['image_url']) != null)
+        'main_image_url': option['image_url'],
+      if (_parseNullableString(option['sku']) != null) 'sku': option['sku'],
+    });
+  }
+
   factory ProductModel.fromJson(Map<String, dynamic> json) {
+    final options = json['variants'];
     return ProductModel(
+      variants: [
+        if (options is List)
+          for (final option in options.whereType<Map>())
+            if (option['is_active'] != false) _variant(json, option),
+      ],
+      variantId: _parseNullableString(json['variant_id']),
+      variantName: _parseNullableString(json['variant_name']),
       id: (json['id'] ?? '').toString(),
       slug: (json['slug'] ?? '').toString(),
       sku: (json['sku'] ?? '').toString(),
@@ -145,28 +200,24 @@ class ProductModel {
       mainImageUrl: _parseNullableString(
         json['main_image_url'] ?? json['mainImageUrl'] ?? json['image_url'],
       ),
-      galleryUrls: _parseStringList(
-        json['gallery_urls'] ?? json['galleryUrls'],
+      galleryUrls: {
+        ..._parseStringList(json['gallery_images']),
+        ..._parseStringList(json['gallery_urls'] ?? json['galleryUrls']),
+      }.toList(),
+      descriptionImages: _parseStringList(
+        json['description_images'] ?? json['descriptionImages'],
       ),
       basePrice: _parseDouble(
         json['base_price'] ?? json['basePrice'] ?? json['price'],
       ),
-      salePrice: _parseNullableDouble(
-        json['sale_price'] ?? json['salePrice'],
-      ),
-      stockQuantity: _parseInt(
-        json['stock_quantity'] ?? json['stockQuantity'],
-      ),
+      salePrice: _parseNullableDouble(json['sale_price'] ?? json['salePrice']),
+      stockQuantity: _parseInt(json['stock_quantity'] ?? json['stockQuantity']),
       manageStock: _parseBool(
         json['manage_stock'] ?? json['manageStock'],
         fallback: true,
       ),
-      isFeatured: _parseBool(
-        json['is_featured'] ?? json['isFeatured'],
-      ),
-      textColor: _parseNullableString(
-        json['text_color'] ?? json['textColor'],
-      ),
+      isFeatured: _parseBool(json['is_featured'] ?? json['isFeatured']),
+      textColor: _parseNullableString(json['text_color'] ?? json['textColor']),
       fontFamily: _parseNullableString(
         json['font_family'] ?? json['fontFamily'],
       ),

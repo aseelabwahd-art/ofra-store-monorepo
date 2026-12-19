@@ -1,6 +1,8 @@
-﻿import 'dart:convert';
+import 'dart:convert';
+
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:local_auth/local_auth.dart';
+
 import '../../domain/models/auth_user.dart';
 import '../../domain/repositories/auth_repository.dart';
 import '../datasources/auth_remote_datasource.dart';
@@ -13,18 +15,44 @@ class AuthRepositoryImpl implements AuthRepository {
   static const _sessionKey = 'ofra_auth_session_v1';
   static const _tokenKey = 'ofra_auth_token_v1';
 
+  @override
+  Future<String> accountToken() async {
+    final session = await _remote.client?.getSession();
+    final token = session?.accessToken ?? await _storage.read(key: _tokenKey);
+    if (token == null || token.isEmpty) {
+      throw StateError('يرجى تسجيل الدخول مجدداً');
+    }
+    return token;
+  }
+
+  @override
+  Stream<AuthUser?> get sessionChanges => _remote.sessionChanges;
+  @override
+  Future<AuthUser> signInWithPassword(String email, String password) =>
+      _remote.signInWithPassword(email, password);
+  @override
+  Future<void> sendRecoveryCode(String email) =>
+      _remote.sendRecoveryCode(email);
+  @override
+  Future<void> verifyRecoveryCode(String email, String code) =>
+      _remote.verifyRecoveryCode(email, code);
+  @override
+  Future<void> updatePassword(String password) =>
+      _remote.updatePassword(password);
+  @override
+  void cancelRecovery() => _remote.cancelRecovery();
+  @override
+  Future<void> signInWithGoogle() => _remote.signInWithGoogle();
+
   AuthRepositoryImpl(
     this._remote, {
     FlutterSecureStorage? storage,
     LocalAuthentication? localAuth,
-  })  : _storage = storage ?? const FlutterSecureStorage(),
-        _localAuth = localAuth ?? LocalAuthentication();
+  }) : _storage = storage ?? const FlutterSecureStorage(),
+       _localAuth = localAuth ?? LocalAuthentication();
 
   @override
-  Future<void> sendOtp({
-    required String phone,
-    required String channel,
-  }) {
+  Future<void> sendOtp({required String phone, required String channel}) {
     return _remote.requestOtp(phone: phone, channel: channel);
   }
 
@@ -40,9 +68,13 @@ class AuthRepositoryImpl implements AuthRepository {
       channel: channel,
     );
 
+    final session = await _remote.restore();
+    if (session != null) return session;
     final token = data['token']?.toString();
     if (token != null && token.isNotEmpty) {
       await _storage.write(key: _tokenKey, value: token);
+    } else {
+      await _storage.delete(key: _tokenKey);
     }
 
     final user = AuthUser(
@@ -59,6 +91,8 @@ class AuthRepositoryImpl implements AuthRepository {
 
   @override
   Future<AuthUser> continueAsGuest() async {
+    await _storage.delete(key: _tokenKey);
+    _remote.cancelRecovery();
     final guest = AuthUser.guest();
     await _storage.write(key: _sessionKey, value: jsonEncode(guest.toJson()));
     return guest;
@@ -66,6 +100,8 @@ class AuthRepositoryImpl implements AuthRepository {
 
   @override
   Future<AuthUser?> getSavedSession() async {
+    final user = await _remote.restore();
+    if (user != null) return user;
     final raw = await _storage.read(key: _sessionKey);
     if (raw == null || raw.isEmpty) return null;
     final decoded = jsonDecode(raw);
@@ -95,6 +131,8 @@ class AuthRepositoryImpl implements AuthRepository {
 
   @override
   Future<void> signOut() async {
+    _remote.cancelRecovery();
+    await _remote.client?.signOut();
     await _storage.delete(key: _sessionKey);
     await _storage.delete(key: _tokenKey);
   }

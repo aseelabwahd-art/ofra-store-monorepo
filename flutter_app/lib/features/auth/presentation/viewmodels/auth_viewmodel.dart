@@ -1,5 +1,7 @@
-﻿import 'dart:async';
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
 import '../../../../core/network/dio_client.dart';
 import '../../data/datasources/auth_remote_datasource.dart';
 import '../../data/repositories/auth_repository_impl.dart';
@@ -8,178 +10,281 @@ import '../../domain/repositories/auth_repository.dart';
 
 enum AuthStep {
   idle,
-  sendingOtp,
   otpSent,
-  verifyingOtp,
+  recovery,
+  recoveryCode,
+  newPassword,
   authenticated,
   guest,
-  error,
 }
 
 class AuthState {
   final AuthStep step;
-  final String channel; // 'whatsapp' | 'sms'
-  final String phone;
+  final bool phoneMode, busy, googlePending;
+  final String channel, phone, email;
   final int resendSeconds;
   final AuthUser? user;
-  final String? errorMessage;
+  final String? errorMessage, notice;
 
   const AuthState({
     this.step = AuthStep.idle,
+    this.phoneMode = false,
+    this.busy = false,
+    this.googlePending = false,
     this.channel = 'whatsapp',
     this.phone = '',
+    this.email = '',
     this.resendSeconds = 0,
     this.user,
     this.errorMessage,
+    this.notice,
   });
 
-  AuthState copyWith({
+  AuthState change({
     AuthStep? step,
+    bool? phoneMode,
+    bool? busy,
+    bool? googlePending,
     String? channel,
     String? phone,
+    String? email,
     int? resendSeconds,
-    AuthUser? user,
-    String? errorMessage,
-    bool clearError = false,
-  }) {
-    return AuthState(
-      step: step ?? this.step,
-      channel: channel ?? this.channel,
-      phone: phone ?? this.phone,
-      resendSeconds: resendSeconds ?? this.resendSeconds,
-      user: user ?? this.user,
-      errorMessage: clearError ? null : (errorMessage ?? this.errorMessage),
-    );
-  }
+    String? error,
+    String? notice,
+    bool keepMessages = false,
+  }) => AuthState(
+    step: step ?? this.step,
+    phoneMode: phoneMode ?? this.phoneMode,
+    busy: busy ?? this.busy,
+    googlePending: googlePending ?? this.googlePending,
+    channel: channel ?? this.channel,
+    phone: phone ?? this.phone,
+    email: email ?? this.email,
+    resendSeconds: resendSeconds ?? this.resendSeconds,
+    errorMessage: keepMessages ? errorMessage : error,
+    notice: keepMessages ? this.notice : notice,
+    user: user,
+  );
 }
 
-final authRepositoryProvider = Provider<AuthRepository>((ref) {
-  final dio = DioClient.create();
-  final remote = AuthRemoteDataSource(dio);
-  return AuthRepositoryImpl(remote);
-});
+final authRepositoryProvider = Provider<AuthRepository>(
+  (ref) => AuthRepositoryImpl(AuthRemoteDataSource(DioClient.create())),
+);
 
 class AuthViewModel extends Notifier<AuthState> {
   Timer? _timer;
+  AuthRepository get _repo => ref.read(authRepositoryProvider);
 
   @override
   AuthState build() {
-    ref.onDispose(() => _timer?.cancel());
-    Future.microtask(_loadInitialSession);
-    return const AuthState();
+    final repo = ref.watch(authRepositoryProvider);
+    final changes = repo.sessionChanges.listen(
+      (user) {
+        if (!ref.mounted) return;
+        if (user != null) {
+          _authenticated(user);
+        } else if (state.step == AuthStep.authenticated) {
+          state = const AuthState();
+        }
+      },
+      onError: (Object error) {
+        if (ref.mounted) _failure(error);
+      },
+    );
+    ref.onDispose(() {
+      changes.cancel();
+      _timer?.cancel();
+      repo.cancelRecovery();
+    });
+    Future.microtask(() async {
+      try {
+        final saved = await repo.getSavedSession();
+        if (!ref.mounted || state.step == AuthStep.authenticated) return;
+        if (saved != null && !saved.isGuest) {
+          _authenticated(saved);
+        } else {
+          state = state.change(busy: false);
+        }
+      } catch (e) {
+        if (ref.mounted) _failure(e);
+      }
+    });
+    return const AuthState(busy: true);
   }
 
-  Future<void> _loadInitialSession() async {
-    final repo = ref.read(authRepositoryProvider);
-    final saved = await repo.getSavedSession();
-    if (saved == null) return;
-    if (saved.isGuest) {
-      state = state.copyWith(step: AuthStep.guest, user: saved, clearError: true);
-    } else {
-      state = state.copyWith(
-        step: AuthStep.authenticated,
-        phone: saved.phone ?? '',
-        user: saved,
-        clearError: true,
-      );
+  void _authenticated(AuthUser user) {
+    _timer?.cancel();
+    _repo.cancelRecovery();
+    state = AuthState(step: AuthStep.authenticated, user: user);
+  }
+
+  void _failure(Object error) {
+    final failure = authFailure(error);
+    state = state.change(
+      busy: false,
+      googlePending: false,
+      error: failure.message,
+    );
+    if (failure.retryAfter > 0) _startCooldown(failure.retryAfter);
+  }
+
+  Future<void> _run(
+    Future<void> Function() action, {
+    bool google = false,
+  }) async {
+    if (state.busy) return;
+    state = state.change(busy: true, googlePending: google);
+    try {
+      await action();
+    } catch (e) {
+      if (ref.mounted) _failure(e);
     }
   }
 
+  void switchMode(bool phone) {
+    if (state.busy) return;
+    _repo.cancelRecovery();
+    state = state.change(
+      step: AuthStep.idle,
+      phoneMode: phone,
+      googlePending: false,
+    );
+  }
+
   void setChannel(String channel) {
-    state = state.copyWith(channel: channel, clearError: true);
+    if (!state.busy && state.step != AuthStep.otpSent) {
+      state = state.change(channel: channel);
+    }
   }
 
   void _startCooldown([int seconds = 60]) {
     _timer?.cancel();
-    state = state.copyWith(resendSeconds: seconds);
+    state = state.change(resendSeconds: seconds, keepMessages: true);
     _timer = Timer.periodic(const Duration(seconds: 1), (timer) {
-      if (state.resendSeconds <= 1) {
-        timer.cancel();
-        state = state.copyWith(resendSeconds: 0);
-      } else {
-        state = state.copyWith(resendSeconds: state.resendSeconds - 1);
-      }
+      if (state.resendSeconds <= 1) timer.cancel();
+      state = state.change(
+        resendSeconds: state.resendSeconds - 1,
+        keepMessages: true,
+      );
     });
   }
 
+  String _email(String input) {
+    final email = input.trim().toLowerCase();
+    if (!RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$').hasMatch(email)) {
+      throw const OtpFailure('أدخل بريداً إلكترونياً صالحاً.');
+    }
+    return email;
+  }
+
+  String _code(String input) {
+    if (!RegExp(r'^[0-9]{4,10}$').hasMatch(input.trim())) {
+      throw const OtpFailure('أدخل رمز التحقق المرسل إليك.');
+    }
+    return input.trim();
+  }
+
+  Future<void> signInWithPassword(String email, String password) =>
+      _run(() async {
+        final address = _email(email);
+        if (password.isEmpty) throw const OtpFailure('أدخل كلمة المرور.');
+        final user = await _repo.signInWithPassword(address, password);
+        if (ref.mounted) _authenticated(user);
+      });
+
+  void startRecovery() {
+    if (!state.busy) state = state.change(step: AuthStep.recovery);
+  }
+
+  Future<void> sendRecoveryCode(String email) async {
+    if (state.resendSeconds > 0) return;
+    await _run(() async {
+      final address = _email(email);
+      await _repo.sendRecoveryCode(address);
+      if (!ref.mounted) return;
+      state = state.change(
+        busy: false,
+        email: address,
+        step: AuthStep.recoveryCode,
+        notice: 'إذا كان البريد مسجلاً فسيصلك رمز التحقق. تحقق من البريد غير المرغوب فيه أيضاً.',
+      );
+      _startCooldown();
+    });
+  }
+
+  Future<void> verifyRecoveryCode(String code) => _run(() async {
+    await _repo.verifyRecoveryCode(state.email, _code(code));
+    if (ref.mounted) {
+      state = state.change(
+        step: AuthStep.newPassword,
+        busy: false,
+        notice: 'تم التحقق من البريد. اختر كلمة مرور جديدة.',
+      );
+    }
+  });
+
+  Future<void> updatePassword(String password, String confirmation) =>
+      _run(() async {
+        if (password.length < 8) {
+          throw const OtpFailure('استخدم ثمانية أحرف على الأقل.');
+        }
+        if (password != confirmation) {
+          throw const OtpFailure('كلمتا المرور غير متطابقتين.');
+        }
+        await _repo.updatePassword(password);
+        if (!ref.mounted) return;
+        _timer?.cancel();
+        state = const AuthState(
+          notice: 'تم تغيير كلمة المرور. سجّل الدخول بكلمة المرور الجديدة.',
+        );
+      });
+
   Future<void> sendOtp(String phone) async {
-    final cleanPhone = phone.trim();
-    if (cleanPhone.length < 7) {
-      state = state.copyWith(
-        step: AuthStep.error,
-        errorMessage: 'يرجى إدخال رقم هاتف صحيح.',
+    if (state.resendSeconds > 0) return;
+    await _run(() async {
+      await _repo.sendOtp(phone: phone.trim(), channel: state.channel);
+      if (!ref.mounted) return;
+      state = state.change(
+        step: AuthStep.otpSent,
+        busy: false,
+        phone: phone.trim(),
+        notice: 'تم إرسال الرمز إلى هاتفك.',
       );
-      return;
-    }
+      _startCooldown();
+    });
+  }
 
-    state = state.copyWith(
-      step: AuthStep.sendingOtp,
-      phone: cleanPhone,
-      clearError: true,
+  Future<void> verifyOtp(String code) => _run(() async {
+    final user = await _repo.verifyOtp(
+      phone: state.phone,
+      code: _code(code),
+      channel: state.channel,
     );
+    if (ref.mounted) _authenticated(user);
+  });
 
-    try {
-      await ref.read(authRepositoryProvider).sendOtp(
-            phone: cleanPhone,
-            channel: state.channel,
-          );
-      _startCooldown(60);
-      state = state.copyWith(step: AuthStep.otpSent, clearError: true);
-    } catch (e) {
-      state = state.copyWith(
-        step: AuthStep.error,
-        errorMessage: 'تعذر إرسال رمز التحقق: $e',
+  Future<void> signInWithGoogle() => _run(() async {
+    await _repo.signInWithGoogle();
+    if (ref.mounted && state.step != AuthStep.authenticated) {
+      state = state.change(
+        busy: false,
+        googlePending: false,
+        notice: 'أكمل تسجيل الدخول في صفحة جوجل.',
       );
     }
-  }
+  }, google: true);
 
-  Future<void> verifyOtp(String code) async {
-    final cleanCode = code.trim();
-    if (cleanCode.length < 4) {
-      state = state.copyWith(
-        step: AuthStep.error,
-        errorMessage: 'يرجى إدخال رمز التحقق الصحيح.',
-      );
-      return;
-    }
-
-    state = state.copyWith(step: AuthStep.verifyingOtp, clearError: true);
-
-    try {
-      final user = await ref.read(authRepositoryProvider).verifyOtp(
-            phone: state.phone,
-            code: cleanCode,
-            channel: state.channel,
-          );
-      _timer?.cancel();
-      state = state.copyWith(
-        step: AuthStep.authenticated,
-        user: user,
-        resendSeconds: 0,
-        clearError: true,
-      );
-    } catch (e) {
-      state = state.copyWith(
-        step: AuthStep.error,
-        errorMessage: 'فشل التحقق من الرمز: $e',
-      );
-    }
-  }
-
-  Future<void> continueAsGuest() async {
-    final guest = await ref.read(authRepositoryProvider).continueAsGuest();
-    state = state.copyWith(
-      step: AuthStep.guest,
-      user: guest,
-      clearError: true,
-    );
-  }
-
-  Future<void> signOut() async {
-    await ref.read(authRepositoryProvider).signOut();
+  Future<void> continueAsGuest() => _run(() async {
+    final guest = await _repo.continueAsGuest();
+    if (!ref.mounted) return;
     _timer?.cancel();
-    state = const AuthState(step: AuthStep.idle);
-  }
+    state = AuthState(step: AuthStep.guest, user: guest);
+  });
+
+  Future<void> signOut() => _run(() async {
+    await _repo.signOut();
+    if (ref.mounted) state = const AuthState();
+  });
 }
 
 final authViewModelProvider = NotifierProvider<AuthViewModel, AuthState>(

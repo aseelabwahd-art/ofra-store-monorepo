@@ -1,5 +1,6 @@
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
 import '../../../../core/constants/api_constants.dart';
 import '../../../../core/network/dio_client.dart';
 import '../../data/product_model.dart';
@@ -28,17 +29,11 @@ class CartItem {
   final ProductModel product;
   final int quantity;
 
-  const CartItem({
-    required this.product,
-    required this.quantity,
-  });
+  const CartItem({required this.product, required this.quantity});
 
   double get lineTotalYer => product.effectivePrice * quantity;
 
-  CartItem copyWith({
-    ProductModel? product,
-    int? quantity,
-  }) {
+  CartItem copyWith({ProductModel? product, int? quantity}) {
     return CartItem(
       product: product ?? this.product,
       quantity: quantity ?? this.quantity,
@@ -51,17 +46,25 @@ class CartNotifier extends Notifier<List<CartItem>> {
   List<CartItem> build() => const [];
 
   void addItem(ProductModel product, {int quantity = 1}) {
-    if (quantity <= 0) return;
-    final idx = state.indexWhere((e) => e.product.id == product.id);
+    if (quantity <= 0 || !product.isInStock || product.variants.isNotEmpty) {
+      return;
+    }
+    final idx = state.indexWhere((e) => e.product.cartKey == product.cartKey);
     if (idx >= 0) {
       final current = state[idx];
-      final maxQty = product.stockQuantity > 0 ? product.stockQuantity : 99;
+      final maxQty = product.quantityLimit;
       final nextQty = (current.quantity + quantity).clamp(1, maxQty);
       final updated = [...state];
-      updated[idx] = current.copyWith(quantity: nextQty);
+      updated[idx] = current.copyWith(product: product, quantity: nextQty);
       state = updated;
     } else {
-      state = [...state, CartItem(product: product, quantity: quantity)];
+      state = [
+        ...state,
+        CartItem(
+          product: product,
+          quantity: quantity.clamp(1, product.quantityLimit),
+        ),
+      ];
     }
   }
 
@@ -72,15 +75,15 @@ class CartNotifier extends Notifier<List<CartItem>> {
     }
     state = [
       for (final item in state)
-        if (item.product.id == productId)
-          item.copyWith(quantity: quantity)
+        if (item.product.cartKey == productId)
+          item.copyWith(quantity: quantity.clamp(1, item.product.quantityLimit))
         else
           item,
     ];
   }
 
   void removeItem(String productId) {
-    state = state.where((e) => e.product.id != productId).toList();
+    state = state.where((e) => e.product.cartKey != productId).toList();
   }
 
   void clear() {
@@ -229,12 +232,12 @@ class CatalogViewModel extends Notifier<CatalogState> {
 }
 
 final catalogViewModelProvider =
-    NotifierProvider<CatalogViewModel, CatalogState>(
-  CatalogViewModel.new,
-);
+    NotifierProvider<CatalogViewModel, CatalogState>(CatalogViewModel.new);
 
-final productDetailsProvider =
-    FutureProvider.family<ProductModel, String>((ref, slug) async {
+final productDetailsProvider = FutureProvider.family<ProductModel, String>((
+  ref,
+  slug,
+) async {
   final repo = ref.watch(productRepositoryProvider);
   return repo.getProductBySlug(slug);
 });

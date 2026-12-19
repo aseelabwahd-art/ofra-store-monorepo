@@ -1,0 +1,1 @@
+void cleanAuthReturn(Uri entry) {}

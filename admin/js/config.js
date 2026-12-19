@@ -29,8 +29,22 @@ if (document.getElementById('sbKey')) document.getElementById('sbKey').value = S
 if (document.getElementById('sbBucket')) document.getElementById('sbBucket').value = SB_BUCKET;
 
 function saveConnectionAndLoad() {
-    SB_URL = document.getElementById('sbUrl').value.trim().replace(/\/+$/, '').replace(/\/rest\/v1$/i, '');
-    SB_KEY = document.getElementById('sbKey').value.trim();
+    const nextUrl = document.getElementById('sbUrl').value.trim().replace(/\/+$/, '').replace(/\/rest\/v1$/i, '');
+    const nextKey = document.getElementById('sbKey').value.trim();
+    try {
+        const url = new URL(nextUrl);
+        if (url.username || url.password || url.search || url.hash ||
+            !(url.protocol === 'https:' || (url.protocol === 'http:' && ['localhost','127.0.0.1','[::1]'].includes(url.hostname)))) throw Error();
+        const payload = nextKey.split('.')[1];
+        if (!nextKey || nextKey.startsWith('sb_secret_') ||
+            (payload && nextKey.startsWith('eyJ') && JSON.parse(atob(payload.replace(/-/g, '+').replace(/_/g, '/'))).role === 'service_role')) throw Error();
+    } catch {
+        showToast('تحقق من رابط المشروع واستخدم المفتاح العام فقط');
+        return;
+    }
+    if (nextUrl !== SB_URL || nextKey !== SB_KEY) window.OfraAdminAuth?.resetProject();
+    SB_URL = nextUrl;
+    SB_KEY = nextKey;
     SB_BUCKET = (document.getElementById('sbBucket').value.trim() || 'store-media');
     localStorage.setItem('ofra_sb_url', SB_URL);
     localStorage.setItem('ofra_sb_key', SB_KEY);
@@ -57,7 +71,7 @@ document.getElementById('hiddenFilePicker').addEventListener('change', async (e)
             showToast('جاري رفع الملف إلى التخزين...');
             const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, '_');
             const filePath = `uploads/${Date.now()}_${safeName}`;
-            const upRes = await fetch(`${SB_URL}/storage/v1/object/${encodeURIComponent(SB_BUCKET)}/${filePath}`, {
+            const upRes = await window.ofraRequest(`${SB_URL}/storage/v1/object/${encodeURIComponent(SB_BUCKET)}/${filePath}`, {
                 method: 'POST',
                 headers: {
                     apikey: SB_KEY,
@@ -91,7 +105,10 @@ async function sbReq(path, method = 'GET', body = null, extraHeaders = {}) {
         showToast('أدخل SUPABASE_URL و SUPABASE_ANON_KEY أولاً');
         throw new Error('Missing Supabase credentials');
     }
-    const res = await fetch(`${SB_URL}/rest/v1/${path}`, {
+    const verifyWrite = /^(brands|categories|home_sections|products|policies)(\?|$)/.test(path)
+        && ['PATCH','POST'].includes(method) && !extraHeaders.Prefer?.includes('return=minimal');
+    if (verifyWrite) extraHeaders = {...extraHeaders, Prefer:'return=representation'};
+    const res = await window.ofraRequest(`${SB_URL}/rest/v1/${path}`, {
         method,
         headers: {
             apikey: SB_KEY,
@@ -105,9 +122,20 @@ async function sbReq(path, method = 'GET', body = null, extraHeaders = {}) {
     let data = null;
     try { data = text ? JSON.parse(text) : null; } catch { data = text; }
     if (!res.ok) {
-        const errMsg = (data && data.message) || res.statusText || 'خطأ في الاتصال بقاعدة البيانات';
+        const errMsg = data?.code === '22001' ? 'إحدى القيم النصية تتجاوز طول الحقل المسموح (22001)' :
+            ({
+                400: 'طلب غير صالح، تحقق من الحقول والفلاتر (400)',
+                401: 'تحقق من اتصال المشروع وسجّل الدخول مجددًا (401)',
+                403: 'لا توجد صلاحية لهذه العملية (403)',
+                404: 'المورد المطلوب غير موجود (404)',
+            })[res.status] || data?.message || res.statusText || 'خطأ في الاتصال بقاعدة البيانات';
         showToast(errMsg);
-        throw new Error(errMsg);
+        throw Object.assign(new Error(errMsg), {status: res.status, code: data?.code});
+    }
+    if (verifyWrite && !data?.length) {
+        const message = 'لم يتم حفظ التغيير، تحقق من الصلاحيات ومعرّف السجل';
+        showToast(message);
+        throw new Error(message);
     }
     return { data, headers: res.headers };
 }
@@ -139,10 +167,9 @@ async function refreshTabData(tabName) {
             if (typeof loadHomeSections === 'function') await loadHomeSections();
             if (typeof loadBrands === 'function') await loadBrands();
         } else if (tabName === 'products') {
-            if (typeof loadCategories === 'function') await loadCategories();
-            if (typeof loadBrands === 'function') await loadBrands();
-            if (typeof loadHomeSections === 'function') await loadHomeSections();
-            if (typeof loadProducts === 'function') await loadProducts(1);
+            await Promise.all([window.loadCategories?.(), window.loadBrands?.(),
+                window.loadHomeSections?.(), window.loadProducts?.(1)]);
+            window.syncProductSelectors?.();
         } else if (tabName === 'coupons') {
             if (typeof loadCoupons === 'function') await loadCoupons();
         } else if (tabName === 'orders') {
@@ -150,7 +177,7 @@ async function refreshTabData(tabName) {
         } else if (tabName === 'customers') {
             if (typeof loadCustomers === 'function') await loadCustomers();
         }
-    } catch (_) { }
+    } catch (error) { console.error(error); showToast(error.message,true); }
 }
 
 async function loadAllData() {
@@ -158,7 +185,7 @@ async function loadAllData() {
         const tasks = [
             typeof loadStoreSettings === 'function' ? loadStoreSettings() : Promise.resolve(),
             typeof loadPolicies === 'function' ? loadPolicies() : Promise.resolve(),
-            typeof loadHomeSections === 'function' ? loadHomeSections() : Promise.resolve(),
+            typeof loadHomeSections === 'function' ? loadHomeSections(true) : Promise.resolve(),
             typeof loadBanners === 'function' ? loadBanners() : Promise.resolve(),
             typeof loadCategories === 'function' ? loadCategories() : Promise.resolve(),
             typeof loadBrands === 'function' ? loadBrands() : Promise.resolve(),
@@ -168,6 +195,7 @@ async function loadAllData() {
             typeof loadCustomers === 'function' ? loadCustomers() : Promise.resolve(),
         ];
         await Promise.allSettled(tasks);
+        window.refreshSectionBrandFilter?.();
         if (typeof syncProductSelectors === 'function') syncProductSelectors();
         if (typeof populateBannerSectionSelect === 'function') populateBannerSectionSelect();
         if (typeof refreshBrandSectionMultiSelect === 'function') refreshBrandSectionMultiSelect();

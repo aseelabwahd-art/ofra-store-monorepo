@@ -8,6 +8,7 @@ import '../../../../core/theme/app_theme.dart';
 import '../../../products/presentation/viewmodels/products_viewmodel.dart';
 import '../../data/order_model.dart';
 import '../viewmodels/checkout_viewmodel.dart';
+import 'payment_carousel.dart';
 
 class CheckoutScreen extends ConsumerStatefulWidget {
   const CheckoutScreen({super.key});
@@ -193,7 +194,10 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
-                                item.product.nameAr,
+                                [
+                                  item.product.nameAr,
+                                  ?item.product.variantName,
+                                ].join(' • '),
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: const TextStyle(
@@ -226,7 +230,7 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
                               onPressed: () => ref
                                   .read(cartProvider.notifier)
                                   .updateQuantity(
-                                    item.product.id,
+                                    item.product.cartKey,
                                     item.quantity - 1,
                                   ),
                             ),
@@ -244,7 +248,7 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
                               onPressed: () => ref
                                   .read(cartProvider.notifier)
                                   .updateQuantity(
-                                    item.product.id,
+                                    item.product.cartKey,
                                     item.quantity + 1,
                                   ),
                             ),
@@ -359,6 +363,7 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
                         ),
                       ),
                       if (checkoutState.paymentMethod != 'cod') ...[
+                        const PaymentCarousel(),
                         const SizedBox(height: 8),
                         const Text(
                           'صورة إيصال التحويل من مكتبة الصور *',
@@ -382,7 +387,9 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
                                 ),
                               ),
                               IconButton(
-                                onPressed: vm.clearReceiptImage,
+                                onPressed: checkoutState.isSubmitting
+                                    ? null
+                                    : vm.clearReceiptImage,
                                 icon: const Icon(
                                   Icons.close,
                                   color: AppColors.white,
@@ -408,7 +415,9 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
                           const SizedBox(height: 8),
                         ],
                         OutlinedButton.icon(
-                          onPressed: () => _pickReceiptFromGallery(vm),
+                          onPressed: checkoutState.isSubmitting
+                              ? null
+                              : () => _pickReceiptFromGallery(vm),
                           icon: const Icon(Icons.photo_library_outlined),
                           label: Text(
                             checkoutState.receiptBytes == null

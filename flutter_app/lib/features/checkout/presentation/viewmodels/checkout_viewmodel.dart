@@ -9,26 +9,19 @@ import '../../../products/presentation/viewmodels/products_viewmodel.dart';
 import '../../data/order_model.dart';
 import '../../data/order_repository.dart';
 
-const String kSupabaseUrl = String.fromEnvironment(
-  'SUPABASE_URL',
-  defaultValue: '',
-);
-const String kSupabaseAnonKey = String.fromEnvironment(
-  'SUPABASE_ANON_KEY',
-  defaultValue: '',
-);
+import '../../../storefront/data/store_read.dart';
 
 final orderRepositoryProvider = Provider<OrderRepository>(
   (ref) => OrderRepository(ref.watch(dioProvider)),
 );
 
 final orderSubmitServiceProvider = Provider<OfraOrderSubmitService?>((ref) {
-  if (kSupabaseUrl.trim().isEmpty || kSupabaseAnonKey.trim().isEmpty) {
+  if (storeReadUrl.trim().isEmpty || storeReadKey.trim().isEmpty) {
     return null;
   }
   return OfraOrderSubmitService(
-    supabaseUrl: kSupabaseUrl.trim(),
-    anonKey: kSupabaseAnonKey.trim(),
+    supabaseUrl: storeReadUrl.trim(),
+    anonKey: storeReadKey.trim(),
     bucket: 'store-media',
   );
 });
@@ -182,6 +175,7 @@ class CheckoutViewModel extends Notifier<CheckoutState> {
   }
 
   Future<bool> submitOrder() async {
+    if (state.isSubmitting) return false;
     final cartItems = ref.read(cartProvider);
     final currency = ref.read(currencyProvider);
 
@@ -222,36 +216,57 @@ class CheckoutViewModel extends Notifier<CheckoutState> {
     );
 
     try {
-      String? uploadedReceiptUrl = state.receiptUrl.trim().isEmpty
-          ? null
-          : state.receiptUrl.trim();
-
-      if (state.paymentMethod != 'cod' &&
-          state.receiptBytes != null &&
-          state.receiptBytes!.isNotEmpty) {
-        final uploader = ref.read(orderSubmitServiceProvider);
-        if (uploader != null) {
-          final ext = _detectExtension(state.receiptFileName);
-          uploadedReceiptUrl = await uploader.uploadReceiptBytes(
-            bytes: state.receiptBytes!,
-            fileExtension: ext,
-            mimeType: _detectMime(ext),
-          );
+      final draft = state;
+      String? uploadedReceiptUrl;
+      if (draft.paymentMethod != 'cod') {
+        uploadedReceiptUrl = draft.receiptUrl.trim();
+        if (uploadedReceiptUrl.isEmpty) {
+          final uploader = ref.read(orderSubmitServiceProvider);
+          final ext = _detectExtension(draft.receiptFileName);
+          try {
+            uploadedReceiptUrl = await uploader?.uploadReceiptBytes(
+              bytes: draft.receiptBytes!,
+              fileExtension: ext,
+              mimeType: _detectMime(ext),
+            );
+          } catch (_) {
+            uploadedReceiptUrl = null;
+          }
+          final uri = Uri.tryParse(uploadedReceiptUrl ?? '');
+          if (uri == null || uri.scheme != 'https' || uri.host.isEmpty) {
+            state = state.copyWith(
+              isSubmitting: false,
+              errorMessage: 'تعذّر رفع صورة الإيصال. لم يُرسل الطلب، يرجى إعادة المحاولة.',
+            );
+            return false;
+          }
+          if (state.receiptBytes != draft.receiptBytes ||
+              state.paymentMethod != draft.paymentMethod) {
+            state = state.copyWith(
+              isSubmitting: false,
+              errorMessage: 'تغيّرت بيانات الدفع، راجعها وأعد التأكيد.',
+            );
+            return false;
+          }
+          state = state.copyWith(receiptUrl: uploadedReceiptUrl);
         }
       }
 
       final req = CreateOrderRequest(
-        customerName: state.customerName,
-        phone: state.phone,
-        governorate: state.governorate,
-        addressDetails: state.addressDetails,
+        customerName: draft.customerName,
+        phone: draft.phone,
+        governorate: draft.governorate,
+        addressDetails: draft.addressDetails,
         currency: currency.code,
-        paymentMethod: state.paymentMethod,
+        paymentMethod: draft.paymentMethod,
         receiptUrl: uploadedReceiptUrl,
+        shippingYer: draft.shippingYer,
         items: cartItems
             .map(
               (c) => OrderItemInput(
                 productId: c.product.id,
+                variantId: c.product.variantId,
+                variantName: c.product.variantName,
                 nameAr: c.product.nameAr,
                 quantity: c.quantity,
                 unitPriceYer: c.product.effectivePrice,
@@ -267,13 +282,15 @@ class CheckoutViewModel extends Notifier<CheckoutState> {
     } on DioException catch (e) {
       state = state.copyWith(
         isSubmitting: false,
-        errorMessage: e.message ?? 'تعذر إرسال الطلب، يرجى المحاولة مرة أخرى.',
+        errorMessage: orderError(e.response?.data, e.response?.statusCode),
       );
       return false;
     } catch (e) {
       state = state.copyWith(
         isSubmitting: false,
-        errorMessage: e.toString().replaceFirst('Exception: ', ''),
+        errorMessage: e is OrderFailure
+            ? e.message
+            : 'تعذر تأكيد الطلب، تحقق من حالة الطلب قبل إعادة المحاولة.',
       );
       return false;
     }

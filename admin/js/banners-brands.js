@@ -80,12 +80,14 @@
                 ? {}
                 : { Prefer: 'return=representation' };
             const res = await window.sbReq(path, method, parsedBody, extraHeaders);
+            if (path.startsWith('banners') && ['PATCH','POST'].includes(method) && !res?.data?.length) {
+                throw new Error('لم يتم حفظ البانر، تحقق من الصلاحيات ومعرّف البانر');
+            }
             return Array.isArray(res?.data) ? res.data : (res?.data ?? res);
         }
 
         const client = getClient();
         if (!client) {
-            if (method === 'GET') return [];
             throw new Error('لم يتم الاتصال بقاعدة بيانات Supabase بعد');
         }
 
@@ -152,7 +154,10 @@
         const cur = sel.value;
         sel.innerHTML = '<option value="">-- بدون قسم (بانر عام) --</option>' +
             list.map(s => `<option value="${esc(String(s.id))}">${esc(s.title_ar || s.title_en || s.id)}</option>`).join('');
-        if (cur) sel.value = cur;
+        if (cur) {
+            if (!Array.from(sel.options).some(o => o.value === cur)) sel.add(new Option('قسم غير متاح: ' + cur, cur));
+            sel.value = cur;
+        }
     }
 
     function populateBrandSectionsMultiSelect(sections) {
@@ -341,6 +346,7 @@
         if (document.getElementById('b_title_color')) document.getElementById('b_title_color').value = '#FFFFFF';
         if (document.getElementById('b_font_family')) document.getElementById('b_font_family').value = 'Cairo';
         if (document.getElementById('b_section_id')) document.getElementById('b_section_id').value = '';
+        document.getElementById('b_slide_mode').value = 'auto';
         if (document.getElementById('b_slide_interval_sec')) document.getElementById('b_slide_interval_sec').value = 5;
         if (document.getElementById('b_media_type')) document.getElementById('b_media_type').value = 'image';
         if (document.getElementById('b_position')) document.getElementById('b_position').value = 'hero';
@@ -360,6 +366,9 @@
         editingBannerId = item.id || null;
         const setVal = (id, v) => {
             const el = document.getElementById(id);
+            if (el && el.tagName === 'SELECT' && v && !Array.from(el.options).some(o => o.value === String(v))) {
+                el.add(new Option('قيمة حالية: ' + v, v));
+            }
             if (el) el.value = v ?? '';
         };
         setVal('b_id', item.id || '');
@@ -371,7 +380,8 @@
         setVal('b_title_color', col);
         setVal('b_font_family', item.font_family || item.title_font_family || 'Cairo');
         setVal('b_section_id', item.section_id || item.home_section_id || '');
-        setVal('b_slide_interval_sec', item.slide_interval_sec || 5);
+        setVal('b_slide_mode', item.slide_mode || 'auto');
+        setVal('b_slide_interval_sec', item.slide_interval_sec || item.slide_interval_ms / 1000 || 5);
         setVal('b_media_type', item.media_type || (item.video_url ? 'video' : 'image'));
         setVal('b_desktop_image_url', item.desktop_image_url || item.image_url || '');
         setVal('b_mobile_image_url', item.mobile_image_url || '');
@@ -390,10 +400,8 @@
         setVal('b_is_active', String(item.is_active !== false));
         setVal('b_show_cta', String(Boolean(item.show_cta)));
 
-        const extraImgs = Array.isArray(item.gallery_images)
-            ? item.gallery_images
-            : (Array.isArray(item.images) ? item.images : (Array.isArray(item.extra_images) ? item.extra_images : []));
-        window.bannerGalleryImages = [...extraImgs];
+        const extraImgs = [item.gallery_images, item.images, item.extra_images].find(a => Array.isArray(a) && a.length);
+        window.bannerGalleryImages = [...(extraImgs || [])];
         renderBannerGalleryList();
         toggleBannerMediaInputs();
         document.getElementById('tab-banners')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -414,10 +422,10 @@
         const desktopUrl = (document.getElementById('b_desktop_image_url')?.value || '').trim();
         const mobileUrl = (document.getElementById('b_mobile_image_url')?.value || '').trim();
         const galleryList = Array.isArray(getBannerGalleryList()) ? [...getBannerGalleryList()] : [];
-        const slideSec = Math.max(1, Number(document.getElementById('b_slide_interval_sec')?.value || 5));
+        const slideSec = Number(document.getElementById('b_slide_interval_sec').value);
         const posVal = (document.getElementById('b_position')?.value || '').trim() || 'hero';
 
-        return {
+        const payload = {
             title_ar: (document.getElementById('b_title_ar')?.value || '').trim() || null,
             title_en: (document.getElementById('b_title_en')?.value || '').trim() || null,
             subtitle_ar: (document.getElementById('b_subtitle_ar')?.value || '').trim() || null,
@@ -435,6 +443,7 @@
             gallery_images: galleryList,
             images: galleryList,
             extra_images: galleryList,
+            slide_mode: document.getElementById('b_slide_mode').value,
             slide_interval_sec: slideSec,
             slide_interval_ms: slideSec * 1000,
             media_type: (document.getElementById('b_media_type')?.value || '').trim() || 'image',
@@ -452,14 +461,29 @@
             show_cta: document.getElementById('b_show_cta')?.value === 'true',
             updated_at: new Date().toISOString(),
         };
+        // A partial form must never clear fields maintained by another editor.
+        for (const key of ['title_en','subtitle_ar','subtitle_en','title_font_size','text_position','cta_text_ar','cta_text_en','cta_bg_color','cta_text_color','show_cta']) {
+            if (!document.getElementById('b_' + key)) delete payload[key];
+        }
+        return payload;
     }
 
     async function saveBanner() {
         ensureBannerCustomizationFields();
         const id = editingBannerId || (document.getElementById('b_id')?.value || '').trim() || null;
-        const payload = buildBannerPayload();
-
         try {
+            const payload = buildBannerPayload();
+            if (!Number.isSafeInteger(payload.slide_interval_sec) || payload.slide_interval_sec < 1 || payload.slide_interval_sec > 86400) throw new Error('مدة العرض يجب أن تكون عدداً صحيحاً');
+            if (payload.target_type && payload.target_type !== 'url' && !payload.target_value) throw new Error('حدّد قيمة الهدف');
+            if (payload.target_type === 'url' || (!payload.target_type && payload.link_url)) {
+                const url = new URL(payload.target_type ? payload.target_value || payload.link_url : payload.link_url);
+                if (!['https:', 'http:'].includes(url.protocol)) throw new Error('رابط غير صالح');
+            }
+            // Older databases do not expose slide_mode until migration 06 runs.
+            if (!cachedBanners.some(row => Object.hasOwn(row, 'slide_mode')) && cachedBanners.length) {
+                if (payload.slide_mode === 'auto') delete payload.slide_mode;
+                else throw new Error('طبّق 06_storefront_banner_mode.sql ثم أعد تحميل البانرات لتفعيل السحب');
+            }
             if (id) {
                 await sbFetchSafe(`banners?id=eq.${encodeURIComponent(String(id))}`, { method: 'PATCH', body: JSON.stringify(payload) });
             } else {
@@ -503,7 +527,7 @@
 
     async function loadBanners() {
         if (typeof window.loadHomeSections === 'function' && !getAvailableSections().length) {
-            try { await window.loadHomeSections(); } catch (_) { }
+            try { await window.loadHomeSections(); } catch (error) { console.error(error); toast('تعذر تحميل الأقسام: ' + error.message, true); }
         }
         populateBannerSectionSelect(getAvailableSections());
         ensureBannerCustomizationFields();
@@ -548,6 +572,7 @@
     }
 
     function resetBrandForm() {
+        document.getElementById('br_fit').value = 'contain';
         ensureBrandCustomizationFields();
         editingBrandId = null;
         ['br_id', 'br_name_ar', 'br_name_en', 'br_slug', 'br_logo_url', 'br_banner_url', 'br_image_url'].forEach(id => {
@@ -570,6 +595,7 @@
         populateBrandSectionsMultiSelect(getAvailableSections());
         const item = typeof br === 'string' ? JSON.parse(br) : (br || {});
         editingBrandId = item.id || null;
+        document.getElementById('br_fit').value = item.logo_fit || 'contain';
         if (document.getElementById('br_id')) document.getElementById('br_id').value = item.id || '';
         if (document.getElementById('br_name_ar')) document.getElementById('br_name_ar').value = item.name_ar || '';
         if (document.getElementById('br_name_en')) document.getElementById('br_name_en').value = item.name_en || '';
@@ -625,6 +651,8 @@
             is_featured: document.getElementById('br_is_featured')?.value === 'true',
             is_active: document.getElementById('br_is_active')?.value !== 'false',
             home_section_ids: selectedSecs,
+            ...(existingItem?.logo_fit || document.getElementById('br_fit').value === 'cover'
+              ? {logo_fit: document.getElementById('br_fit').value} : {}),
             text_color: safeColor,
             title_color: safeColor,
             font_family: (document.getElementById('br_font_family')?.value || '').trim() || 'Cairo',
@@ -668,7 +696,7 @@
 
     async function loadBrands() {
         if (typeof window.loadHomeSections === 'function' && !getAvailableSections().length) {
-            try { await window.loadHomeSections(); } catch (_) { }
+            try { await window.loadHomeSections(); } catch (error) { console.error(error); toast('تعذر تحميل الأقسام: ' + error.message, true); }
         }
         populateBrandSectionsMultiSelect(getAvailableSections());
         ensureBrandCustomizationFields();
@@ -708,6 +736,8 @@
                 <td>${esc(br.sort_order ?? 1)}</td>
                 <td>${br.is_active !== false ? 'نشط' : 'غير نشط'}</td>
                 <td class="row-actions">
+                  <button type="button" class="btn btn-outline" onclick="manageBrandProducts('${esc(String(br.id))}')">ربط وفك منتجات</button>
+                  <button type="button" class="btn btn-outline" onclick="startBrandProduct('${esc(String(br.id))}')">إضافة منتج</button>
                   <button type="button" class="btn btn-outline" onclick="editBrandById('${esc(String(br.id))}')">تعديل</button>
                   <button type="button" class="btn btn-danger" onclick="deleteBrand('${esc(String(br.id))}')">حذف</button>
                 </td>
@@ -716,6 +746,79 @@
         }).join('');
     }
 
+    // Guard against overwriting a newer assignment from another editor.
+    async function setBrandLink(productId, brandId, link) {
+        const brand = encodeURIComponent(brandId);
+        const guard = link ? 'is.null' : 'eq.' + brand;
+        const result = await window.sbReq('products?id=eq.' + encodeURIComponent(productId) +
+            '&brand_id=' + guard, 'PATCH', {brand_id: link ? brandId : null}, {Prefer: 'return=representation'});
+        if (result.data?.length !== 1) throw new Error('تغيّر ارتباط المنتج، حدّث القائمة');
+    }
+
+    window.manageBrandProducts = function (brandId) {
+        const el = suffix => document.getElementById('brand-products' + suffix);
+        const dialog = el(''), scope = el('-scope'), list = el('-list');
+        const previous = el('-prev'), next = el('-next');
+        const brand = cachedBrands.find(b => String(b.id) === brandId);
+        el('-title').textContent = brand?.name_ar || brandId;
+        scope.value = 'linked';
+        let offset = 0;
+        const size = 20;
+        async function load() {
+            const link = scope.value === 'free';
+            scope.disabled = previous.disabled = next.disabled = true;
+            list.textContent = 'جارٍ التحميل…';
+            try {
+                const filter = link ? 'is.null' : 'eq.' + encodeURIComponent(brandId);
+                const {data} = await window.sbReq('products?select=id,name_ar,sku&brand_id=' + filter +
+                    '&order=name_ar.asc,id.asc&offset=' + offset + '&limit=' + (size + 1));
+                if (!dialog.open) return;
+                list.textContent = data.length ? '' : 'لا توجد منتجات';
+                for (const item of data.slice(0, size)) {
+                    const line = document.createElement('div');
+                    line.className = 'row-actions';
+                    const action = document.createElement('button');
+                    action.type = 'button';
+                    action.className = 'btn btn-outline';
+                    action.textContent = link ? 'ربط' : 'فك الارتباط';
+                    action.onclick = async () => {
+                        action.disabled = true;
+                        try {
+                            await setBrandLink(item.id, brandId, link);
+                            if (data.length === 1 && offset) offset -= size;
+                            if (dialog.open) await load();
+                        } catch (error) {
+                            action.disabled = false;
+                            line.append(document.createTextNode(error.message));
+                        }
+                    };
+                    line.append(action, document.createTextNode([item.name_ar,item.sku].filter(Boolean).join(' · ')));
+                    list.append(line);
+                }
+                next.disabled = data.length <= size;
+            } catch (error) {
+                list.textContent = error.message;
+            } finally {
+                previous.disabled = offset === 0;
+                scope.disabled = false;
+            }
+        }
+        scope.onchange = () => { offset = 0; load(); };
+        previous.onclick = () => { offset -= size; load(); };
+        next.onclick = () => { offset += size; load(); };
+        dialog.showModal();
+        load();
+    };
+
+    window.startBrandProduct = function (brandId) {
+        if (document.getElementById('p_id')?.value || document.getElementById('p_name_ar')?.value) {
+            if (!window.confirm('فتح نموذج منتج جديد سيستبدل التعديل الحالي. متابعة؟')) return;
+        }
+        window.switchTab('products', document.querySelector('.nav-btn[onclick*="products"]'));
+        window.resetProductForm();
+        document.getElementById('p_brand_id').value = brandId;
+        document.getElementById('p_name_ar').focus();
+    };
     window.ensureBannerCustomizationFields = ensureBannerCustomizationFields;
     window.ensureBrandCustomizationFields = ensureBrandCustomizationFields;
     window.populateBannerSectionSelect = populateBannerSectionSelect;
@@ -744,14 +847,8 @@
         const initFields = () => {
             ensureBannerCustomizationFields();
             ensureBrandCustomizationFields();
-            if (typeof window.loadHomeSections === 'function') {
-                window.loadHomeSections()
-                    .then(() => {
-                        populateBannerSectionSelect(getAvailableSections());
-                        populateBrandSectionsMultiSelect(getAvailableSections());
-                    })
-                    .catch(() => { });
-            }
+            populateBannerSectionSelect(getAvailableSections());
+            populateBrandSectionsMultiSelect(getAvailableSections());
         };
         if (document.readyState === 'loading') {
             document.addEventListener('DOMContentLoaded', initFields);
@@ -760,34 +857,17 @@
         }
     })();
 
-    (function hookTabRefresh() {
-        const prevRefresh = window.refreshTabData;
-        window.refreshTabData = async function (tabName) {
-            if (typeof prevRefresh === 'function') await prevRefresh(tabName);
-            if (tabName === 'banners') {
-                if (typeof window.loadHomeSections === 'function') {
-                    try { await window.loadHomeSections(); } catch (_) { }
-                }
-                populateBannerSectionSelect(getAvailableSections());
-                ensureBannerCustomizationFields();
-                await loadBanners();
-            }
-            if (tabName === 'brands') {
-                if (typeof window.loadHomeSections === 'function') {
-                    try { await window.loadHomeSections(); } catch (_) { }
-                }
-                populateBrandSectionsMultiSelect(getAvailableSections());
-                ensureBrandCustomizationFields();
-                await loadBrands();
-            }
-            if (tabName === 'sections' && typeof window.loadHomeSections === 'function') {
-                await window.loadHomeSections();
-                populateBannerSectionSelect(getAvailableSections());
-                populateBrandSectionsMultiSelect(getAvailableSections());
-            }
-            if (tabName === 'categories' && typeof window.loadCategories === 'function') {
-                await window.loadCategories();
-            }
-        };
-    })();
+    // config.js owns data loading. Only synchronize the dependent controls here.
+    const previousRefresh = window.refreshTabData;
+    window.refreshTabData = async function (tabName) {
+        if (typeof previousRefresh === 'function') await previousRefresh(tabName);
+        if (tabName === 'banners' || tabName === 'sections') {
+            ensureBannerCustomizationFields();
+            populateBannerSectionSelect(getAvailableSections());
+        }
+        if (tabName === 'brands' || tabName === 'sections') {
+            ensureBrandCustomizationFields();
+            populateBrandSectionsMultiSelect(getAvailableSections());
+        }
+    };
 })();

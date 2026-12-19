@@ -14,11 +14,11 @@
     This is a placeholder for base href that will be replaced by the value of
     the `--base-href` argument provided to `flutter build`.
   -->
-  <base href="$FLUTTER_BASE_HREF">
+  <base href="./">
 
   <meta charset="UTF-8">
   <meta content="IE=Edge" http-equiv="X-UA-Compatible">
-  <meta name="description" content="A new Flutter project.">
+  <meta name="description" content="متجر أوفرا">
 
   <!--
     Uncomment the tag below to lay the app out underneath the parts of the
@@ -41,7 +41,7 @@
   <!-- Favicon -->
   <link rel="icon" type="image/png" href="favicon.png"/>
 
-  <title>ofra_store_app</title>
+  <title>أوفرا ستور</title>
   <link rel="manifest" href="manifest.json">
 </head>
 <body>
@@ -53,6 +53,24 @@
     For more details:
     * https://docs.flutter.dev/platform-integration/web/initialization
   -->
-  <script src="flutter_bootstrap.js" async></script>
+  <script>
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden) window.dispatchEvent(new Event('ofra-refresh'));
+    });
+    window.addEventListener('pageshow', e => {
+      if (e.persisted) window.dispatchEvent(new Event('ofra-refresh'));
+    });
+    if ('BroadcastChannel' in window) {
+      const changes = new BroadcastChannel('ofra-store-updates');
+      changes.onmessage = event => {
+        if (event.data === 'changed') window.dispatchEvent(new Event('ofra-refresh'));
+      };
+    }
+  </script>
+  <script>
+    const boot = document.createElement('script');
+    boot.src = 'flutter_bootstrap.js?v=' + Date.now();
+    document.body.append(boot);
+  </script>
 </body>
 </html>
