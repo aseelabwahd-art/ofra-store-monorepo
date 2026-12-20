@@ -14,6 +14,14 @@ class StorefrontBundle {
   final List<Map<String, dynamic>> brands;
   final List<Map<String, dynamic>> policies;
 
+  bool get isEmpty =>
+      settings.isEmpty &&
+      sections.isEmpty &&
+      banners.isEmpty &&
+      categories.isEmpty &&
+      brands.isEmpty &&
+      policies.isEmpty;
+
   const StorefrontBundle({
     this.settings = const {},
     this.sections = const [],
@@ -77,12 +85,13 @@ class StorefrontRepository {
         if (values[key] != null) prefs['${kind}_$suffix'] = values[key];
       });
     }
+    if (settings.isEmpty) return settings;
     links['__storefront'] = prefs;
     settings['social_links'] = links;
     return settings;
   }
 
-  Future<StorefrontBundle> _readDatabase() async {
+  Future<StorefrontBundle> _readDatabase(CancelToken? cancelToken) async {
     const tables = [
       'store_settings',
       'home_sections',
@@ -96,15 +105,16 @@ class StorefrontRepository {
       tables.map((table) async {
         final result = await _dio.get(
           '$storeReadUrl/rest/v1/$table',
-          options: Options(headers: {'apikey': storeReadKey}),
+          cancelToken: cancelToken,
+          options: storeReadOptions(headers: {'apikey': storeReadKey}),
           queryParameters: {
-            'select': '*,ofra_rev_${DateTime.now().millisecondsSinceEpoch}:id',
+            'select': '*',
             if (table == 'store_settings')
               'limit': 1
             else
               'is_active': 'eq.true',
             'order': table == 'store_settings'
-                ? 'id.asc'
+                ? 'updated_at.desc.nullslast,id.asc'
                 : 'sort_order.asc,id.asc',
           },
         );
@@ -136,13 +146,13 @@ class StorefrontRepository {
     return rows;
   }
 
-  Future<StorefrontBundle> loadBundle() async {
-    if (direct) return _readDatabase();
+  Future<StorefrontBundle> loadBundle({CancelToken? cancelToken}) async {
+    if (direct) return _readDatabase(cancelToken);
     final base = ApiConstants.baseUrl.trim().replaceAll(RegExp(r'/+$'), '');
     final res = await _dio.get<dynamic>(
       '$base/api/storefront',
-      queryParameters: {'_rev': DateTime.now().microsecondsSinceEpoch},
-      options: Options(headers: const {'Accept': 'application/json'}),
+      cancelToken: cancelToken,
+      options: storeReadOptions(headers: const {'Accept': 'application/json'}),
     );
     final root = _decode(res.data) as Map;
     if (root['ok'] == false) {

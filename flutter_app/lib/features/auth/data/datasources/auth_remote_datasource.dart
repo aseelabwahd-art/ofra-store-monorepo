@@ -10,6 +10,8 @@ import 'package:dio/dio.dart';
 
 import '../../../storefront/data/store_read.dart';
 
+class AccountNotFound implements Exception {}
+
 class OtpFailure implements Exception {
   final String message;
   final int retryAfter;
@@ -29,6 +31,8 @@ class AuthRemoteDataSource {
   AuthUser _user(User user) => AuthUser(
     id: user.id,
     email: user.email,
+    name: user.userMetadata?['full_name']?.toString(),
+    contactPhone: user.userMetadata?['phone']?.toString(),
     phone: user.phone,
     channel: user.appMetadata['provider']?.toString(),
     verifiedAt: DateTime.now(),
@@ -55,7 +59,11 @@ class AuthRemoteDataSource {
       if (code == null ||
           code.isEmpty ||
           uri.queryParameters.containsKey('error')) {
-        throw const OtpFailure('أُلغي تسجيل الدخول عبر جوجل أو تعذّر إكماله.');
+        throw OtpFailure(
+          uri.queryParameters['ofra_auth'] == 'signup'
+              ? 'تعذّر تأكيد البريد الإلكتروني. حاول تسجيل الدخول.'
+              : 'أُلغي تسجيل الدخول عبر جوجل أو تعذّر إكماله.',
+        );
       }
       await _auth.exchangeCodeForSession(code);
     }
@@ -63,22 +71,44 @@ class AuthRemoteDataSource {
     return session == null ? null : _user(session.user);
   }
 
-  Future<AuthUser> signInWithPassword(String email, String password) async {
-    final result = await _auth.signInWithPassword(
+  Future<AuthUser?> signUp({
+    required String name,
+    required String phone,
+    required String email,
+    required String password,
+  }) async {
+    final result = await _auth.signUp(
       email: email,
       password: password,
+      data: {'full_name': name, 'phone': phone},
+      emailRedirectTo: kIsWeb ? signupRedirect(Uri.base).toString() : null,
     );
+    final session = result.session;
+    return session == null ? null : _user(session.user);
+  }
+
+  Future<AuthUser> signInWithPassword(String email, String password) async {
+    final AuthResponse result;
+    try {
+      result = await _auth.signInWithPassword(email: email, password: password);
+    } on AuthException catch (error) {
+      if (error.code == 'user_not_found') throw AccountNotFound();
+      rethrow;
+    }
     final session = result.session;
     if (session == null) throw const OtpFailure('تعذّر تأكيد تسجيل الدخول.');
     return _user(session.user);
   }
 
-  static Uri googleRedirect(Uri page) => Uri(
+  static Uri signupRedirect(Uri page) => _redirect(page, 'signup');
+  static Uri googleRedirect(Uri page) => _redirect(page, 'google');
+
+  static Uri _redirect(Uri page, String flow) => Uri(
     scheme: page.scheme,
     host: page.host,
     port: page.hasPort ? page.port : null,
     path: page.path,
-    queryParameters: {'ofra_auth': 'google'},
+    queryParameters: {'ofra_auth': flow},
   );
 
   Future<void> signInWithGoogle() async {
@@ -143,7 +173,7 @@ class AuthRemoteDataSource {
 
   void cancelRecovery() => _recoveryToken = null;
 
-  String _phone(String input) {
+  static String normalizePhone(String input) {
     var number = input.trim().replaceAll(RegExp(r'[\s()-]'), '');
     if (number.startsWith('00')) number = '+${number.substring(2)}';
     if (RegExp(r'^0?7[0-9]{8}$').hasMatch(number)) {
@@ -205,7 +235,7 @@ class AuthRemoteDataSource {
     required String channel,
   }) async {
     await _post('otp', {
-      'phone': _phone(phone),
+      'phone': normalizePhone(phone),
       'channel': channel,
       'create_user': true,
     });
@@ -216,7 +246,7 @@ class AuthRemoteDataSource {
     required String code,
     required String channel,
   }) async {
-    final number = _phone(phone);
+    final number = normalizePhone(phone);
     final data = await _post('verify', {
       'phone': number,
       'token': code.trim(),
@@ -228,7 +258,7 @@ class AuthRemoteDataSource {
         token.isEmpty ||
         user is! Map ||
         user['id'] == null ||
-        _phone(user['phone']?.toString() ?? '') != number) {
+        normalizePhone(user['phone']?.toString() ?? '') != number) {
       throw const OtpFailure('لم يتم تأكيد رقم الهاتف. اطلب رمزاً جديداً.');
     }
     if (client != null && data['refresh_token'] != null) {
@@ -243,13 +273,36 @@ OtpFailure authFailure(Object error) {
   final dio = error is DioException ? error : null;
   final sdk = error is AuthException ? error : null;
   final body = dio?.response?.data;
-  final code = sdk?.code ?? (body is Map ? body['error_code'] : null);
+  final rawCode =
+      sdk?.code ?? (body is Map ? body['error_code'] ?? body['code'] : null);
+  // Some web responses omit the version header used by GoTrue to read the code.
+  final message = sdk?.message.trim().toLowerCase() ?? '';
+  final code = rawCode is String && rawCode.isNotEmpty
+      ? rawCode
+      : switch (message) {
+          'invalid login credentials' => 'invalid_credentials',
+          'user already registered' => 'user_already_exists',
+          'email not confirmed' => 'email_not_confirmed',
+          'signups not allowed for this instance' => 'signup_disabled',
+          _ when message.startsWith('email address not authorized') =>
+            'email_address_not_authorized',
+          _
+              when message.startsWith('email address') &&
+                  message.endsWith('is invalid') =>
+            'email_address_invalid',
+          _ => null,
+        };
   final status =
       dio?.response?.statusCode ?? int.tryParse(sdk?.statusCode ?? '');
-  if (status == 429 || code?.toString().startsWith('over_') == true) {
+  if (status == 429 || code?.startsWith('over_') == true) {
     return const OtpFailure(
       'محاولات كثيرة. انتظر دقيقة قبل المحاولة مجدداً.',
       retryAfter: 60,
+    );
+  }
+  if (status != null && status >= 500 && status != 504) {
+    return const OtpFailure(
+      'تعذّر إكمال الطلب لدى خدمة الحسابات. حاول لاحقاً.',
     );
   }
   if (error is TimeoutException ||
@@ -262,6 +315,16 @@ OtpFailure authFailure(Object error) {
     );
   }
   return OtpFailure(switch (code) {
+    'email_address_not_authorized' => 'خدمة البريد في المتجر لا تسمح بإرسال رابط التأكيد إلى هذا العنوان. تواصل مع إدارة المتجر.',
+    'email_address_invalid' => 'لم تقبل خدمة التسجيل عنوان البريد الإلكتروني. راجع العنوان أو استخدم بريداً آخر.',
+    'captcha_failed' =>
+      'تعذّر التحقق من الطلب. تواصل مع إدارة المتجر لتفعيل اختبار التحقق.',
+    'validation_failed' =>
+      'رفضت خدمة الحسابات بيانات الطلب. راجع البريد وكلمة المرور.',
+    'bad_json' => 'تعذّر قراءة طلب الحساب. حدّث الصفحة وحاول مجدداً.',
+    'user_already_exists' ||
+    'email_exists' => 'جرّب تسجيل الدخول أو استعادة كلمة المرور لهذا البريد.',
+    'signup_disabled' => 'إنشاء الحسابات غير متاح حالياً.',
     'invalid_credentials' => 'البريد الإلكتروني أو كلمة المرور غير صحيحة.',
     'email_not_confirmed' => 'يرجى تأكيد بريدك الإلكتروني أولاً.',
     'email_provider_disabled' ||
@@ -272,6 +335,10 @@ OtpFailure authFailure(Object error) {
     'otp_disabled' => 'الرمز غير صحيح أو انتهت صلاحيته. اطلب رمزاً جديداً.',
     'same_password' => 'اختر كلمة مرور مختلفة عن السابقة.',
     'weak_password' => 'اختر كلمة مرور أقوى.',
+    _ when code != null && RegExp(r'^[a-z][a-z0-9_]{2,55}$').hasMatch(code) =>
+      'تعذّر إكمال الطلب. أرسل رمز الخطأ لإدارة المتجر ($code).',
+    _ when status == 400 =>
+      'رفضت خدمة الحسابات الطلب (400). تواصل مع إدارة المتجر.',
     _ => 'تعذّر إكمال العملية. تحقق من البيانات وحاول مجدداً.',
   });
 }

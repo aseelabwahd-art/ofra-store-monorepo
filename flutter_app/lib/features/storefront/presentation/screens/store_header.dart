@@ -45,6 +45,7 @@ extension _Header on _StorefrontHomeScreenState {
     String title,
     Color fg,
     Color bg,
+    String currencyCode,
   ) {
     final s = bundle.settings;
     final custom = _asMap(_asMap(s['social_links'])['__header_custom']);
@@ -159,7 +160,7 @@ extension _Header on _StorefrontHomeScreenState {
       ),
       'currency': button(
         'currency',
-        ref.watch(currencyProvider).code,
+        currencyCode,
         Icons.currency_exchange,
         () => _currency(),
       ),

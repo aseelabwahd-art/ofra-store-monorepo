@@ -4,6 +4,42 @@ import 'package:ofra_store_app/features/storefront/data/store_catalog.dart';
 import 'package:ofra_store_app/features/storefront/data/storefront_repository.dart';
 
 void main() {
+  test('bulk badge, tag and direct links work together in a branch', () {
+    const catalog = StorefrontBundle(
+      sections: [
+        {'id': 'root'},
+        {
+          'id': 'dry',
+          'parent_id': 'root',
+          'filter_rule': 'by_tag',
+          'filter_value': 'جافة',
+        },
+      ],
+    );
+    final rows = <StoreRow>[
+      {'id': 'a', 'badge_text': 'جَافَّة'},
+      {
+        'id': 'b',
+        'tags': ['جافة'],
+      },
+      {
+        'id': 'c',
+        'home_section_ids': ['dry'],
+      },
+      {
+        'id': 'd',
+        'tags': ['دهنية'],
+      },
+    ];
+    for (final section in catalog.sections) {
+      expect(catalog.selectProducts(rows, 'section', section).map(rowId), [
+        'a',
+        'b',
+        'c',
+      ]);
+    }
+  });
+
   test('display priority, translated modes and explicit directions', () {
     expect(
       resolveLayout([

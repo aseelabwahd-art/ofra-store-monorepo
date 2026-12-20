@@ -6,6 +6,7 @@ import 'package:flutter_svg/flutter_svg.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../../../core/constants/api_constants.dart';
+import '../../../auth/data/account_profile.dart';
 import '../../../auth/presentation/screens/phone_otp_screen.dart';
 import '../../../products/data/product_model.dart';
 import '../../../products/presentation/screens/catalog_screen.dart';
@@ -18,6 +19,8 @@ import 'dart:convert';
 import '../../data/store_catalog.dart';
 import '../../../../core/sync/store_layout.dart';
 import '../../data/store_read.dart';
+import '../../data/store_session.dart';
+import '../../data/store_listing.dart';
 import '../../data/store_signals.dart';
 import '../../../products/presentation/screens/product_card.dart';
 import '../../data/updates.dart'
@@ -57,54 +60,56 @@ class StorefrontHomeScreen extends ConsumerStatefulWidget {
 }
 
 class _StorefrontHomeScreenState extends ConsumerState<StorefrontHomeScreen> {
-  late final StorefrontRepository _repo =
-      widget.repository ??
-      StorefrontRepository(ref.read(dioProvider), direct: true);
-  late final VoidCallback _stopUpdates;
+  StoreSession get _session =>
+      ref.read(storeSessionProvider(widget.repository));
+  VoidCallback? _stopUpdates;
+  final _requests = CancelToken(); // Route-local searches only.
   StoreSignals? _signals;
   Timer? _pendingChange;
-  bool _syncing = false;
-  bool _dirty = false;
+  bool _signalsStarted = false;
+  Future<void>? _refreshTask;
+  bool get _refreshing => _refreshTask != null;
+  StorefrontBundle? get _bundle => _session.bundle.value;
+  ValueNotifier<StorefrontBundle?> get _activeBundle => _session.bundle;
 
   void _changed() {
     if (!mounted) return;
-    _dirty = true;
-    _pendingChange?.cancel();
-    _pendingChange = Timer(const Duration(milliseconds: 100), _sync);
+    _pendingChange ??= Timer(const Duration(milliseconds: 900), () {
+      _pendingChange = null;
+      if (_refreshing || _session.busy) {
+        _changed();
+        return;
+      }
+      unawaited(_refresh(force: true));
+    });
   }
 
-  Future<void> _sync() async {
-    if (_syncing || !_dirty || !mounted) return;
-    _syncing = true;
-    _dirty = false;
-    try {
-      final previous = _future;
-      final bundle = await _repo.loadBundle();
-      if (!mounted || previous != _future) return;
-      setState(() {
-        _chips.clear();
-        _branches.clear();
-        _resetListing();
-        _future = Future.value(bundle);
-      });
-    } catch (error) {
-      if (mounted) _error(error);
-    } finally {
-      _syncing = false;
-      if (_dirty && mounted) _changed();
-    }
-  }
-
-  Future<List<_Row>>? _listing;
-  CancelToken _requests = CancelToken();
-  void _resetListing() {
-    _requests.cancel();
-    _requests = CancelToken();
-    _listing = null;
+  Future<void> _refresh({bool force = false, bool manual = false}) {
+    final pending = _refreshTask;
+    if (pending != null) return pending;
+    final task = _session.refresh(force: force).whenComplete(() {
+      if (!mounted) return;
+      setState(() => _refreshTask = null);
+      if (manual &&
+          _bundle != null &&
+          (_session.bundleError != null || _session.listingError != null)) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              english
+                  ? 'Refresh incomplete. Showing saved data.'
+                  : 'تعذّر إكمال التحديث. نعرض آخر بيانات متاحة.',
+            ),
+          ),
+        );
+      }
+    });
+    _refreshTask = task;
+    if (manual) setState(() {});
+    return task;
   }
 
   final _branches = <String, _Row>{};
-  final _activeBundle = ValueNotifier<StorefrontBundle?>(null);
   Map<String, dynamic> _controls = const {};
 
   void _selectBranch(String id, _Row branch, bool selected) {
@@ -130,29 +135,21 @@ class _StorefrontHomeScreenState extends ConsumerState<StorefrontHomeScreen> {
     });
   }
 
-  void _reload() {
-    if (!mounted) return;
-    setState(() {
-      _chips.clear();
-      _branches.clear();
-      _resetListing();
-      _future = _repo.loadBundle();
-    });
+  Future<void> _reload() {
+    _pendingChange?.cancel();
+    _pendingChange = null;
+    return _refresh(force: true, manual: true);
   }
 
-  late Future<StorefrontBundle> _future;
-
-  late Widget _mobileBar;
   bool english = false;
   final scroll = ScrollController();
   final sectionKeys = <String, GlobalKey>{};
   @override
   void dispose() {
     _requests.cancel();
-    _stopUpdates();
+    _stopUpdates?.call();
     _signals?.dispose();
     _pendingChange?.cancel();
-    _activeBundle.dispose();
     scroll.dispose();
     super.dispose();
   }
@@ -162,8 +159,10 @@ class _StorefrontHomeScreenState extends ConsumerState<StorefrontHomeScreen> {
   @override
   void initState() {
     super.initState();
-    _stopUpdates = watchStore(_changed);
-    _future = _repo.loadBundle();
+    _stopUpdates = watchStore(_changed, () {
+      if (_session.stale) _changed();
+    });
+    unawaited(_refresh());
     if (widget.openAccount) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) _account();
@@ -225,11 +224,9 @@ class _StorefrontHomeScreenState extends ConsumerState<StorefrontHomeScreen> {
   Widget build(BuildContext context) {
     return Directionality(
       textDirection: english ? TextDirection.ltr : TextDirection.rtl,
-      child: FutureBuilder<StorefrontBundle>(
-        future: _future,
-        builder: (context, snapshot) {
-          if (snapshot.connectionState == ConnectionState.waiting &&
-              !snapshot.hasData) {
+      child: Builder(
+        builder: (context) {
+          if (_refreshing && _bundle == null) {
             return const Scaffold(
               backgroundColor: Color(0xFFF8F7F4),
               body: Center(
@@ -238,15 +235,15 @@ class _StorefrontHomeScreenState extends ConsumerState<StorefrontHomeScreen> {
             );
           }
 
-          if (snapshot.hasError) {
+          if (_session.bundleError != null && _bundle == null) {
             return Scaffold(
               body: Center(
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Text('تعذّر تحميل الواجهة\n${snapshot.error}'),
+                    Text('تعذّر تحميل الواجهة\n${_session.bundleError}'),
                     ElevatedButton(
-                      onPressed: () => _reload(),
+                      onPressed: _reload,
                       child: const Text('إعادة المحاولة'),
                     ),
                   ],
@@ -254,7 +251,7 @@ class _StorefrontHomeScreenState extends ConsumerState<StorefrontHomeScreen> {
               ),
             );
           }
-          final bundle = snapshot.data ?? const StorefrontBundle();
+          final bundle = _bundle ?? const StorefrontBundle();
           final settings = bundle.settings;
           final social = _asMap(
             settings['social_links'] ?? settings['contacts_and_social'],
@@ -262,17 +259,22 @@ class _StorefrontHomeScreenState extends ConsumerState<StorefrontHomeScreen> {
           final btnCtrls = _asMap(social['__button_controls']);
 
           final appearance = _asMap(social['__storefront']);
-          _controls = {...settings, ...btnCtrls};
-          if (_activeBundle.value != bundle) {
+          _controls = {
+            ...settings,
+            ...btnCtrls,
+            for (final entry in _asMap(
+              social['__quick_cart_card_custom'],
+            ).entries)
+              'quick_${entry.key}': entry.value,
+          };
+          if (!_signalsStarted &&
+              widget.repository == null &&
+              _bundle != null) {
+            _signalsStarted = true;
             WidgetsBinding.instance.addPostFrameCallback((_) {
               if (!mounted) return;
-              _activeBundle.value = bundle;
-              if (_signals == null &&
-                  widget.repository == null &&
-                  snapshot.hasData) {
-                _signals = StoreSignals(_changed);
-                unawaited(_signals!.start());
-              }
+              _signals ??= StoreSignals(_changed);
+              unawaited(_signals!.start());
             });
           }
           final storeTitle = _text(settings, [
@@ -350,8 +352,8 @@ class _StorefrontHomeScreenState extends ConsumerState<StorefrontHomeScreen> {
             storeTitle,
             primaryColor,
             secondaryColor,
+            ref.watch(currencyProvider).code,
           );
-          _mobileBar = controls.bar;
           return Scaffold(
             bottomNavigationBar: controls.bar,
             backgroundColor: bgColor,
@@ -382,80 +384,77 @@ class _StorefrontHomeScreenState extends ConsumerState<StorefrontHomeScreen> {
                     top: false,
                     child: RefreshIndicator(
                       color: primaryColor,
-                      onRefresh: () async {
-                        _reload();
-                        await _future.then<void>(
-                          (_) {},
-                          onError: (Object e, StackTrace st) =>
-                              debugPrint("$e\n$st"),
-                        );
-                      },
+                      onRefresh: _reload,
                       child: SingleChildScrollView(
                         controller: scroll,
                         physics: const AlwaysScrollableScrollPhysics(),
-                        child: Padding(
-                          padding: const EdgeInsets.all(16),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
-                              Align(
-                                alignment: AlignmentDirectional.centerEnd,
-                                child: TextButton.icon(
-                                  onPressed: _changed,
-                                  icon: const Icon(Icons.refresh, size: 18),
-                                  label: Text(english ? 'Refresh' : 'تحديث'),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            for (final b in banners.where(
+                              (b) => _section(b).isEmpty,
+                            ))
+                              banner(b),
+                            Align(
+                              alignment: AlignmentDirectional.centerEnd,
+                              child: TextButton.icon(
+                                onPressed: _refreshing ? null : _reload,
+                                icon: _refreshing
+                                    ? const SizedBox.square(
+                                        dimension: 18,
+                                        child: CircularProgressIndicator(
+                                          strokeWidth: 2,
+                                        ),
+                                      )
+                                    : const Icon(Icons.refresh, size: 18),
+                                label: Text(english ? 'Refresh' : 'تحديث'),
+                              ),
+                            ),
+                            for (final b in orphan)
+                              Text(
+                                'تعذّر ربط البانر ${b['id']} بالقسم ${_section(b)}',
+                              ),
+                            if (bundle.brands.isNotEmpty &&
+                                appearance['brand_visible'] != false)
+                              _group(
+                                bundle,
+                                bundle.brands,
+                                appearance,
+                                'brand',
+                              ),
+                            if (bundle.children('').isNotEmpty &&
+                                appearance['category_visible'] != false)
+                              _group(
+                                bundle,
+                                bundle.children(''),
+                                appearance,
+                                'category',
+                              ),
+                            for (final sec in bundle.sections)
+                              if (parentOf(sec).isEmpty)
+                                _sectionCard(bundle, sec, banner),
+                            const SizedBox(height: 12),
+                            ElevatedButton.icon(
+                              onPressed: _openCatalog,
+                              icon: const Icon(Icons.grid_view),
+                              label: Text(
+                                english ? 'All products' : 'كل المنتجات',
+                                style: TextStyle(
+                                  fontFamily: fontFamily.isNotEmpty
+                                      ? fontFamily
+                                      : null,
                                 ),
                               ),
-                              for (final b in banners.where(
-                                (b) => _section(b).isEmpty,
-                              ))
-                                banner(b),
-                              for (final b in orphan)
-                                Text(
-                                  'تعذّر ربط البانر ${b['id']} بالقسم ${_section(b)}',
-                                ),
-                              if (bundle.brands.isNotEmpty &&
-                                  appearance['brand_visible'] != false)
-                                _group(
-                                  bundle,
-                                  bundle.brands,
-                                  appearance,
-                                  'brand',
-                                ),
-                              if (bundle.children('').isNotEmpty &&
-                                  appearance['category_visible'] != false)
-                                _group(
-                                  bundle,
-                                  bundle.children(''),
-                                  appearance,
-                                  'category',
-                                ),
-                              for (final sec in bundle.sections)
-                                if (parentOf(sec).isEmpty)
-                                  _sectionCard(bundle, sec, banner),
-                              const SizedBox(height: 12),
-                              ElevatedButton.icon(
-                                onPressed: _openCatalog,
-                                icon: const Icon(Icons.grid_view),
-                                label: Text(
-                                  english ? 'All products' : 'كل المنتجات',
-                                  style: TextStyle(
-                                    fontFamily: fontFamily.isNotEmpty
-                                        ? fontFamily
-                                        : null,
-                                  ),
-                                ),
-                                style: ElevatedButton.styleFrom(
-                                  backgroundColor: buttonBgColor,
-                                  foregroundColor: buttonFgColor,
-                                  padding: const EdgeInsets.symmetric(
-                                    vertical: 14,
-                                  ),
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: buttonBgColor,
+                                foregroundColor: buttonFgColor,
+                                padding: const EdgeInsets.symmetric(
+                                  vertical: 14,
                                 ),
                               ),
-                              _footer(bundle),
-                            ],
-                          ),
+                            ),
+                            _footer(bundle),
+                          ],
                         ),
                       ),
                     ),

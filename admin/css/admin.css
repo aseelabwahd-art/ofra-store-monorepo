@@ -358,8 +358,48 @@ th {
 
 .footer-preview-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr));
     gap: 16px;
+    overflow-wrap: anywhere;
+    line-height: 1.5;
+}
+
+.footer-preview-links {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.footer-preview-links svg {
+    flex: none;
+    width: 18px;
+    height: 18px;
+}
+
+.footer-preview-newsletter {
+    border-top: 1px solid rgba(198, 161, 91, .35);
+    margin-top: 16px;
+    padding-top: 16px;
+    text-align: center;
+    font-size: 12.5px;
+    overflow-wrap: anywhere;
+}
+
+.footer-preview-field {
+    display: flex;
+    justify-content: space-between;
+    background: white;
+    color: #333;
+    max-width: 420px;
+    margin: 8px auto 12px;
+    border-radius: 10px;
+    padding: 4px 12px;
+    align-items: center;
+}
+
+.footer-preview-field strong {
+    border-radius: 8px;
+    padding: 8px 12px;
 }
 
 .footer-icon-btn {
@@ -372,7 +412,7 @@ th {
     text-decoration: none;
     font-size: 12px;
     font-weight: 700;
-    margin: 3px;
+    max-width: 100%;
 }
 
 .social-icon-link {
@@ -383,7 +423,6 @@ th {
     height: 34px;
     border-radius: 9px;
     border: 1px solid rgba(198, 161, 91, .45);
-    margin-left: 6px;
 }
 
 .admin-modal-backdrop {

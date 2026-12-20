@@ -1,6 +1,12 @@
 import '../models/auth_user.dart';
 
 abstract class AuthRepository {
+  Future<AuthUser?> signUp({
+    required String name,
+    required String phone,
+    required String email,
+    required String password,
+  });
   Future<AuthUser> signInWithPassword(String email, String password);
   Future<void> sendRecoveryCode(String email);
   Future<void> verifyRecoveryCode(String email, String code);

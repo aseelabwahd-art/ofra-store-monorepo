@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:ui' show PointerDeviceKind;
 
 import 'package:dio/dio.dart';
@@ -12,6 +13,11 @@ import 'package:ofra_store_app/features/auth/data/datasources/auth_remote_dataso
 import 'package:ofra_store_app/features/products/presentation/viewmodels/products_viewmodel.dart';
 import 'package:ofra_store_app/features/products/data/product_model.dart';
 import 'package:ofra_store_app/features/storefront/presentation/screens/storefront_home_screen.dart';
+
+import 'package:ofra_store_app/features/auth/domain/models/auth_user.dart';
+import 'package:ofra_store_app/features/auth/domain/repositories/auth_repository.dart';
+import 'package:ofra_store_app/features/auth/presentation/viewmodels/auth_viewmodel.dart';
+import 'package:ofra_store_app/features/checkout/presentation/screens/checkout_screen.dart';
 
 import 'storefront_test.dart' show fixture;
 
@@ -49,7 +55,140 @@ Dio client(dynamic Function(RequestOptions) response) {
   return dio;
 }
 
+class _Account extends Fake implements AuthRepository {
+  final saved = Completer<AuthUser?>();
+  final changes = StreamController<AuthUser?>.broadcast(sync: true);
+  @override
+  Stream<AuthUser?> get sessionChanges => changes.stream;
+  @override
+  Future<AuthUser?> getSavedSession() => saved.future;
+  @override
+  Future<String> accountToken() async => 'test-token';
+  @override
+  void cancelRecovery() {}
+}
+
 void main() {
+  testWidgets(
+    'checkout prefills restored contact and submits the edited values',
+    (t) async {
+      await t.binding.setSurfaceSize(const Size(397, 509));
+      addTearDown(() => t.binding.setSurfaceSize(null));
+      final account = _Account();
+      addTearDown(account.changes.close);
+      Map? submitted;
+      final dio = client((r) {
+        if (r.uri.path == '/api/orders') {
+          submitted = r.data;
+          return {
+            'ok': true,
+            'order': {'order_number': 'ORD-1', 'total_amount': 1600},
+          };
+        }
+        expect(r.uri.path, isNot(contains('ofra_my_account')));
+        return [];
+      });
+      final scope = ProviderContainer(
+        overrides: [
+          authRepositoryProvider.overrideWithValue(account),
+          dioProvider.overrideWithValue(dio),
+        ],
+      );
+      addTearDown(scope.dispose);
+      final product = ProductModel.fromJson({
+        'id': 'p',
+        'name_ar': 'Item',
+        'stock_quantity': 3,
+        'base_price': 100,
+      });
+      scope.read(cartProvider.notifier).addItem(product);
+      await t.pumpWidget(
+        UncontrolledProviderScope(
+          container: scope,
+          child: const MaterialApp(home: CheckoutScreen()),
+        ),
+      );
+      await t.pumpAndSettle();
+      final fields = find.byType(TextField);
+      String value(int i) => t.widget<TextField>(fields.at(i)).controller!.text;
+      expect(value(0), isEmpty);
+      account.saved.complete(
+        const AuthUser(
+          id: 'a',
+          name: 'Customer',
+          contactPhone: '+967777000000',
+        ),
+      );
+      await t.pumpAndSettle();
+      expect(value(0), 'Customer');
+      expect(value(1), '+967777000000');
+      await t.enterText(fields.first, 'Recipient');
+      await t.enterText(fields.at(1), '777000001');
+      scope.read(cartProvider.notifier).addItem(product);
+      await t.pumpAndSettle();
+      expect(value(0), 'Recipient');
+      expect(value(1), '777000001');
+      expect(
+        await scope.read(checkoutViewModelProvider.notifier).submitOrder(),
+        isTrue,
+      );
+      expect(submitted!['customer_name'], 'Recipient');
+      expect(submitted!['customer_phone'], '777000001');
+      expect(scope.read(authViewModelProvider).user!.name, 'Customer');
+    },
+  );
+
+  test(
+    'verified profile selects default address and protects edits and logout',
+    () async {
+      final account = _Account();
+      addTearDown(account.changes.close);
+      final dio = client((r) {
+        expect(r.headers['Authorization'], 'Bearer test-token');
+        return {
+          'ok': true,
+          'full_name': 'Saved',
+          'addresses': [
+            {'full_address': 'Old', 'governorate': 'صنعاء'},
+            {
+              'full_address': 'Default',
+              'governorate': 'عدن',
+              'is_default': true,
+            },
+          ],
+        };
+      });
+      final scope = ProviderContainer(
+        overrides: [
+          authRepositoryProvider.overrideWithValue(account),
+          dioProvider.overrideWithValue(dio),
+        ],
+      );
+      addTearDown(scope.dispose);
+      final vm = scope.read(checkoutViewModelProvider.notifier);
+      CheckoutState draft() => scope.read(checkoutViewModelProvider);
+      vm.setCustomerName('Manual');
+      account.saved.complete(const AuthUser(id: 'u', phone: '967777000000'));
+      await pumpEventQueue();
+      expect(draft().customerName, 'Manual');
+      expect(draft().phone, '967777000000');
+      expect(draft().addressDetails, 'Default');
+      expect(draft().governorate, 'عدن');
+      expect(draft().paymentMethod, 'transfer_wallet');
+      vm.resetAfterSuccess();
+      vm.setAddressDetails('My address');
+      await pumpEventQueue();
+      expect(draft().customerName, 'Saved');
+      expect(draft().addressDetails, 'My address');
+      vm.resetAfterSuccess();
+      account.changes.add(null);
+      await pumpEventQueue();
+      expect(draft().customerName, isEmpty);
+      expect(draft().phone, isEmpty);
+      expect(draft().addressDetails, isEmpty);
+    },
+  );
+
   test(
     'Transfer blocks missing and failed uploads, reuses URL after 400',
     () async {

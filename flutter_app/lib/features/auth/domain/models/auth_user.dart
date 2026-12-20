@@ -1,5 +1,7 @@
 class AuthUser {
   final String? id;
+  // Profile data is not a verified OTP identity.
+  final String? name, contactPhone;
   final String? phone;
   final String? email;
   final bool isGuest;
@@ -8,6 +10,8 @@ class AuthUser {
 
   const AuthUser({
     this.id,
+    this.name,
+    this.contactPhone,
     this.phone,
     this.email,
     this.isGuest = false,
@@ -19,6 +23,8 @@ class AuthUser {
 
   Map<String, dynamic> toJson() => {
     'id': id,
+    'name': name,
+    'contactPhone': contactPhone,
     'phone': phone,
     'email': email,
     'isGuest': isGuest,
@@ -28,6 +34,8 @@ class AuthUser {
 
   factory AuthUser.fromJson(Map<String, dynamic> json) => AuthUser(
     id: json['id']?.toString(),
+    name: json['name']?.toString(),
+    contactPhone: json['contactPhone']?.toString(),
     phone: json['phone']?.toString(),
     email: json['email']?.toString(),
     isGuest: json['isGuest'] == true,

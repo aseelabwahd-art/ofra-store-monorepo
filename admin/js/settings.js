@@ -194,17 +194,30 @@ function renderAnnouncementItems() {
   `).join('');
 }
 
+function footerWebUrl(value) {
+    const text = String(value || '').trim();
+    if (!text) return '';
+    try {
+        const url = new URL(/^[a-z][a-z0-9+.-]*:/i.test(text) ? text : 'https://' + text.replace(/^\/\//,''));
+        return ['https:', 'http:'].includes(url.protocol) ? url.href : '';
+    } catch { return ''; }
+}
+
 function buildChannelHref(ch) {
     const val = (ch.value || '').trim();
     if (!val) return '#';
-    if (ch.type === 'phone') return `tel:${val.replace(/[^+\d]/g, '')}`;
-    if (ch.type === 'whatsapp') return `https://wa.me/${val.replace(/[^\d]/g, '')}`;
-    if (ch.type === 'email') return `mailto:${val}`;
+    if (ch.type === 'phone') return /^tel:/i.test(val) ? val : `tel:${val.replace(/[^+\d]/g, '')}`;
+    if (ch.type === 'whatsapp') {
+        if (/^[+0-9().\s-]+$/.test(val)) return 'https://wa.me/' + val.replace(/\D/g,'').replace(/^00/,'');
+        const url = footerWebUrl(val);
+        return url && /(^|\.)(wa\.me|whatsapp\.com)$/i.test(new URL(url).hostname) ? url : '#';
+    }
+    if (ch.type === 'email') return /^mailto:/i.test(val) ? val : `mailto:${val}`;
     if (ch.type === 'location') {
-        if (val.startsWith('http://') || val.startsWith('https://')) return val;
+        if (/^https?:\/\//i.test(val)) return footerWebUrl(val) || '#';
         return `https://maps.google.com/?q=${encodeURIComponent(val)}`;
     }
-    return val;
+    return footerWebUrl(val) || '#';
 }
 
 function addCustomerChannel() {
@@ -250,12 +263,20 @@ function renderFooterPreview() {
     const fg = document.getElementById('s_footer_text_color')?.value.trim() || '#FFFFFF';
     const nameAr = document.getElementById('s_store_name_ar')?.value.trim() || 'أوفرا ستور';
     const iconUrl = document.getElementById('s_footer_store_icon_url')?.value.trim() || document.getElementById('s_logo_url')?.value.trim() || '';
-    const aboutAr = document.getElementById('s_footer_about_ar')?.value.trim() || '';
+    const aboutAr = document.getElementById('s_footer_about_ar')?.value.trim() || document.getElementById('s_store_description_ar')?.value.trim() || '';
+    const subscribe = document.getElementById('ofra_subscribe')?.value.trim() || 'اشترك في النشرة البريدية';
     const addressAr = document.getElementById('s_address_ar')?.value.trim() || '';
     const mapUrl = document.getElementById('s_location_map_url')?.value.trim() || '';
     const email = document.getElementById('s_contact_email')?.value.trim() || '';
 
-    const extraChannels = [...customerChannels];
+    const channelNames = {phone:'الهاتف', whatsapp:'واتساب', email:'البريد', location:'الموقع'};
+    const seen = new Set();
+    const extraChannels = customerChannels.filter(ch => {
+        const href = buildChannelHref(ch);
+        if (href === '#' || seen.has(href)) return false;
+        seen.add(href);
+        return true;
+    }).map(ch => ({...ch, label: ch.label && ch.label !== ch.type ? ch.label : channelNames[ch.type] || ch.type}));
     if (email && !extraChannels.some(c => c.type === 'email')) {
         extraChannels.push({ id: 'auto_email', type: 'email', label: 'مراسلة المتجر', value: email });
     }
@@ -270,7 +291,7 @@ function renderFooterPreview() {
         { key: 'snapchat', name: 'Snapchat', url: document.getElementById('soc_snapchat')?.value.trim() },
         { key: 'youtube', name: 'YouTube', url: document.getElementById('soc_youtube')?.value.trim() },
         { key: 'x', name: 'X', url: document.getElementById('soc_x')?.value.trim() },
-    ].filter(s => s.url);
+    ].map(s => ({...s,url:footerWebUrl(s.url)})).filter(s => s.url);
 
     const footerPolicies = allPolicies.filter(p => p.is_active !== false && p.show_in_footer !== false);
 
@@ -285,31 +306,44 @@ function renderFooterPreview() {
           ${safeIcon ? `<img src="${escapeHtml(safeIcon)}" alt="" style="width:32px;height:32px;object-fit:contain;border-radius:6px;background:#fff;padding:2px" />` : ''}
           <strong>${escapeHtml(nameAr)}</strong>
         </div>
-        <div style="font-size:12.5px;opacity:.88">${escapeHtml(aboutAr || 'معلومات المتجر ونبذة عن العلامة التجارية.')}</div>
+        <div style="font-size:12.5px;opacity:.88;white-space:pre-line">${escapeHtml(aboutAr)}</div>
       </div>
-      <div>
+      <div ${footerPolicies.length ? '' : 'hidden'}>
         <strong style="display:block;margin-bottom:6px">السياسات</strong>
-        ${footerPolicies.length ? footerPolicies.map(p => `<div style="font-size:12.5px;margin-bottom:4px">• ${escapeHtml(p.title_ar)}</div>`).join('') : '<div style="font-size:12px;opacity:.7">لا توجد سياسات مفعلة للفوتر</div>'}
+        ${footerPolicies.map(p => `<div style="font-size:12.5px;margin-bottom:4px">• ${escapeHtml(p.title_ar)}</div>`).join('')}
       </div>
-      <div>
+      <div ${extraChannels.length ? '' : 'hidden'}>
         <strong style="display:block;margin-bottom:6px">خدمة العملاء</strong>
-        ${extraChannels.length ? extraChannels.map(ch => `
+        <div class="footer-preview-links">
+        ${extraChannels.map(ch => `
           <a class="footer-icon-btn" style="color:${escapeHtml(fg)}" href="${escapeHtml(buildChannelHref(ch))}" target="_blank" rel="noopener">
             ${CHANNEL_SVGS[ch.type] || ''}
             <span>${escapeHtml(ch.label)}</span>
           </a>
-        `).join('') : '<div style="font-size:12px;opacity:.7">أضف أرقام الهاتف والواتساب والبريد والموقع</div>'}
+        `).join('')}
+        </div>
       </div>
-      <div>
+      <div ${socials.length ? '' : 'hidden'}>
         <strong style="display:block;margin-bottom:6px">تابعنا</strong>
-        ${socials.length ? socials.map(s => `
+        <div class="footer-preview-links">
+        ${socials.map(s => `
           <a class="social-icon-link" style="color:${escapeHtml(fg)}" href="${escapeHtml(s.url)}" target="_blank" rel="noopener" title="${escapeHtml(s.name)}">
             ${SOCIAL_SVGS[s.key] || escapeHtml(s.name)}
           </a>
-        `).join('') : '<div style="font-size:12px;opacity:.7">أدخل روابط التواصل الاجتماعي</div>'}
+        `).join('')}
+        </div>
       </div>
     </div>
+    <div class="footer-preview-newsletter">
+      <div>${escapeHtml(subscribe)}</div>
+      <div class="footer-preview-field"><span>البريد الإلكتروني</span><strong>اشتراك</strong></div>
+      <div>جميع الحقوق محفوظة © ${escapeHtml(nameAr)}</div>
+    </div>
   `;
+    const button = box.querySelector('.footer-preview-field strong');
+    button.style.backgroundColor = document.getElementById('s_ctrl_subscribe_bg')?.value.trim() || '#111111';
+    button.style.color = document.getElementById('s_ctrl_subscribe_text')?.value.trim() || '#FFFFFF';
+    button.style.fontFamily = document.getElementById('s_ctrl_subscribe_font')?.value.trim() || 'inherit';
 }
 
 async function loadStoreSettings() {
@@ -347,12 +381,11 @@ async function loadStoreSettings() {
         if (typeof hydratePaymentAccounts === 'function') hydratePaymentAccounts(row.payment_accounts);
 
         const soc = (row.social_links && typeof row.social_links === 'object') ? row.social_links : {};
-        if (document.getElementById('soc_facebook')) document.getElementById('soc_facebook').value = soc.facebook || '';
-        if (document.getElementById('soc_instagram')) document.getElementById('soc_instagram').value = soc.instagram || '';
-        if (document.getElementById('soc_tiktok')) document.getElementById('soc_tiktok').value = soc.tiktok || '';
-        if (document.getElementById('soc_snapchat')) document.getElementById('soc_snapchat').value = soc.snapchat || '';
-        if (document.getElementById('soc_youtube')) document.getElementById('soc_youtube').value = soc.youtube || '';
-        if (document.getElementById('soc_x')) document.getElementById('soc_x').value = soc.x || soc.twitter || '';
+        for (const key of ['facebook','instagram','tiktok','snapchat','youtube','x']) {
+            const field = document.getElementById('soc_' + key);
+            const raw = soc[key] ?? (key === 'x' ? soc.twitter : null);
+            if (field) field.value = typeof raw === 'object' ? raw?.url || raw?.link || '' : raw || '';
+        }
 
         for (const [key, fallback] of Object.entries(appearanceDefaults)) {
             document.getElementById('ofra_' + key).value = String(normalizedAppearance(soc.__storefront ?? {})[key] ?? fallback);
@@ -362,9 +395,9 @@ async function loadStoreSettings() {
         window.dispatchEvent(new Event('ofra-header-loaded'));
 
         customerChannels = Array.isArray(row.customer_service_channels) ? row.customer_service_channels : [];
-        if (!customerChannels.length) {
-            if (row.contact_whatsapp) customerChannels.push({ id: 'init_wa', type: 'whatsapp', label: 'واتساب', value: row.contact_whatsapp });
-            if (row.contact_phone) customerChannels.push({ id: 'init_ph', type: 'phone', label: 'هاتف', value: row.contact_phone });
+        {
+            if (row.contact_whatsapp && !customerChannels.some(c=>c.type==='whatsapp')) customerChannels.push({ id: 'init_wa', type: 'whatsapp', label: 'واتساب', value: row.contact_whatsapp });
+            if (row.contact_phone && !customerChannels.some(c=>c.type==='phone')) customerChannels.push({ id: 'init_ph', type: 'phone', label: 'هاتف', value: row.contact_phone });
         }
         renderCustomerChannels();
         renderFooterPreview();
@@ -403,7 +436,16 @@ async function saveStoreSettings() {
     const current = latest.data?.[0];
     if (!current) throw new Error('تعذر تحديث إعدادات المتجر');
     const social = Array.isArray(current.social_links) ? { items: current.social_links } : current.social_links;
-    const socialLinksWithControls = { ...social, ...baseSocialLinks };
+    const socialLinksWithControls = { ...social };
+    for (const [key, value] of Object.entries(baseSocialLinks)) {
+        const previous = social?.[key];
+        if (previous && typeof previous === 'object' && !Array.isArray(previous)) {
+            const property = 'url' in previous ? 'url' : 'link';
+            socialLinksWithControls[key] = {...previous, [property]:value};
+        } else {
+            socialLinksWithControls[key] = value;
+        }
+    }
     socialLinksWithControls.__storefront = {
         ...current.social_links?.__storefront, subscribe:document.getElementById('ofra_subscribe').value.trim()
     };

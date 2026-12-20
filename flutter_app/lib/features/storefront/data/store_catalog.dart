@@ -59,6 +59,7 @@ const _categoryFields = [
   'product_categories',
 ];
 const _tagFields = [
+  'badge_text',
   'tags',
   'tag',
   'tag_ids',
@@ -126,14 +127,28 @@ Set<String> _productLinks(StoreRow product) => _fields(product, [
   'parent_category_id',
 ]);
 
+const _sectionFields = [
+  'home_section_ids',
+  'home_section_id',
+  'section_id',
+  'section_ids',
+];
+
 bool linked(StoreRow row, String id) =>
-    id.isNotEmpty &&
-    _fields(row, [
-      'home_section_ids',
-      'home_section_id',
-      'section_id',
-      'section_ids',
-    ]).contains(_key(id));
+    id.isNotEmpty && _fields(row, _sectionFields).contains(_key(id));
+
+// Reuse normalized fields across sections and child filters for one snapshot.
+class ProductIndex {
+  final _links = <StoreRow, Set<String>>{};
+  final _sections = <StoreRow, Set<String>>{};
+  final _identities = <StoreRow, Set<String>>{};
+
+  Set<String> links(StoreRow row) => _links[row] ??= _productLinks(row);
+  Set<String> sections(StoreRow row) =>
+      _sections[row] ??= _fields(row, _sectionFields);
+  Set<String> identities(StoreRow row) =>
+      _identities[row] ??= _fields(row, ['id', 'slug']);
+}
 
 extension StoreCatalog on StorefrontBundle {
   List<StoreRow> children(String id) {
@@ -206,16 +221,16 @@ extension StoreCatalog on StorefrontBundle {
     StoreRow row, {
     StoreRow? chip,
     Set<String> visited = const {},
+    ProductIndex? index,
   }) {
     final id = rowId(row);
     final active = products.where((p) => p['is_active'] != false);
     if (type == 'brand') {
       return active.where((p) => p['brand_id']?.toString() == id).toList();
     }
-    final links = <StoreRow, Set<String>>{};
+    final fields = index ?? ProductIndex();
     bool matches(StoreRow product, Set<String> keys) =>
-        keys.isNotEmpty &&
-        (links[product] ??= _productLinks(product)).any(keys.contains);
+        keys.isNotEmpty && fields.links(product).any(keys.contains);
     if (type == 'category') {
       final direct = _aliases(row);
       final children = _treeAliases(row, includeSelf: false);
@@ -249,13 +264,19 @@ extension StoreCatalog on StorefrontBundle {
           'section',
           sub,
           visited: {...visited, id},
+          index: fields,
         ).map(rowId),
       );
     }
     final explicit = _fields(row, ['product_ids', 'product_slugs']);
+    final sectionKey = _key(id);
     bool assigned(StoreRow p) =>
-        linked(p, id) || _fields(p, ['id', 'slug']).any(explicit.contains);
-    final hasDirect = active.any(assigned);
+        (id.isNotEmpty && fields.sections(p).contains(sectionKey)) ||
+        (explicit.isNotEmpty && fields.identities(p).any(explicit.contains));
+    final tagKeys = {
+      ..._tokens(row['tag_slug']),
+      if (rule == 'by_tag') ..._tokens(value),
+    };
     final chipIds = chip == null ? <String>{} : _treeAliases(chip);
     final selectedCategories = {
       ...catIds,
@@ -283,9 +304,14 @@ extension StoreCatalog on StorefrontBundle {
         }
       }
     }
+    if (parentOf(row).isNotEmpty) tagKeys.retainAll(branchKeys);
     final result = active.where((p) {
       final brand = p['brand_id']?.toString();
-      final direct = assigned(p);
+      final direct =
+          assigned(p) ||
+          matches(p, tagKeys) ||
+          brands.contains(brand) ||
+          matches(p, catIds);
       final match = switch (rule) {
         'by_category' =>
           direct ||
@@ -302,11 +328,9 @@ extension StoreCatalog on StorefrontBundle {
         _ =>
           direct ||
               childrenIds.contains(rowId(p)) ||
-              (parentOf(row).isNotEmpty && matches(p, branchKeys)) ||
-              ((!hasDirect || chip != null) &&
-                  (brands.contains(brand) || matches(p, catIds))),
+              (parentOf(row).isNotEmpty && matches(p, branchKeys)),
       };
-      return match && (chip == null || matches(p, chipIds));
+      return (direct || match) && (chip == null || matches(p, chipIds));
     }).toList();
     num metric(StoreRow p) =>
         num.tryParse(

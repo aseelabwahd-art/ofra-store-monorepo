@@ -28,6 +28,19 @@ class AuthRepositoryImpl implements AuthRepository {
   @override
   Stream<AuthUser?> get sessionChanges => _remote.sessionChanges;
   @override
+  Future<AuthUser?> signUp({
+    required String name,
+    required String phone,
+    required String email,
+    required String password,
+  }) => _remote.signUp(
+    name: name,
+    phone: phone,
+    email: email,
+    password: password,
+  );
+
+  @override
   Future<AuthUser> signInWithPassword(String email, String password) =>
       _remote.signInWithPassword(email, password);
   @override

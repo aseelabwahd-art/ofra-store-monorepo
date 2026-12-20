@@ -18,7 +18,9 @@ import 'features/storefront/presentation/screens/storefront_home_screen.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   final entry = Uri.base;
-  final callback = kIsWeb && entry.queryParameters['ofra_auth'] == 'google';
+  final callback =
+      kIsWeb &&
+      const {'google', 'signup'}.contains(entry.queryParameters['ofra_auth']);
   if (callback) cleanAuthReturn(entry);
   final sdk = await Supabase.initialize(
     url: storeReadUrl,

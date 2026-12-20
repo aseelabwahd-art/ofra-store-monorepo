@@ -11,7 +11,28 @@ extension _Navigation on _StorefrontHomeScreenState {
       return Column(
         children: [
           Expanded(child: builder(ctx)),
-          if (MediaQuery.viewInsetsOf(ctx).bottom == 0) _mobileBar,
+          if (MediaQuery.viewInsetsOf(ctx).bottom == 0)
+            ValueListenableBuilder<StorefrontBundle?>(
+              valueListenable: _activeBundle,
+              builder: (_, value, _) {
+                // Direct #account and OAuth returns can precede the first bundle.
+                final bundle = value ?? const StorefrontBundle();
+                final settings = bundle.settings;
+                return _header(
+                  bundle,
+                  '',
+                  _parseColor(
+                    settings['primary_color'] ?? settings['accent_color'],
+                    const Color(0xFFC6A15B),
+                  ),
+                  _parseColor(
+                    settings['secondary_color'] ?? settings['dark_color'],
+                    const Color(0xFF0D0D0F),
+                  ),
+                  ref.read(currencyProvider).code,
+                ).bar;
+              },
+            ),
         ],
       );
     },
@@ -191,8 +212,8 @@ extension _Navigation on _StorefrontHomeScreenState {
   // The public listing includes category_id and brand_id on each page.
   Future<List<ProductModel>> _products(String type, String value) async {
     final rows = type == 'search'
-        ? await _loadRows(search: value)
-        : await (_listing ??= _loadRows());
+        ? await loadStoreRows(ref.read(dioProvider), _requests, search: value)
+        : await _session.products();
     return rows
         .where(
           (r) =>
@@ -210,128 +231,18 @@ extension _Navigation on _StorefrontHomeScreenState {
         .toList();
   }
 
-  Future<List<_Row>> _loadRows({String search = ''}) async {
-    final items = <_Row>[];
-    final seen = <String>{};
-    final dio = ref.read(dioProvider);
-    final revision = DateTime.now().microsecondsSinceEpoch;
-    final token = _requests;
-    int? total;
-    for (var page = 1; ; page++) {
-      if (token.isCancelled) throw token.cancelError!;
-      final res = await dio.get(
-        ApiConstants.productsEndpoint,
-        cancelToken: token,
-        queryParameters: {
-          '_rev': revision,
-          'page': page,
-          'limit': 50,
-          if (search.isNotEmpty) 'search': search,
-        },
-      );
-      final data = res.data as Map;
-      if (data['ok'] != true) {
-        throw StateError(data['error']?.toString() ?? 'تعذر تحميل المنتجات');
-      }
-      final rows = data['items'] as List;
-      total ??= int.tryParse('${data['total']}');
-      var addedInPage = 0;
-      for (final row in rows.cast<_Row>()) {
-        final id = rowId(row);
-        if (id.isEmpty || !seen.add(id)) continue;
-        addedInPage++;
-        if (row['is_active'] != false) items.add({...row});
-      }
-      if (addedInPage == 0 ||
-          (total != null && seen.length >= total) ||
-          (total == null && rows.length < 50)) {
-        break;
-      }
-      if (page >= (total ?? 1000)) throw StateError('تعذر إكمال الصفحات');
-    }
-    if (search.isEmpty) {
-      final incomplete = items
-          .where(
-            (r) =>
-                r['id'] != null &&
-                (r['home_section_ids'] == null || r['tags'] == null),
-          )
-          .toList();
-      if (incomplete.isNotEmpty) {
-        await _attachSectionFields(dio, incomplete, token);
-      }
-    }
-    return items;
-  }
-
-  Future<void> _attachSectionFields(
-    Dio dio,
-    List<_Row> rows,
-    CancelToken token,
-  ) async {
-    const url = storeReadUrl;
-    const key = storeReadKey;
-    if (url.isEmpty || key.isEmpty) return;
-    final byId = {for (final r in rows) rowId(r): r};
-    var next = 0;
-    var stopped = false;
-    Future<void> worker() async {
-      while (!stopped && !token.isCancelled && next < rows.length) {
-        final ids = rows.skip(next).take(30).map(rowId).join(',');
-        next += 30;
-        try {
-          final response = await dio.get<List<dynamic>>(
-            '$url/rest/v1/products',
-            cancelToken: token,
-            options: Options(
-              headers: {
-                'apikey': key,
-                if (!key.startsWith('sb_publishable_'))
-                  'Authorization': 'Bearer $key',
-              },
-            ),
-            queryParameters: {
-              'select':
-                  'id,category_id,brand_id,variants,gallery_images,description_images,tags,home_section_ids,sales_count,views_count,created_at,manage_stock,tag_slug,ofra_rev_${DateTime.now().millisecondsSinceEpoch}:id',
-              'is_active': 'not.is.false',
-              'id': 'in.($ids)',
-            },
-          );
-          for (final item
-              in response.data?.whereType<_Row>() ?? const <_Row>[]) {
-            final row = byId[rowId(item)];
-            if (row == null || item['is_active'] == false) continue;
-            for (final entry in item.entries) {
-              if (entry.value == null || entry.value == '') continue;
-              if (entry.key == 'home_section_ids' &&
-                  entry.value is List &&
-                  row[entry.key] is List) {
-                row[entry.key] = {
-                  ...row[entry.key] as List,
-                  ...entry.value as List,
-                }.toList();
-              } else {
-                row[entry.key] = entry.value;
-              }
-            }
-          }
-        } on DioException catch (error) {
-          // Optional data must not block the listing or repeat a failed query.
-          if (error.type == DioExceptionType.cancel) rethrow;
-          stopped = true;
-        }
-      }
-    }
-
-    await Future.wait([worker(), worker(), worker()]);
-  }
-
   void _product(ProductModel product) => Navigator.push(
     context,
     _storeRoute(
       'product',
       builder: (_) => ProductDetailsScreen(
         initialProduct: product,
+        suggestions: _session.rows
+            ?.where((r) => rowId(r) != product.id)
+            .map(ProductModel.fromJson)
+            .where((p) => p.isInStock)
+            .take(6)
+            .toList(),
         onOpenCart: _openCart,
         onSelectSuggestedProduct: _product,
       ),

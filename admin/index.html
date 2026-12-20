@@ -11,6 +11,7 @@
         href="https://fonts.googleapis.com/css2?family=Almarai:wght@400;700;800&family=Amiri:wght@400;700&family=Cairo:wght@400;600;700;800&family=Changa:wght@400;600;700&family=IBM+Plex+Sans+Arabic:wght@400;600;700&family=Readex+Pro:wght@400;600;700&family=Tajawal:wght@400;500;700;800&display=swap"
         rel="stylesheet" />
     <link rel="stylesheet" href="css/admin.css" />
+    <link rel="stylesheet" href="css/staff.css" />
     <link rel="stylesheet" href="css/ofra-customization-patch.css" />
 </head>
 
@@ -43,6 +44,7 @@
                 الخصم</button>
             <button type="button" class="nav-btn" data-tab="orders" onclick="handleTabSelect('orders', this)">الطلبات
                 والإيصالات</button>
+            <button type="button" class="nav-btn" data-tab="users" onclick="handleTabSelect('users', this)">المستخدمون والصلاحيات</button>
             <button type="button" class="nav-btn" data-tab="customers"
                 onclick="handleTabSelect('customers', this)">العملاء والعناوين</button>
         </aside>
@@ -105,7 +107,7 @@
                                 placeholder="Poppins" /></div>
                     </div>
                     <div class="grid-2" style="margin-top:12px">
-                        <div><label>وصف المتجر (عربي)</label><textarea id="s_store_description_ar"></textarea></div>
+                        <div><label>وصف المتجر (عربي)</label><textarea id="s_store_description_ar" oninput="renderFooterPreview()"></textarea></div>
                         <div><label>وصف المتجر (إنجليزي)</label><textarea id="s_store_description_en"></textarea></div>
                     </div>
                 </div>
@@ -225,7 +227,7 @@
                                 placeholder="support@ofrastore.com" oninput="renderFooterPreview()" /></div>
                     </div>
                     <div style="margin-top:12px">
-                        <label>نص الاشتراك</label><input id="ofra_subscribe">
+                        <label>نص الاشتراك</label><input id="ofra_subscribe" oninput="renderFooterPreview()">
                         <label>معلومات / نبذة المتجر في التذييل</label>
                         <textarea id="s_footer_about_ar" oninput="renderFooterPreview()"></textarea>
                     </div>
@@ -315,11 +317,11 @@
                             <div><label>خط شارات الخصم (Discount Font)</label><input id="s_ctrl_discount_font"
                                     placeholder="Cairo" /></div>
 
-                            <div><label>خلفية زر الاشتراك (Subscribe BG)</label><input id="s_ctrl_subscribe_bg"
+                            <div><label>خلفية زر الاشتراك (Subscribe BG)</label><input id="s_ctrl_subscribe_bg" oninput="renderFooterPreview()"
                                     placeholder="#111111" /></div>
-                            <div><label>نص زر الاشتراك (Subscribe Text)</label><input id="s_ctrl_subscribe_text"
+                            <div><label>نص زر الاشتراك (Subscribe Text)</label><input id="s_ctrl_subscribe_text" oninput="renderFooterPreview()"
                                     placeholder="#FFFFFF" /></div>
-                            <div><label>خط زر الاشتراك (Subscribe Font)</label><input id="s_ctrl_subscribe_font"
+                            <div><label>خط زر الاشتراك (Subscribe Font)</label><input id="s_ctrl_subscribe_font" oninput="renderFooterPreview()"
                                     placeholder="Cairo" /></div>
                         </div>
                     </div>
@@ -623,6 +625,11 @@
                             </select>
                         </div>
 
+                        <fieldset style="grid-column:1/-1;border:1px solid #ddd;border-radius:12px;padding:16px">
+                            <legend>ترتيب عناصر القسم وطريقة عرضها</legend>
+                            <p>حرّك المجموعات للأعلى أو للأسفل. تظهر المجموعات المرتبطة فقط. اختر المنتجات مباشرة من صفحة المنتجات أو استخدم الوسم والفلاتر أعلاه.</p>
+                            <div id="hs_layout"></div>
+                        </fieldset>
                         <div><label>اتجاه التمرير</label><select id="hs_direction"><option value="rtl">من اليمين لليسار</option><option value="ltr">من اليسار لليمين</option></select></div>
                         <div id="hs_speed_wrap" class="hidden">
                             <label>سرعة التمرير التلقائي (بالثواني)</label>
@@ -1082,9 +1089,73 @@
                 </div>
             </section>
 
+            <section id="tab-users" class="tab-panel hidden">
+                <div class="card">
+                    <div class="staff-line">
+                        <h3>المستخدمون والصلاحيات</h3>
+                        <button type="button" class="btn btn-outline" id="staffRefresh">تحديث</button>
+                    </div>
+                    <p id="staffMessage" role="status" aria-live="polite"></p>
+                    <div id="staffLogin" hidden>
+                        <h4>إضافة موظف وتحديد صلاحياته</h4>
+                        <p>ادخل بحساب المالك أو مدير الفريق، ثم أدخل بريد الموظف واختر الدور «مخصص» لتحديد صلاحيات الطلبات وإنشاء دعوة.</p>
+                        <button class="btn btn-gold" type="button" id="staffSignIn">تسجيل الدخول أو استعادة كلمة المرور</button>
+                    </div>
+                    <div id="staffJoin" hidden>
+                        <h4>للموظف المدعو فقط</h4>
+                        <p>سجّل الدخول بالبريد المدعو ثم أدخل رمز الدعوة. إذا لم يكن لديك حساب، أنشئه أولًا وأكّد بريدك.</p>
+                        <form id="staffRegister" class="staff-line">
+                            <label>البريد الإلكتروني<input name="email" type="email" dir="ltr" autocomplete="email" required maxlength="254"></label>
+                            <label>كلمة المرور (12 حرفًا على الأقل)<input name="password" type="password" dir="ltr" minlength="12" autocomplete="new-password" required></label>
+                            <button class="btn btn-outline">إنشاء حساب موظف جديد</button>
+                        </form>
+                        <form id="staffAccept" class="staff-line" hidden>
+                            <label>رمز الدعوة<input name="code" dir="ltr" required maxlength="36" autocomplete="off"></label>
+                            <button class="btn btn-gold">تفعيل العضوية</button>
+                        </form>
+                    </div>
+                </div>
+                <div class="card" id="staffManage" hidden>
+                    <form id="staffEditor">
+                        <h3 id="staffTitle">إضافة مستخدم</h3>
+                        <div class="staff-line">
+                            <label>البريد الإلكتروني<input name="email" type="email" dir="ltr" required maxlength="254"></label>
+                            <label>الدور<select name="role" required></select></label>
+                        </div>
+                        <fieldset id="staffGrants"><legend>الصلاحيات الفعلية</legend></fieldset>
+                        <div class="staff-line">
+                            <button class="btn btn-gold" id="staffSave">إنشاء دعوة</button>
+                            <button type="button" class="btn btn-outline" id="staffCancel" hidden>إلغاء التعديل</button>
+                        </div>
+                    </form>
+                    <div id="staffInvite" hidden role="status">
+                        <p>انسخ الرمز الآن وشاركه مع المدعو عبر قناة خاصة. يظهر مرة واحدة وصلاحيته ٤٨ ساعة.</p>
+                        <input id="staffCode" aria-label="رمز الدعوة الجديد" readonly dir="ltr" onclick="this.select()">
+                        <button class="btn btn-outline" id="staffHide" type="button">إخفاء الرمز</button>
+                    </div>
+                    <h3>فريق المتجر</h3>
+                    <div class="table-wrap"><table>
+                        <thead><tr><th>البريد</th><th>الدور</th><th>الصلاحيات</th><th>الحالة</th><th>الإجراءات</th></tr></thead>
+                        <tbody id="staffRows"></tbody>
+                    </table></div>
+                </div>
+            </section>
             <section id="tab-orders" class="tab-panel hidden">
                 <div class="card">
                     <h3>الطلبات الواردة وإيصالات الدفع</h3>
+                    <p id="orderMessage" role="status"></p>
+                    <button class="btn btn-outline" type="button" onclick="loadOrders()">تحديث الطلبات</button>
+                    <details id="orderCreator" hidden>
+                        <summary>إنشاء طلب يدوي</summary>
+                        <form id="createOrderForm" class="staff-line">
+                            <label>اسم العميل<input name="name" required maxlength="100"></label>
+                            <label>الهاتف<input name="phone" type="tel" required minlength="6" maxlength="25"></label>
+                            <label>المنتج<input name="item" required maxlength="150"></label>
+                            <label>الكمية<input name="quantity" type="number" min="1" max="9999" value="1" required></label>
+                            <label>سعر الوحدة بالريال اليمني<input name="price" type="number" min="0.01" max="99999999.99" step="0.01" required></label>
+                            <button class="btn btn-gold">حفظ الطلب</button>
+                        </form>
+                    </details>
                     <div class="table-wrap">
                         <table>
                             <thead>
@@ -1160,6 +1231,7 @@
     <script src="js/settings.js"></script>
     <script src="js/banners-brands.js"></script>
     <script src="js/products.js"></script>
+    <script src="js/users-permissions.js"></script>
     <script src="js/orders.js"></script>
     <script src="js/customers.js"></script>
     <script>
@@ -1209,6 +1281,7 @@
         }
 
         function openOrderItemsModal(order) {
+            if (!window.OfraAccess?.can('orders.read')) return;
             const modal = document.getElementById('orderItemsModal');
             const body = document.getElementById('orderItemsModalBody');
             const title = document.getElementById('orderItemsModalTitle');
@@ -1237,7 +1310,7 @@
                     <div><strong>الهاتف:</strong> ${esc(order?.customer_phone || '-')} | <strong>البريد:</strong> ${esc(order?.customer_email || '-')}</div>
                     <div><strong>العنوان:</strong> ${esc(fullAddr)}</div>
                     <div><strong>الإجمالي:</strong> <strong>${esc(Number(order?.total_amount ?? 0).toLocaleString())}</strong> ${esc(order?.currency_code || 'YER')}</div>
-                    ${receiptUrl ? `<div style="margin-top:6px"><button type="button" class="btn btn-outline" onclick="openReceiptModal('${esc(receiptUrl)}')">معاينة إيصال الدفع</button></div>` : ''}
+                    ${receiptUrl ? `<div style="margin-top:6px"><button type="button" class="btn btn-outline" data-url="${esc(receiptUrl)}" onclick="openReceiptModal(this.dataset.url)">معاينة إيصال الدفع</button></div>` : ''}
                 </div>
             `;
 
@@ -1247,7 +1320,7 @@
                     const name = it.product_name || it.name_ar || 'منتج';
                     const variant = it.variant_name ? `<div style="font-size:12px;color:#666">الخيار: ${esc(it.variant_name)}</div>` : '';
                     const qty = Number(it.quantity || 1);
-                    const price = Number(it.unit_price || 0);
+                    const price = Number(it.unit_price ?? it.price ?? 0);
                     return `
                         <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;padding:10px 0;border-bottom:1px solid #eee">
                             <div>
@@ -1262,7 +1335,7 @@
                     `;
                 }).join('');
 
-            const actionsHtml = order?.id ? `
+            const actionsHtml = order?.id && window.OfraAccess?.can('orders.update') ? `
                 <div class="row-actions" style="margin-top:14px;justify-content:flex-end">
                     <button type="button" class="btn btn-gold" onclick="updateOrderStatus('${esc(String(order.id))}', 'confirmed'); closeOrderItemsModal();">قبول الطلب</button>
                     <button type="button" class="btn btn-danger" onclick="updateOrderStatus('${esc(String(order.id))}', 'cancelled'); closeOrderItemsModal();">رفض الطلب</button>
@@ -1295,7 +1368,7 @@
                     'postgres_changes',
                     { event: 'INSERT', schema: 'public', table: 'orders' },
                     async (payload) => {
-                        if (typeof loadOrders === 'function') await loadOrders();
+                        if (!window.OfraAccess?.can('orders.read') || !await loadOrders()) return;
                         try {
                             const ctx = new (window.AudioContext || window.webkitAudioContext)();
                             const osc = ctx.createOscillator();

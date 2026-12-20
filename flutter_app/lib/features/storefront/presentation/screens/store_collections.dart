@@ -1,6 +1,7 @@
 part of 'storefront_home_screen.dart';
 
 class _Strip extends StatefulWidget {
+  static const gutter = EdgeInsets.symmetric(horizontal: 4);
   final List<Widget> items;
   final double height;
   final bool auto;
@@ -91,13 +92,14 @@ class _StripState extends State<_Strip> {
               widget.auto &&
               ((Directionality.of(context) == TextDirection.rtl) ==
                   (widget.direction == 'rtl')),
+          padding: EdgeInsets.zero,
           scrollDirection: Axis.horizontal,
           controller: controller,
           itemCount: widget.auto && widget.items.length > 1
               ? null
               : widget.items.length,
           itemBuilder: (_, i) => Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 4),
+            padding: _Strip.gutter,
             child: Center(child: widget.items[i % widget.items.length]),
           ),
         ),
@@ -197,6 +199,8 @@ extension _Collections on _StorefrontHomeScreenState {
       );
     }
     return GridView(
+      primary: false,
+      padding: EdgeInsets.zero,
       gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
         maxCrossAxisExtent: width,
         mainAxisExtent: height,
@@ -220,8 +224,7 @@ extension _Collections on _StorefrontHomeScreenState {
         : (english ? 'Categories' : 'فئات المنتجات');
     return Container(
       key: ValueKey('group-$type'),
-      margin: const EdgeInsets.only(bottom: 12),
-      padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 8),
+      padding: const EdgeInsets.only(top: 8),
       color: _parseColor(options['${type}_bg'], Colors.transparent),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -280,7 +283,12 @@ extension _Collections on _StorefrontHomeScreenState {
   ) {
     final id = rowId(sec);
 
-    final current = _branches[id] ?? sec;
+    final current =
+        bundle
+            .sectionChildren(sec)
+            .where((s) => rowId(s) == _branches[id]?['id']?.toString())
+            .firstOrNull ??
+        sec;
     final brands = bundle.related(current, 'brand');
     final cats = bundle.related(current, 'category');
     final subs = bundle.sectionChildren(sec);
@@ -288,82 +296,124 @@ extension _Collections on _StorefrontHomeScreenState {
     final limit =
         (int.tryParse('${current['items_limit'] ?? sec['items_limit']}') ?? 15)
             .clamp(1, 15);
+    final config = _asMap(current['element_layout']);
+    final parentConfig = _asMap(sec['element_layout']);
+    final modes = _asMap(config['modes']);
+    final parentModes = _asMap(parentConfig['modes']);
+    final groups = <String, Widget>{};
+    void group(
+      String kind,
+      List<Widget> children,
+      double height,
+      double width,
+    ) {
+      if (children.isEmpty) return;
+      final mode = (modes[kind] ?? parentModes[kind] ?? 'horizontal')
+          .toString();
+      groups[kind] = _layout(
+        children,
+        mode,
+        height,
+        width,
+        direction: current['direction'] ?? 'rtl',
+        speed: int.tryParse('${current['marquee_speed']}') ?? 15,
+      );
+    }
+
+    if (current['show_brands_bar'] != false) {
+      group(
+        'brands',
+        [for (final b in brands) _tile(bundle, b, true)],
+        124,
+        120,
+      );
+    }
+    group(
+      'categories',
+      [
+        for (final c in cats)
+          _pill(
+            c,
+            chip != null && rowId(chip) == rowId(c),
+            (on) => _toggleChip(id, c, on),
+          ),
+      ],
+      54,
+      144,
+    );
+    group(
+      'branches',
+      [
+        for (final sub in subs)
+          _pill(
+            sub,
+            rowId(current) == rowId(sub),
+            (on) => _selectBranch(id, sub, on),
+          ),
+      ],
+      54,
+      144,
+    );
+    if (current['section_type'] != 'banners') {
+      groups['products'] = _productList(
+        bundle,
+        'section',
+        current,
+        chip: chip,
+        limit: limit,
+      );
+    }
+    final requested = config['order'] ?? parentConfig['order'];
+    final order = <String>{
+      if (requested is List)
+        ...requested.whereType<String>().where(groups.containsKey),
+      ...groups.keys,
+    };
     return Card(
+      margin: EdgeInsets.zero,
+      elevation: 0,
       key: sectionKeys.putIfAbsent(id, () => GlobalKey()),
       color: _parseColor(
         sec['bg_color'],
         _parseColor(bundle.settings['surface_color'], Colors.white),
       ),
-      child: Padding(
-        padding: const EdgeInsets.all(12),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            if (current['show_banner'] != false)
-              for (final b in bundle.banners.where(
-                (b) => id.isNotEmpty && _section(b) == rowId(current),
-              ))
-                banner(b),
-            if (brands.isNotEmpty && current['show_brands_bar'] != false)
-              _Strip([
-                for (final brand in brands.take(limit))
-                  _tile(bundle, brand, true),
-              ], height: 124),
-            Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    _name(sec),
-                    style: TextStyle(
-                      fontSize: 18,
-                      fontWeight: FontWeight.bold,
-                      fontFamily: sec['font_family'],
-                      color: _parseColor(
-                        sec['title_color'] ?? sec['text_color'],
-                        Colors.black87,
-                      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (current['show_banner'] != false)
+            for (final b in bundle.banners.where(
+              (b) => id.isNotEmpty && _section(b) == rowId(current),
+            ))
+              banner(b),
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  _name(sec),
+                  style: TextStyle(
+                    fontSize: 18,
+                    fontWeight: FontWeight.bold,
+                    fontFamily: sec['font_family'],
+                    color: _parseColor(
+                      sec['title_color'] ?? sec['text_color'],
+                      Colors.black87,
                     ),
                   ),
                 ),
-                TextButton(
-                  onPressed: () => _collection(
-                    bundle,
-                    'section',
-                    sec,
-                    initialBranch: _branches[id],
-                  ),
-                  child: Text(english ? 'View all' : 'عرض الكل'),
-                ),
-              ],
-            ),
-            if (cats.isNotEmpty)
-              _Strip([
-                for (final c in cats)
-                  _pill(
-                    c,
-                    chip != null && rowId(chip) == rowId(c),
-                    (on) => _toggleChip(id, c, on),
-                  ),
-              ]),
-            if (subs.isNotEmpty)
-              _Strip([
-                for (final sub in subs)
-                  _pill(
-                    sub,
-                    rowId(current) == rowId(sub),
-                    (on) => _selectBranch(id, sub, on),
-                  ),
-              ]),
-            if (current['section_type'] != 'banners')
-              _productList(
-                bundle,
-                'section',
-                current,
-                chip: chip,
-                limit: limit,
               ),
-          ],
-        ),
+              TextButton(
+                onPressed: () => _collection(
+                  bundle,
+                  'section',
+                  sec,
+                  initialBranch: _branches[id],
+                ),
+                child: Text(english ? 'View all' : 'عرض الكل'),
+              ),
+            ],
+          ),
+          for (final kind in order) groups[kind]!,
+        ],
       ),
     );
   }
@@ -375,26 +425,28 @@ extension _Collections on _StorefrontHomeScreenState {
     _Row? chip,
     int? limit,
   }) {
-    return FutureBuilder<List<_Row>>(
-      future: _listing ??= _loadRows(),
-      builder: (ctx, snapshot) {
-        if (snapshot.hasError) {
+    _session.startListing();
+    return ListenableBuilder(
+      listenable: _session,
+      builder: (ctx, _) {
+        final rows = _session.rows;
+        final error = _session.listingError;
+        if (rows == null && error != null) {
           return TextButton(
             onPressed: _reload,
-            child: Text(_requestMessage(snapshot.error)),
+            child: Text(_requestMessage(error)),
           );
         }
-        if (snapshot.connectionState != ConnectionState.done ||
-            !snapshot.hasData) {
-          return const LinearProgressIndicator();
-        }
+        if (rows == null) return const LinearProgressIndicator();
         final items = bundle.selectProducts(
-          snapshot.data!,
+          rows,
           type,
           row,
           chip: chip,
+          index: _session.index,
         );
         if (items.isEmpty) {
+          if (_session.loadingRows) return const LinearProgressIndicator();
           return Center(
             child: Text(english ? 'No results' : 'لا توجد منتجات متاحة حالياً'),
           );
@@ -411,6 +463,7 @@ extension _Collections on _StorefrontHomeScreenState {
         if (limit == null) {
           return GridView.builder(
             key: selection,
+            padding: EdgeInsets.zero,
             gridDelegate: StoreProductCard.grid,
             itemCount: items.length,
             itemBuilder: (_, i) => card(items[i]),
@@ -421,26 +474,42 @@ extension _Collections on _StorefrontHomeScreenState {
           bundle.settings['sections_container'],
           bundle.settings,
         ]);
-        return KeyedSubtree(
+        final products = items.take(limit).map(card).toList();
+        if (layout.mode == 'grid') {
+          return GridView(
+            key: selection,
+            gridDelegate: StoreProductCard.grid,
+            padding: EdgeInsets.zero,
+            primary: false,
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            children: products,
+          );
+        }
+        return LayoutBuilder(
           key: selection,
-          child: _layout(
-            [
-              for (final item in items.take(limit))
-                SizedBox(
-                  width: 192,
-                  height: StoreProductCard.height,
-                  child: card(item),
-                ),
-            ],
-            layout.mode,
-            StoreProductCard.height + 12,
-            228,
-            direction: layout.direction,
-            speed: (int.tryParse(row['marquee_speed'].toString()) ?? 15).clamp(
-              3,
-              120,
-            ),
-          ),
+          builder: (_, bounds) {
+            final gap = _Strip.gutter.horizontal;
+            final columns =
+                (bounds.maxWidth / (StoreProductCard.maxWidth + gap)).ceil();
+            final width = columns > 0
+                ? (bounds.maxWidth / columns - gap).clamp(
+                    0.0,
+                    StoreProductCard.maxWidth,
+                  )
+                : 0.0;
+            return _Strip(
+              [
+                for (final product in products)
+                  SizedBox(width: width, child: product),
+              ],
+              height: StoreProductCard.height,
+              auto: layout.mode == 'marquee',
+              direction: layout.direction,
+              speed: (int.tryParse(row['marquee_speed'].toString()) ?? 15)
+                  .clamp(3, 120),
+            );
+          },
         );
       },
     );
@@ -525,14 +594,11 @@ extension _Collections on _StorefrontHomeScreenState {
                   }
                   return Scaffold(
                     appBar: AppBar(title: Text(_name(row))),
-                    body: Padding(
-                      padding: const EdgeInsets.all(12),
-                      child: Column(
-                        children: [
-                          ...bars,
-                          Expanded(child: _productList(bundle, type, active)),
-                        ],
-                      ),
+                    body: Column(
+                      children: [
+                        ...bars,
+                        Expanded(child: _productList(bundle, type, active)),
+                      ],
                     ),
                   );
                 },
@@ -540,10 +606,7 @@ extension _Collections on _StorefrontHomeScreenState {
             }
             return Scaffold(
               appBar: AppBar(title: Text(_name(row))),
-              body: Padding(
-                padding: const EdgeInsets.all(12),
-                child: _productList(bundle, type, row),
-              ),
+              body: _productList(bundle, type, row),
             );
           },
         ),

@@ -112,12 +112,15 @@ extension _StoreInfo on _StorefrontHomeScreenState {
                     ExpansionTile(
                       leading: const Icon(Icons.info_outline),
                       title: const Text('عن المتجر'),
-                      children: _about(bundle, menu: true),
+                      children: _about(bundle),
                     ),
                     ExpansionTile(
                       leading: const Icon(Icons.support_agent),
                       title: const Text('تواصل معنا'),
-                      children: [_channels(bundle.settings)],
+                      children: [
+                        _channels(bundle.settings) ??
+                            const Text("لم تُضف روابط بعد"),
+                      ],
                     ),
                     ListTile(
                       leading: const Icon(Icons.person_outline),
@@ -132,23 +135,6 @@ extension _StoreInfo on _StorefrontHomeScreenState {
         },
       ),
     );
-  }
-
-  Future<_Row> _profile() async {
-    final dio = ref.read(dioProvider);
-    final token = await ref.read(authRepositoryProvider).accountToken();
-    final response = await dio.post(
-      '$storeReadUrl/rest/v1/rpc/ofra_my_account',
-      data: const {},
-      options: Options(
-        headers: {'apikey': storeReadKey, 'Authorization': 'Bearer $token'},
-      ),
-    );
-    final data = _Row.from(response.data as Map);
-    if (data['ok'] != true) {
-      throw StateError(data['error'] ?? 'تعذّر تحميل الحساب');
-    }
-    return data;
   }
 
   void _account() {
@@ -195,6 +181,21 @@ extension _StoreInfo on _StorefrontHomeScreenState {
                           title: const Text('البريد الإلكتروني'),
                           subtitle: Text(auth.user?.email ?? ''),
                         ),
+                        if (auth.user?.name case final String name
+                            when name.isNotEmpty)
+                          ListTile(
+                            title: const Text('الاسم الكامل'),
+                            subtitle: Text(name),
+                          ),
+                        if (auth.user?.contactPhone case final String number
+                            when number.isNotEmpty)
+                          ListTile(
+                            title: const Text('رقم التواصل'),
+                            subtitle: Text(
+                              number,
+                              textDirection: TextDirection.ltr,
+                            ),
+                          ),
                         const Divider(),
                         const Text(
                           'للاطلاع على طلباتك وعناوينك، سجّل الدخول برقم الهاتف المستخدم عند الطلب.',
@@ -202,7 +203,10 @@ extension _StoreInfo on _StorefrontHomeScreenState {
                       ],
                     )
                   : FutureBuilder<_Row>(
-                      future: profile ??= _profile(),
+                      future: profile ??= loadAccount(
+                        ref.read(dioProvider),
+                        ref.read(authRepositoryProvider),
+                      ),
                       builder: (_, snap) {
                         if (snap.hasError) {
                           return const Center(
@@ -264,7 +268,7 @@ extension _StoreInfo on _StorefrontHomeScreenState {
     );
   }
 
-  List<Widget> _about(StorefrontBundle bundle, {bool menu = false}) {
+  List<Widget> _about(StorefrontBundle bundle) {
     final s = bundle.settings;
     final address = _text(s, ['address_ar', 'address_en']);
     final about = _text(s, [
@@ -295,55 +299,64 @@ extension _StoreInfo on _StorefrontHomeScreenState {
           ),
         ],
       ),
-      if (menu && address.isNotEmpty) Text(address),
+      if (address.isNotEmpty) Text(address),
       if (about.isNotEmpty)
         Padding(
           padding: const EdgeInsets.all(10),
           child: Text(about, textAlign: TextAlign.center),
         ),
       for (final policy in bundle.policies)
-        if (menu || policy['show_in_footer'] != false)
-          TextButton(
-            style: TextButton.styleFrom(
-              foregroundColor: menu
-                  ? null
-                  : _parseColor(s['footer_text_color'], Colors.white),
-            ),
-            onPressed: () => Navigator.push(
-              context,
-              _storeRoute(
-                'policy',
-                builder: (_) => Scaffold(
-                  appBar: AppBar(title: Text(_name(policy))),
-                  body: ListView(
-                    padding: const EdgeInsets.all(20),
-                    children: [
-                      SelectableText(
-                        _text(policy, [
-                          'content_ar',
-                          'content_en',
-                          'content',
-                        ], 'المحتوى غير متاح'),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-            child: Text(_name(policy)),
-          ),
+        TextButton(
+          onPressed: () => _openPolicy(policy),
+          child: Text(_name(policy)),
+        ),
     ];
   }
 
-  Widget _channels(_Row settings, {bool social = false}) {
+  void _openPolicy(_Row policy) {
+    Navigator.push(
+      context,
+      _storeRoute(
+        'policy',
+        builder: (_) => Scaffold(
+          appBar: AppBar(title: Text(_name(policy))),
+          body: ListView(
+            padding: const EdgeInsets.all(20),
+            children: [
+              SelectableText(
+                _text(policy, [
+                  'content_ar',
+                  'content_en',
+                  'content',
+                ], 'المحتوى غير متاح'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget? _channels(
+    _Row settings, {
+    bool social = false,
+    bool inFooter = false,
+  }) {
+    final types = <String>{};
+    final outline = BoxDecoration(
+      border: Border.all(color: const Color(0x73C6A15B)),
+      borderRadius: BorderRadius.circular(social ? 9 : 8),
+    );
     final buttons = <Widget>[];
     final seen = <String>{};
     void add(String type, String value, String label) {
       if (value.isEmpty) return;
       final digits = value.replaceAll(RegExp(r'[^0-9]'), '');
       final url = switch (type) {
+        'phone' when value.startsWith('tel:') => value,
         'phone' => 'tel:${value.startsWith('+') ? '+' : ''}$digits',
         'whatsapp' => whatsappLink(value),
+        'email' when value.startsWith('mailto:') => value,
         'email' => Uri(scheme: 'mailto', path: value).toString(),
         'location' =>
           value.startsWith('http')
@@ -352,12 +365,14 @@ extension _StoreInfo on _StorefrontHomeScreenState {
         _ => value,
       };
       if (url == null || !seen.add(url)) return;
+      types.add(type);
+      final size = inFooter ? 18.0 : 25.0;
       final icon = social || type == 'whatsapp'
           ? Builder(
               builder: (context) => SvgPicture.asset(
                 'assets/social/$type.svg',
-                width: 25,
-                height: 25,
+                width: size,
+                height: size,
                 colorFilter: ColorFilter.mode(
                   IconTheme.of(context).color ?? Colors.white,
                   BlendMode.srcIn,
@@ -372,10 +387,18 @@ extension _StoreInfo on _StorefrontHomeScreenState {
             });
       if (social) {
         buttons.add(
-          IconButton(
-            tooltip: label,
-            icon: icon,
-            onPressed: () => _external(url),
+          Tooltip(
+            message: label,
+            child: InkWell(
+              onTap: () => _external(url),
+              child: Container(
+                width: 34,
+                height: 34,
+                decoration: outline,
+                alignment: Alignment.center,
+                child: icon,
+              ),
+            ),
           ),
         );
         return;
@@ -389,6 +412,34 @@ extension _StoreInfo on _StorefrontHomeScreenState {
               'location' => 'الموقع',
               _ => type,
             };
+      if (inFooter) {
+        buttons.add(
+          InkWell(
+            onTap: () => _external(url),
+            child: Container(
+              decoration: outline,
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  SizedBox.square(dimension: size, child: icon),
+                  const SizedBox(width: 6),
+                  Flexible(
+                    child: Text(
+                      title,
+                      style: const TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+        return;
+      }
       buttons.add(
         InkWell(
           onTap: () => _external(url),
@@ -413,12 +464,15 @@ extension _StoreInfo on _StorefrontHomeScreenState {
         'instagram': 'Instagram',
         'tiktok': 'TikTok',
         'snapchat': 'Snapchat',
+        'youtube': 'YouTube',
+        'x': 'X',
       };
       for (final entry in platforms.entries) {
-        final raw = links[entry.key];
+        final raw =
+            links[entry.key] ?? (entry.key == 'x' ? links['twitter'] : null);
         final value = raw is Map
             ? _text(_asMap(raw), ['url', 'link'])
-            : _text(links, [entry.key]);
+            : raw?.toString().trim() ?? '';
         if (value.isEmpty) continue;
         final url = Uri.tryParse(value)?.hasScheme == false
             ? 'https://${value.replaceFirst(RegExp(r'^//'), '')}'
@@ -430,38 +484,44 @@ extension _StoreInfo on _StorefrontHomeScreenState {
           add(entry.key, uri.toString(), entry.value);
         }
       }
-      if (buttons.isEmpty) return const SizedBox.shrink();
-      return Column(
-        children: [
-          const Text('تابعنا'),
-          Row(mainAxisAlignment: MainAxisAlignment.center, children: buttons),
-        ],
-      );
     } else {
-      for (final item
-          in (settings['customer_service_channels'] as List? ?? [])) {
-        final c = _asMap(item);
+      final channels = settings['customer_service_channels'];
+      if (channels is List) {
+        for (final item in channels) {
+          final c = _asMap(item);
+          add(
+            _text(c, ['type']).toLowerCase(),
+            _text(c, ['value']),
+            _text(c, ['label', 'title_ar', 'title']),
+          );
+        }
+      }
+      // Legacy fields mirror the first channel of each type.
+      if (!types.contains('whatsapp')) {
         add(
-          _text(c, ['type']).toLowerCase(),
-          _text(c, ['value']),
-          _text(c, ['label', 'title_ar', 'title']),
+          'whatsapp',
+          _text(settings, ['contact_whatsapp', 'whatsapp_number']),
+          'واتساب',
         );
       }
-      add('phone', _text(settings, ['contact_phone']), 'الهاتف');
-      add(
-        'whatsapp',
-        _text(settings, ['contact_whatsapp', 'whatsapp_number']),
-        'واتساب',
-      );
-      add('email', _text(settings, ['contact_email']), 'البريد');
-      add(
-        'location',
-        _text(settings, ['location_map_url', 'address_ar']),
-        _text(settings, ['address_ar'], 'الموقع'),
-      );
+      if (!types.contains('phone')) {
+        add('phone', _text(settings, ['contact_phone']), 'هاتف');
+      }
+      if (!types.contains('email')) {
+        add('email', _text(settings, ['contact_email']), 'مراسلة المتجر');
+      }
+      if (!types.contains('location')) {
+        final address = _text(settings, ['address_ar', 'address_en']);
+        add(
+          'location',
+          _text(settings, ['location_map_url'], address),
+          address.isEmpty ? 'الموقع والخريطة' : address,
+        );
+      }
     }
-    return buttons.isEmpty
-        ? const Text('لم تُضف روابط بعد')
+    if (buttons.isEmpty) return null;
+    return inFooter
+        ? Wrap(spacing: 6, runSpacing: 6, children: buttons)
         : Column(children: buttons);
   }
 
@@ -469,29 +529,152 @@ extension _StoreInfo on _StorefrontHomeScreenState {
     final s = bundle.settings;
     final options = _asMap(_asMap(s['social_links'])['__storefront']);
     final color = _parseColor(s['footer_text_color'], Colors.white);
+    final name = _text(s, ['store_name_ar', 'store_name_en'], 'أوفرا ستور');
+    final icon = _text(s, ['footer_store_icon_url', 'logo_url']);
+    final about = _text(s, [
+      'footer_about_ar',
+      'footer_about_en',
+      'store_description_ar',
+      'store_description_en',
+      'description_ar',
+    ]);
+    final policies = bundle.policies.where(
+      (p) => p['is_active'] != false && p['show_in_footer'] != false,
+    );
+    final contacts = _channels(s, inFooter: true);
+    final social = _channels(s, social: true, inFooter: true);
+    const heading = TextStyle(fontWeight: FontWeight.bold, fontSize: 16);
+    Widget group(String title, Widget content) => Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(title, style: heading),
+        const SizedBox(height: 6),
+        content,
+      ],
+    );
+    final groups = [
+      Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              if (icon.isNotEmpty) ...[
+                Container(
+                  width: 32,
+                  height: 32,
+                  padding: const EdgeInsets.all(2),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(6),
+                  ),
+                  child: _picture(icon, Icons.storefront, contain: true),
+                ),
+                const SizedBox(width: 8),
+              ],
+              Expanded(child: Text(name, style: heading)),
+            ],
+          ),
+          if (about.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Text(
+                about,
+                style: TextStyle(color: color.withValues(alpha: .88)),
+              ),
+            ),
+        ],
+      ),
+      if (policies.isNotEmpty)
+        group(
+          english ? 'Policies' : 'السياسات',
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              for (final p in policies)
+                InkWell(
+                  onTap: () => _openPolicy(p),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 3),
+                    child: Row(
+                      children: [
+                        const Text('•  '),
+                        Flexible(child: Text(_name(p))),
+                      ],
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      if (contacts != null)
+        group(english ? 'Customer service' : 'خدمة العملاء', contacts),
+      if (social != null) group(english ? 'Follow us' : 'تابعنا', social),
+    ];
     return Container(
-      margin: const EdgeInsets.only(top: 24),
-      padding: const EdgeInsets.all(18),
-      color: _parseColor(s['footer_bg_color'], const Color(0xff101010)),
+      key: const ValueKey('store-footer'),
+      margin: const EdgeInsets.only(top: 14),
+      padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(
+        color: _parseColor(s['footer_bg_color'], const Color(0xff0D0D0D)),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: const Color(0x59C6A15B)),
+      ),
       child: IconTheme(
-        data: IconThemeData(color: color),
+        data: IconThemeData(color: color, size: 18),
         child: DefaultTextStyle(
-          style: TextStyle(color: color, height: 1.5),
+          style: DefaultTextStyle.of(context).style
+              .copyWith(color: color, fontSize: 12.5, height: 1.5),
           child: Column(
             children: [
-              ..._about(bundle),
-              const SizedBox(height: 12),
-              const Text('خدمة العملاء'),
-              _channels(s),
-              _channels(s, social: true),
-              const SizedBox(height: 16),
-              Text(_text(options, ['subscribe'], 'اشترك في النشرة البريدية')),
-              _Subscribe(dio: ref.read(dioProvider)),
-              const SizedBox(height: 18),
-              const Text(
-                'جميع الحقوق محفوظة © أوفرا ستور',
+              LayoutBuilder(
+                builder: (_, bounds) {
+                  // Match admin.css .footer-preview-grid: minmax(220px, 1fr).
+                  const gap = 16.0;
+                  final columns = ((bounds.maxWidth + gap) / (220 + gap))
+                      .floor()
+                      .clamp(1, groups.length);
+                  final width =
+                      (bounds.maxWidth - gap * (columns - 1)) / columns;
+                  return Wrap(
+                    spacing: gap,
+                    runSpacing: gap,
+                    children: [
+                      for (final child in groups)
+                        SizedBox(width: width, child: child),
+                    ],
+                  );
+                },
+              ),
+              const Divider(height: 32, color: Color(0x59C6A15B)),
+              Text(
+                _text(options, ['subscribe'], 'اشترك في النشرة البريدية'),
                 textAlign: TextAlign.center,
               ),
+              const SizedBox(height: 8),
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 420),
+                child: _Subscribe(
+                  dio: ref.read(dioProvider),
+                  buttonStyle: TextButton.styleFrom(
+                    backgroundColor: _parseColor(
+                      _controls['ctrl_subscribe_bg'],
+                      const Color(0xff111111),
+                    ),
+                    foregroundColor: _parseColor(
+                      _controls['ctrl_subscribe_text'],
+                      Colors.white,
+                    ),
+                    textStyle: TextStyle(
+                      fontFamily: _controls['ctrl_subscribe_font']?.toString(),
+                    ),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 12),
+              Text('جميع الحقوق محفوظة © $name', textAlign: TextAlign.center),
             ],
           ),
         ),
@@ -502,7 +685,8 @@ extension _StoreInfo on _StorefrontHomeScreenState {
 
 class _Subscribe extends StatefulWidget {
   final Dio dio;
-  const _Subscribe({required this.dio});
+  final ButtonStyle buttonStyle;
+  const _Subscribe({required this.dio, required this.buttonStyle});
   @override
   State<_Subscribe> createState() => _SubscribeState();
 }
@@ -570,9 +754,13 @@ class _SubscribeState extends State<_Subscribe> {
           filled: true,
           fillColor: Colors.white,
           hintText: 'البريد الإلكتروني',
-          suffixIcon: TextButton(
-            onPressed: busy ? null : submit,
-            child: const Text('اشتراك'),
+          suffixIcon: Padding(
+            padding: const EdgeInsets.all(4),
+            child: TextButton(
+              style: widget.buttonStyle,
+              onPressed: busy ? null : submit,
+              child: const Text('اشتراك'),
+            ),
           ),
         ),
       ),

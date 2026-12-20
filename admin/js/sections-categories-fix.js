@@ -158,7 +158,63 @@
         for (const id of chosen) field.add(new Option(id, id, false, true));
     }
 
+    const groupLabels = {brands:'البراندات',categories:'الفئات',branches:'الأقسام الفرعية',products:'المنتجات'};
+    function renderLayout(config = {}) {
+        const box = document.getElementById('hs_layout');
+        if (!box || !document.createElement) return;
+        box.replaceChildren();
+        const order = Array.isArray(config?.order) ? config.order : [];
+        for (const key of new Set([...order, ...Object.keys(groupLabels)])) {
+            if (!Object.hasOwn(groupLabels,key)) continue;
+            const row = document.createElement('div');
+            row.dataset.group = key;
+            row.className = 'staff-line';
+            const label = document.createElement('label');
+            label.textContent = groupLabels[key];
+            row.append(label);
+            if (key === 'products') {
+                label.append(' — طريقة العرض من حقل المنتجات أعلاه');
+            } else {
+                const select = document.createElement('select');
+                for (const [mode, title] of Object.entries({horizontal:'تمرير أفقي',grid:'شبكة',marquee:'تمرير تلقائي'})) {
+                    select.add(new Option(title,mode));
+                }
+                select.value = config?.modes?.[key] || 'horizontal';
+                select.onchange = window.syncSectionFormVisibility;
+                label.append(select);
+            }
+            for (const up of [true,false]) {
+                const button = document.createElement('button');
+                button.type = 'button';
+                button.className = 'btn btn-outline';
+                button.textContent = up ? '↑' : '↓';
+                button.title = (up ? 'رفع ' : 'خفض ') + groupLabels[key];
+                button.onclick = () => {
+                    const sibling = up ? row.previousElementSibling : row.nextElementSibling;
+                    if (sibling) up ? sibling.before(row) : sibling.after(row);
+                };
+                row.append(button);
+            }
+            box.append(row);
+        }
+    }
+
+    function layoutChanges(existing) {
+        const rows = Array.from(document.querySelectorAll?.('#hs_layout [data-group]') || []);
+        if (!rows.length) return {};
+        const order = rows.map(row => row.dataset.group);
+        const modes = {};
+        for (const row of rows) {
+            const select = row.querySelector('select');
+            if (select) modes[row.dataset.group] = select.value;
+        }
+        if (!existing?.element_layout && order.join() === Object.keys(groupLabels).join() &&
+            Object.values(modes).every(m => m === 'horizontal')) return {};
+        return {element_layout:{...existing?.element_layout,order,modes}};
+    }
+
     function showSectionLinks(sec = {}) {
+        renderLayout(sec.element_layout);
         for (const kind of ['category','brand']) {
             const rows = kind === 'brand' ? window.state.brands : window.state.categories;
             const ids = sec[kind + '_ids'] || [];
@@ -556,9 +612,10 @@
 
         const displayMode = document.getElementById('hs_display_mode')?.value || 'grid';
         const speedWrap = document.getElementById('hs_speed_wrap');
-        if (speedWrap) speedWrap.classList.toggle('hidden', displayMode !== 'marquee');
+        if (speedWrap) speedWrap.classList.toggle('hidden', displayMode !== 'marquee' && !document.querySelector?.('#hs_layout option[value=marquee]:checked'));
     };
 
+    renderLayout();
     window.resetHomeSectionForm = function resetHomeSectionForm() {
         const setVal = (id, v) => {
             const el = document.getElementById(id);
@@ -690,6 +747,7 @@
             tag_slug: tagSlug,
             category_id: categoryId,
             brand_id: brandId,
+            ...layoutChanges(existing),
             category_ids: keepLinks('category', categoryId),
             brand_ids: keepLinks('brand', brandId),
             items_limit: count,

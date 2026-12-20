@@ -55,10 +55,10 @@
   -->
   <script>
     document.addEventListener('visibilitychange', () => {
-      if (!document.hidden) window.dispatchEvent(new Event('ofra-refresh'));
+      if (!document.hidden) window.dispatchEvent(new Event('ofra-resume'));
     });
     window.addEventListener('pageshow', e => {
-      if (e.persisted) window.dispatchEvent(new Event('ofra-refresh'));
+      if (e.persisted) window.dispatchEvent(new Event('ofra-resume'));
     });
     if ('BroadcastChannel' in window) {
       const changes = new BroadcastChannel('ofra-store-updates');

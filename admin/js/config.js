@@ -172,6 +172,8 @@ async function refreshTabData(tabName) {
             window.syncProductSelectors?.();
         } else if (tabName === 'coupons') {
             if (typeof loadCoupons === 'function') await loadCoupons();
+        } else if (tabName === 'users') {
+            await window.OfraAccess.loadUsers();
         } else if (tabName === 'orders') {
             if (typeof loadOrders === 'function') await loadOrders();
         } else if (tabName === 'customers') {

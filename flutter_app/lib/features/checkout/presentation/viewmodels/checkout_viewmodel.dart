@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
@@ -5,6 +6,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/constants/api_constants.dart';
 import '../../../../core/sync/ofra_order_submit_service.dart';
+import '../../../auth/data/account_profile.dart';
+import '../../../auth/domain/models/auth_user.dart';
+import '../../../auth/presentation/viewmodels/auth_viewmodel.dart';
 import '../../../products/presentation/viewmodels/products_viewmodel.dart';
 import '../../data/order_model.dart';
 import '../../data/order_repository.dart';
@@ -100,21 +104,111 @@ class CheckoutState {
 }
 
 class CheckoutViewModel extends Notifier<CheckoutState> {
-  late final OrderRepository _repository;
+  OrderRepository get _repository => ref.read(orderRepositoryProvider);
+
+  final _edited = <String>{};
+  int _revision = 0;
+
+  CheckoutState _prefill(CheckoutState draft, AuthUser? user) {
+    final revision = ++_revision;
+    if (user == null || user.isGuest) return draft;
+    final verified = user.phone?.trim() ?? '';
+    if (verified.isNotEmpty) unawaited(_loadAddress(revision));
+    return draft.copyWith(
+      customerName: _edited.contains('name') ? null : user.name?.trim(),
+      phone: _edited.contains('phone')
+          ? null
+          : verified.isNotEmpty
+          ? verified
+          : user.contactPhone?.trim(),
+    );
+  }
+
+  Future<void> _loadAddress(int revision) async {
+    final Map<String, dynamic> profile;
+    try {
+      profile = await loadAccount(
+        ref.read(dioProvider),
+        ref.read(authRepositoryProvider),
+      );
+    } catch (_) {
+      // The customer can still enter delivery details manually.
+      return;
+    }
+    if (!ref.mounted ||
+        revision != _revision ||
+        state.isSubmitting ||
+        state.submittedOrder != null) {
+      return;
+    }
+    if (!_edited.contains('name') &&
+        state.customerName.isEmpty &&
+        profile['full_name'] is String) {
+      state = state.copyWith(customerName: profile['full_name'].trim());
+    }
+    final rows = profile['addresses'];
+    if (rows is! List) return;
+    final addresses = rows.whereType<Map>();
+    final address =
+        addresses.where((a) => a['is_default'] == true).firstOrNull ??
+        addresses.firstOrNull;
+    if (address == null ||
+        _edited.contains('address') ||
+        _edited.contains('governorate')) {
+      return;
+    }
+    final gov = address['governorate']?.toString().trim();
+    if (gov != null &&
+        gov.isNotEmpty &&
+        !ApiConstants.governorates.contains(gov)) {
+      return;
+    }
+    final full = address['full_address']?.toString().trim() ?? '';
+    final details = full.isNotEmpty
+        ? full
+        : [address['city'], address['street']]
+              .whereType<String>()
+              .where((part) => part.trim().isNotEmpty)
+              .join('، ');
+    state = state.copyWith(addressDetails: details);
+    if (gov != null && gov.isNotEmpty && gov != state.governorate) {
+      _applyGovernorate(gov);
+    }
+  }
 
   @override
   CheckoutState build() {
-    _repository = ref.watch(orderRepositoryProvider);
-    return const CheckoutState();
+    ref.watch(orderRepositoryProvider);
+    _edited.clear();
+    final userProvider = authViewModelProvider.select((auth) => auth.user);
+    ref.listen(userProvider, (old, user) {
+      final switched =
+          old != null &&
+          !old.isGuest &&
+          (user == null ||
+              user.isGuest ||
+              (old.id ?? old.email ?? old.phone) !=
+                  (user.id ?? user.email ?? user.phone));
+      if (switched) _edited.clear();
+      state = _prefill(switched ? const CheckoutState() : state, user);
+    });
+    return _prefill(const CheckoutState(), ref.read(userProvider));
   }
 
-  void setCustomerName(String v) =>
-      state = state.copyWith(customerName: v, clearError: true);
+  void setCustomerName(String v) {
+    _edited.add('name');
+    state = state.copyWith(customerName: v, clearError: true);
+  }
 
-  void setPhone(String v) => state = state.copyWith(phone: v, clearError: true);
+  void setPhone(String v) {
+    _edited.add('phone');
+    state = state.copyWith(phone: v, clearError: true);
+  }
 
-  void setAddressDetails(String v) =>
-      state = state.copyWith(addressDetails: v, clearError: true);
+  void setAddressDetails(String v) {
+    _edited.add('address');
+    state = state.copyWith(addressDetails: v, clearError: true);
+  }
 
   void setReceiptImage({required Uint8List bytes, required String fileName}) {
     state = state.copyWith(
@@ -130,6 +224,11 @@ class CheckoutViewModel extends Notifier<CheckoutState> {
   }
 
   void setGovernorate(String gov) {
+    _edited.add('governorate');
+    _applyGovernorate(gov);
+  }
+
+  void _applyGovernorate(String gov) {
     final codAllowed = ApiConstants.isSanaaOrCapital(gov);
     final nextPayment = (!codAllowed && state.paymentMethod == 'cod')
         ? 'transfer_wallet'
@@ -297,7 +396,11 @@ class CheckoutViewModel extends Notifier<CheckoutState> {
   }
 
   void resetAfterSuccess() {
-    state = CheckoutState(governorate: state.governorate);
+    _edited.clear();
+    state = _prefill(
+      const CheckoutState(),
+      ref.read(authViewModelProvider).user,
+    );
   }
 }
 

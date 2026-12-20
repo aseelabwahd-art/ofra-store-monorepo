@@ -24,6 +24,20 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
   final ImagePicker _picker = ImagePicker();
 
   @override
+  void initState() {
+    super.initState();
+    ref.listenManual(checkoutViewModelProvider, (_, draft) {
+      void sync(TextEditingController controller, String value) {
+        if (controller.text != value) controller.text = value;
+      }
+
+      sync(_nameController, draft.customerName);
+      sync(_phoneController, draft.phone);
+      sync(_addressController, draft.addressDetails);
+    }, fireImmediately: true);
+  }
+
+  @override
   void dispose() {
     _nameController.dispose();
     _phoneController.dispose();
@@ -105,9 +119,6 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
               fallbackCurrency: currency,
               onContinueShopping: () {
                 vm.resetAfterSuccess();
-                _nameController.clear();
-                _phoneController.clear();
-                _addressController.clear();
                 Navigator.of(context).popUntil((route) => route.isFirst);
               },
             )
@@ -279,6 +290,7 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
                 const SizedBox(height: 10),
                 TextField(
                   controller: _phoneController,
+                  textDirection: TextDirection.ltr,
                   keyboardType: TextInputType.phone,
                   onChanged: vm.setPhone,
                   decoration: const InputDecoration(
@@ -289,6 +301,7 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
                 ),
                 const SizedBox(height: 10),
                 DropdownButtonFormField<String>(
+                  key: ValueKey(checkoutState.governorate),
                   initialValue: checkoutState.governorate,
                   decoration: const InputDecoration(
                     labelText: 'المحافظة *',

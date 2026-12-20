@@ -29,6 +29,7 @@ function getSafeReceiptUrlLocal(url) {
 }
 
 function openReceiptModal(url) {
+    if (!window.OfraAccess?.can('orders.read')) return;
     const cleanUrl = getSafeReceiptUrlLocal(url);
     const modal = document.getElementById('receiptModal');
     const img = document.getElementById('receiptModalImg');
@@ -92,15 +93,53 @@ function renderBottomReceiptsNotificationBar(rows) {
             const rUrl = getSafeReceiptUrlLocal(o.payment_receipt_url || o.receipt_url);
             const label = escapeHtmlSafe(o.order_number || String(o.id || '').slice(0, 8) || 'طلب');
             const custName = escapeHtmlSafe(o.customer_name || '');
-            return `<button type="button" onclick="openReceiptModal('${escapeHtmlSafe(rUrl)}')" style="background:#1a1a1f;color:#fff;border:1px solid #c6a15b;border-radius:8px;padding:4px 9px;font-size:12px;font-weight:700;cursor:pointer;white-space:nowrap">${label} — ${custName}</button>`;
+            return `<button type="button" data-url="${escapeHtmlSafe(rUrl)}" onclick="openReceiptModal(this.dataset.url)" style="background:#1a1a1f;color:#fff;border:1px solid #c6a15b;border-radius:8px;padding:4px 9px;font-size:12px;font-weight:700;cursor:pointer;white-space:nowrap">${label} — ${custName}</button>`;
         }).join('');
     }
 }
 
+let orderVersion = 0;
+const orderMessage = text => { document.getElementById('orderMessage').textContent = text; };
+
+function clearStaffOrders() {
+    orderVersion++;
+    window.state.orders = [];
+    document.getElementById('ordersTable').replaceChildren();
+    document.getElementById('orderCreator').hidden = true;
+    document.getElementById('createOrderForm').reset();
+    document.getElementById('ofraBottomReceiptsBar')?.remove();
+    document.getElementById('ofraStrongOrderBanner')?.remove();
+    document.getElementById('orderItemsModalBody').replaceChildren();
+    document.getElementById('orderItemsModalTitle').textContent = 'تفاصيل الطلب';
+    window.closeOrderItemsModal?.();
+    closeReceiptModal();
+    window.resetOrderAlerts?.();
+    orderMessage('يلزم تسجيل الدخول وصلاحية عرض الطلبات.');
+}
+
 async function loadOrders() {
+    const version = ++orderVersion;
+    orderMessage('جارٍ تحميل الطلبات…');
     try {
-        const res = await sbReq('orders?select=*');
-        const rows = Array.isArray(res && res.data) ? res.data : [];
+        const access = window.OfraAccess;
+        await access.require('orders.read', true);
+        const rows = [];
+        const seen = new Set();
+        for (let offset = 0; ; offset += 100) {
+            if (version !== orderVersion) return false;
+            const page = await access.rpc('ofra_admin_orders', {action:'list', page_offset:offset});
+            if (version !== orderVersion) return false;
+            if (!Array.isArray(page)) throw new Error('استجابة الطلبات غير صالحة.');
+            const before = rows.length;
+            for (const row of page) {
+                if (!row?.id || seen.has(row.id)) continue;
+                seen.add(row.id);
+                rows.push(row);
+            }
+            if (page.length < 100 || rows.length === before) break;
+        }
+        document.getElementById('orderCreator').hidden = !access.can('orders.create');
+        orderMessage('');
         rows.sort((a, b) => new Date(b.created_at || 0) - new Date(a.created_at || 0));
         window.state = window.state || {};
         window.state.orders = rows;
@@ -154,19 +193,22 @@ async function loadOrders() {
                             <td><strong>${escapeHtmlSafe(Number(o.total_amount ?? 0).toLocaleString())}</strong> ${escapeHtmlSafe(o.currency_code || 'YER')}</td>
                             <td>
                                 ${receiptUrl
-                            ? `<button type="button" class="btn btn-outline" onclick="openReceiptModal('${escapeHtmlSafe(receiptUrl)}')">معاينة الإيصال</button>`
+                            ? `<button type="button" class="btn btn-outline" data-url="${escapeHtmlSafe(receiptUrl)}" onclick="openReceiptModal(this.dataset.url)">معاينة الإيصال</button>`
                             : '<span style="font-size:12px;color:#888">بدون إيصال</span>'}
                             </td>
                             <td><span class="badge">${escapeHtmlSafe(statusLabels[o.order_status] || o.order_status || 'قيد المراجعة')}</span></td>
                             <td>
                                 <div class="row-actions" style="gap:6px;flex-wrap:wrap">
+                                    ${access.can('orders.update') ? `
                                     <button type="button" class="btn btn-gold" onclick="updateOrderStatus('${escapeHtmlSafe(String(o.id))}', 'confirmed')">قبول</button>
                                     <button type="button" class="btn btn-danger" onclick="updateOrderStatus('${escapeHtmlSafe(String(o.id))}', 'cancelled')">رفض</button>
                                     <select onchange="updateOrderStatus('${escapeHtmlSafe(String(o.id))}', this.value)">
                                         ${Object.entries(statusLabels).map(([val, lbl]) =>
                                 `<option value="${val}" ${o.order_status === val ? 'selected' : ''}>${lbl}</option>`
                             ).join('')}
-                                    </select>
+                                    </select>` : 'عرض فقط'}
+                                    ${access.can('orders.delete') ? `<button type="button" class="btn btn-danger"
+                                      data-id="${escapeHtmlSafe(o.id)}" onclick="deleteOrder(this.dataset.id)">حذف من اللوحة</button>` : ''}
                                 </div>
                             </td>
                         </tr>
@@ -176,12 +218,18 @@ async function loadOrders() {
         }
 
         renderBottomReceiptsNotificationBar(rows);
+        return true;
     } catch (err) {
-        console.error('loadOrders error:', err);
+        if (version === orderVersion) {
+            clearStaffOrders();
+            orderMessage(err.message || 'تعذر تحميل الطلبات.');
+        }
+        return false;
     }
 }
 
 function openOrderItemsModalByIndex(idx) {
+    if (!window.OfraAccess?.can('orders.read')) return;
     const orders = Array.isArray(window.state?.orders) ? window.state.orders : [];
     const order = orders[idx];
     if (order && typeof openOrderItemsModal === 'function') {
@@ -189,16 +237,49 @@ function openOrderItemsModalByIndex(idx) {
     }
 }
 
-async function updateOrderStatus(id, order_status) {
+const pendingOrderWrites = new Set();
+async function writeOrder(action, args, success) {
+    const key = args.order_id || 'create';
+    if (pendingOrderWrites.has(key)) return false;
+    pendingOrderWrites.add(key);
     try {
-        await sbReq(`orders?id=eq.${encodeURIComponent(String(id))}`, 'PATCH', { order_status });
-        showToast('تم تحديث حالة الطلب بنجاح');
+        await window.OfraAccess.require('orders.' + action, true);
+        if (action === 'delete' && !confirm('أرشفة الطلب وإزالته من اللوحة؟ سيبقى في سجل العميل.')) return false;
+        const result = await window.OfraAccess.rpc('ofra_admin_orders', {action, ...args});
+        if (!result?.ok || !result.id) throw new Error('لم تؤكد الخدمة حفظ التغيير.');
+        showToast(success);
         await loadOrders();
+        return true;
     } catch (err) {
-        showToast('تعذر تحديث حالة الطلب');
-        console.error(err);
+        showToast(err.message || 'تعذر تنفيذ العملية.');
+        if (action === 'update' && window.OfraAccess?.can('orders.read')) await loadOrders();
+        return false;
+    } finally {
+        pendingOrderWrites.delete(key);
     }
 }
+
+function updateOrderStatus(id, order_status) {
+    return writeOrder('update', {order_id:id, new_status:order_status}, 'تم تحديث حالة الطلب.');
+}
+
+function deleteOrder(id) {
+    return writeOrder('delete', {order_id:id}, 'تمت أرشفة الطلب.');
+}
+
+function createOrder(payload) {
+    return writeOrder('create', {payload}, 'تم إنشاء الطلب.');
+}
+
+document.getElementById('createOrderForm').onsubmit = async event => {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const button = form.querySelector('button');
+    button.disabled = true;
+    try {
+        if (await createOrder(Object.fromEntries(new FormData(form)))) form.reset();
+    } finally { button.disabled = false; }
+};
 
 (function initStrongOrderAlert() {
     if (typeof window === 'undefined' || window.__OFRA_STRONG_ORDER_ALERT__) return;
@@ -348,13 +429,20 @@ async function updateOrderStatus(id, order_status) {
         }
     }
 
+    window.resetOrderAlerts = () => {
+        initialized = false;
+        seenIds.clear();
+        stopTitleBlink();
+    };
+
     let polling = false;
     async function pollOrdersForAlerts() {
-        if (polling || typeof sbReq !== 'function') return;
+        if (polling || !window.OfraAdminAuth?.isLoggedIn()) return;
         polling = true;
         try {
-            const res = await sbReq('orders?select=id,order_number,customer_name,total_amount,currency_code,created_at&order=created_at.desc,id.desc&limit=100');
-            const rows = Array.isArray(res && res.data) ? res.data : [];
+            await window.OfraAccess.require('orders.read');
+            const rows = await window.OfraAccess.rpc('ofra_admin_orders', {action:'alerts'});
+            if (!Array.isArray(rows)) throw new Error('تعذر قراءة إشعارات الطلبات.');
 
 
             const currentIds = rows.map((o) => String(o.id ?? o.order_number ?? '')).filter(Boolean);
@@ -378,16 +466,12 @@ async function updateOrderStatus(id, order_status) {
                 });
                 saveSeenIds();
 
-                if (typeof window.loadOrders === 'function') {
-                    window.loadOrders().catch(() => { });
-                } else if (typeof loadOrders === 'function') {
-                    loadOrders().catch(() => { });
-                }
+                if (!await loadOrders()) return;
                 playStrongRing();
                 showStrongBanner(newlyArrived);
             }
         } catch (err) {
-            console.error('pollOrdersForAlerts error:', err);
+            if (!window.OfraAccess?.can('orders.read')) orderMessage(err.message);
         } finally {
             polling = false;
         }

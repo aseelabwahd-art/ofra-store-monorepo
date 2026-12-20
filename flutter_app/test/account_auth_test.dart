@@ -40,7 +40,21 @@ class _Repo extends Fake implements AuthRepository {
   @override
   void cancelRecovery() {}
   @override
+  Future<AuthUser?> signUp({
+    required String name,
+    required String phone,
+    required String email,
+    required String password,
+  }) async {
+    calls.addAll([name, phone, email]);
+    return email == 'confirm@example.org'
+        ? null
+        : AuthUser(email: email, name: name, contactPhone: phone);
+  }
+
+  @override
   Future<AuthUser> signInWithPassword(String email, String password) async {
+    if (email == 'missing@example.org') throw AccountNotFound();
     if (password == 'wrong') {
       throw const sb.AuthException('Bad login', code: 'invalid_credentials');
     }
@@ -81,6 +95,68 @@ class _Repo extends Fake implements AuthRepository {
 }
 
 void main() {
+  test('signup callback drops the account fragment and previous query', () {
+    final redirect = AuthRemoteDataSource.signupRedirect(
+      Uri.parse('http://127.0.0.1:8081/?old=1#account'),
+    );
+    expect(redirect.toString(), 'http://127.0.0.1:8081/?ofra_auth=signup');
+    expect(redirect.hasFragment, isFalse);
+  });
+
+  test(
+    'signup HTTP 400 reports mail restrictions without exposing the response',
+    () async {
+      final api = sb.GoTrueClient(
+        url: 'https://example.org/auth/v1',
+        autoRefreshToken: false,
+        asyncStorage: _MemoryStorage(),
+        httpClient: MockClient(
+          (request) async => http.Response(
+            jsonEncode({
+              'code': 400,
+              'error_code': 'email_address_not_authorized',
+              'msg': 'private@example.org',
+            }),
+            400,
+            headers: {'content-type': 'application/json'},
+          ),
+        ),
+      );
+      addTearDown(api.dispose);
+      final remote = AuthRemoteDataSource(Dio(), client: api);
+      try {
+        await remote.signUp(
+          name: 'Test',
+          phone: '+967777000000',
+          email: 'a@example.org',
+          password: 'example-password',
+        );
+        fail('Expected a rejected signup');
+      } on sb.AuthException catch (error) {
+        final text = authFailure(error).message;
+        expect(text, contains('رابط التأكيد'));
+        expect(text, isNot(contains('private@example.org')));
+      }
+      expect(
+        authFailure(
+          const sb.AuthException(
+            'Invalid login credentials',
+            statusCode: '400',
+          ),
+        ).message,
+        contains('غير صحيحة'),
+      );
+      expect(
+        authFailure(
+          const sb.AuthException(
+            'Email address not authorized',
+            statusCode: '400',
+          ),
+        ).message,
+        contains('رابط التأكيد'),
+      );
+    },
+  );
   test(
     'Supabase password grant and Google PKCE return restore account once',
     () async {
@@ -159,7 +235,9 @@ void main() {
     final target = label == 'تسجيل الدخول'
         ? find.widgetWithText(ElevatedButton, label)
         : find.text(label).last;
+    await t.pumpAndSettle();
     await t.ensureVisible(target);
+    await t.pumpAndSettle();
     await t.tap(target);
     await t.pumpAndSettle();
   }
@@ -167,6 +245,114 @@ void main() {
   Future<void> enter(WidgetTester t, String label, String value) =>
       t.enterText(find.byKey(ValueKey(label)), value);
   AuthState state() => scope.read(authViewModelProvider);
+
+  testWidgets('Gmail typo is corrected only after confirmation', (t) async {
+    await open(t);
+    await enter(t, 'البريد الإلكتروني', 'customer@gmail.ccom');
+    await t.pumpAndSettle();
+    final field = find.byKey(const ValueKey('البريد الإلكتروني'));
+    expect(t.widget<TextField>(field).controller!.text, 'customer@gmail.ccom');
+    expect(
+      t
+          .widget<ElevatedButton>(
+            find.widgetWithText(ElevatedButton, 'تسجيل الدخول'),
+          )
+          .onPressed,
+      isNull,
+    );
+    await tap(t, 'التسجيل الآن');
+    expect(
+      t
+          .widget<ElevatedButton>(
+            find.widgetWithText(ElevatedButton, 'إنشاء الحساب'),
+          )
+          .onPressed,
+      isNull,
+    );
+    await tap(t, 'تصحيح النطاق إلى gmail.com');
+    expect(t.widget<TextField>(field).controller!.text, 'customer@gmail.com');
+    expect(repo.calls, isEmpty);
+    expect(
+      t
+          .widget<ElevatedButton>(
+            find.widgetWithText(ElevatedButton, 'إنشاء الحساب'),
+          )
+          .onPressed,
+      isNotNull,
+    );
+  });
+
+  test(
+    'signup passes profile data separately and waits for email confirmation',
+    () async {
+      final api = sb.GoTrueClient(
+        url: 'https://example.org/auth/v1',
+        autoRefreshToken: false,
+        asyncStorage: _MemoryStorage(),
+        httpClient: MockClient((request) async {
+          expect(request.url.path, '/auth/v1/signup');
+          final body = jsonDecode(request.body);
+          expect(body['data'], {
+            'full_name': 'Customer',
+            'phone': '+967777000000',
+          });
+          expect(body['email'], 'a@example.org');
+          expect(body['password'], 'example-password');
+          return http.Response(
+            jsonEncode({
+              'id': 'new-id',
+              'email': 'a@example.org',
+              'app_metadata': {'provider': 'email'},
+            }),
+            200,
+            headers: {'content-type': 'application/json'},
+          );
+        }),
+      );
+      addTearDown(api.dispose);
+      final remote = AuthRemoteDataSource(Dio(), client: api);
+      expect(
+        await remote.signUp(
+          name: 'Customer',
+          phone: '+967777000000',
+          email: 'a@example.org',
+          password: 'example-password',
+        ),
+        isNull,
+      );
+    },
+  );
+
+  for (final confirm in [true, false]) {
+    testWidgets('new customer registration with confirmation=$confirm', (
+      t,
+    ) async {
+      await t.binding.setSurfaceSize(const Size(397, 509));
+      addTearDown(() => t.binding.setSurfaceSize(null));
+      await open(t);
+      final address = confirm ? 'confirm@example.org' : 'missing@example.org';
+      await enter(t, 'البريد الإلكتروني', address);
+      await enter(t, 'كلمة المرور', 'old-password');
+      await tap(t, confirm ? 'التسجيل الآن' : 'تسجيل الدخول');
+      expect(find.text('إنشاء حساب جديد'), findsOneWidget);
+      expect(
+        t
+            .widget<TextField>(find.byKey(const ValueKey('كلمة المرور')))
+            .controller!
+            .text,
+        isEmpty,
+      );
+      await tap(t, 'إنشاء الحساب');
+      expect(find.text('أدخل الاسم الكامل.'), findsOneWidget);
+      await enter(t, 'الاسم الكامل', ' Customer ');
+      await enter(t, 'رقم الهاتف', '777000000');
+      await enter(t, 'كلمة المرور', 'example-password');
+      await tap(t, 'إنشاء الحساب');
+      expect(repo.calls, ['Customer', '+967777000000', address]);
+      expect(state().step, confirm ? AuthStep.idle : AuthStep.authenticated);
+      if (confirm) expect(find.textContaining('لتأكيد الحساب'), findsOneWidget);
+    });
+  }
 
   testWidgets('Email is primary and wrong credentials stay in Arabic', (
     t,

@@ -14,10 +14,12 @@ class ProductDetailsScreen extends ConsumerStatefulWidget {
   final VoidCallback? onOpenCart;
   final void Function(ProductModel suggestedProduct)? onSelectSuggestedProduct;
   final bool isModalSheet;
+  final List<ProductModel>? suggestions;
 
   const ProductDetailsScreen({
     super.key,
     required this.initialProduct,
+    this.suggestions,
     this.onOpenCart,
     this.onSelectSuggestedProduct,
     this.isModalSheet = false,
@@ -64,11 +66,14 @@ class _ProductDetailsScreenState extends ConsumerState<ProductDetailsScreen> {
     final cart = ref.watch(cartProvider);
     final cartCount = cart.fold<int>(0, (sum, item) => sum + item.quantity);
 
-    final catalogState = ref.watch(catalogViewModelProvider);
-    final suggestedProducts = catalogState.items
-        .where((p) => p.id != widget.initialProduct.id && p.isInStock)
-        .take(6)
-        .toList();
+    final suggestedProducts =
+        widget.suggestions ??
+        ref
+            .watch(catalogViewModelProvider)
+            .items
+            .where((p) => p.id != widget.initialProduct.id && p.isInStock)
+            .take(6)
+            .toList();
 
     final detailsAsync = widget.initialProduct.slug.isNotEmpty
         ? ref.watch(productDetailsProvider(widget.initialProduct.slug))
@@ -270,22 +275,33 @@ class _ProductDetailsScreenState extends ConsumerState<ProductDetailsScreen> {
                 ),
               ),
               if (product.sku.isNotEmpty)
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 4,
-                  ),
-                  decoration: BoxDecoration(
-                    color: AppColors.white,
-                    borderRadius: BorderRadius.circular(6),
-                    border: Border.all(color: AppColors.borderGray),
-                  ),
-                  child: Text(
-                    'SKU: ${product.sku}',
-                    style: const TextStyle(
-                      color: AppColors.mutedText,
-                      fontSize: 11,
-                      fontWeight: FontWeight.w600,
+                Flexible(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 150),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 4,
+                      ),
+                      decoration: BoxDecoration(
+                        color: AppColors.white,
+                        borderRadius: BorderRadius.circular(6),
+                        border: Border.all(color: AppColors.borderGray),
+                      ),
+                      child: SingleChildScrollView(
+                        scrollDirection: Axis.horizontal,
+                        child: Text(
+                          'SKU: ${product.sku}',
+                          maxLines: 1,
+                          softWrap: false,
+                          textDirection: TextDirection.ltr,
+                          style: const TextStyle(
+                            color: AppColors.mutedText,
+                            fontSize: 11,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
                     ),
                   ),
                 ),
@@ -299,15 +315,17 @@ class _ProductDetailsScreenState extends ConsumerState<ProductDetailsScreen> {
               children: [
                 for (final option in options)
                   ChoiceChip(
-                    label: Text(option.variantName!),
+                    label: Text(
+                      option.isInStock
+                          ? option.variantName!
+                          : '${option.variantName!} (نفد)',
+                    ),
                     selected: option == product,
-                    onSelected: option.isInStock
-                        ? (_) => setState(() {
-                            _variantKey = option.cartKey;
-                            _selectedImageIndex = 0;
-                            _quantity = 1;
-                          })
-                        : null,
+                    onSelected: (_) => setState(() {
+                      _variantKey = option.cartKey;
+                      _selectedImageIndex = 0;
+                      _quantity = 1;
+                    }),
                   ),
               ],
             ),

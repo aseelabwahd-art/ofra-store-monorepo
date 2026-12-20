@@ -149,7 +149,7 @@
 
   function sanitizeAllHexInputsInDom() {
     document.querySelectorAll('input[type="text"], input:not([type])').forEach((inp) => {
-      if (isHexLikeString(inp.value)) {
+      if (inp.dataset.ofraColorField && isHexLikeString(inp.value)) {
         const clean = normalizeHex(inp.value);
         if (clean && inp.value !== clean) inp.value = clean;
       }
@@ -379,7 +379,16 @@
     return '';
   }
 
-  function enhanceInputs() {
+  function isOfraExchangeOrNumericInput(el) {
+  if (!el) return false;
+  const type = (el.type || '').toLowerCase();
+  if (type === 'number') return true;
+  const meta = `${el.id || ''} ${el.name || ''} ${el.placeholder || ''} ${el.className || ''} ${el.dataset?.currency || ''}`.toLowerCase();
+  if (/(rate|exchange|sar|usd|yer|price|amount|currency|صرف|ريال|دولار)/.test(meta)) return true;
+  const wrapText = (el.closest('label, .field, .form-group, .row, section, div')?.textContent || '').toLowerCase();
+  return /(سعر الصرف|أسعار الصرف|exchange rate|sar_to_yer|usd_to_yer)/.test(wrapText) && type !== 'color';
+}
+function enhanceInputs() {
     document.querySelectorAll('input').forEach((el) => {
       const type = (el.type || 'text').toLowerCase();
       if (type !== 'text' && type !== 'search' && type !== '') return;
@@ -395,6 +404,7 @@
         return;
       }
 
+      if (isOfraExchangeOrNumericInput(el)) return;
       const labelTxt = findLabelTextForInput(el);
       const keyName = `${el.name || ''} ${el.id || ''} ${el.dataset.field || ''} ${el.placeholder || ''} ${labelTxt}`.toLowerCase();
 
@@ -431,11 +441,6 @@
         return;
       }
 
-      if (isHexLikeString(el.value)) {
-        const fixed = normalizeHex(el.value);
-        if (fixed && el.value !== fixed) el.value = fixed;
-      }
-
       const isColorField =
         keyName.includes('color') ||
         keyName.includes('لون المتغير') ||
@@ -446,8 +451,7 @@
         keyName.includes('نص زر') ||
         keyName.includes('نص التبويب') ||
         keyName.includes('نص كل') ||
-        keyName.includes('نص شارات') ||
-        isHexLikeString(el.value);
+        keyName.includes('نص شارات') || /_(bg|text)$/.test(el.id) && el.id.startsWith('s_ctrl_');
 
       const isFontField = keyName.includes('font') || keyName.includes('خط');
 
@@ -459,7 +463,7 @@
         el.addEventListener('click', (e) => {
           e.preventDefault();
           e.stopPropagation();
-          openColorPicker(el);
+          if (isOfraExchangeOrNumericInput(el)) return; openColorPicker(el);
         });
         el.addEventListener('change', () => {
           el.value = normalizeHex(el.value);
@@ -486,7 +490,7 @@
 
   function getSupabaseConfig() {
     const urlInput = document.querySelector('input[placeholder*="supabase.co"], input[id*="supabase-url"], input[name*="supabase_url"]');
-    const keyInput = document.querySelector('input[type="password"], input[id*="supabase-key"], input[name*="supabase_anon_key"]');
+    const keyInput = document.querySelector('#sbKey, input[id*="supabase-key"], input[name*="supabase_anon_key"]');
     const bucketInput = document.querySelector('input[value="store-media"], input[id*="bucket"], input[name*="bucket"]');
     const url =
       (urlInput && urlInput.value.trim()) ||
@@ -522,10 +526,11 @@
     const rows = await getRes.json();
     const row = Array.isArray(rows) ? rows[0] : null;
     if (!row) throw new Error('لم يتم العثور على إعدادات المتجر');
+    if (typeof row.social_links === 'string') row.social_links = JSON.parse(row.social_links);
     if (Array.isArray(row.social_links)) row.social_links = { items: row.social_links };
     const targetId = row.id;
     if (targetId == null || (window.ofraHeaderSettings?.id != null &&
-        String(window.ofraHeaderSettings.id) !== String(targetId))) {
+      String(window.ofraHeaderSettings.id) !== String(targetId))) {
       throw new Error('تغيّرت إعدادات المتجر، أعد تحميل الصفحة');
     }
     const existingSocial = (row && row.social_links && typeof row.social_links === 'object' && !Array.isArray(row.social_links))
@@ -543,7 +548,8 @@
       }
     });
 
-    const patchRes = await window.ofraRequest(`${cfg.url}/rest/v1/store_settings?id=eq.${encodeURIComponent(String(targetId))}`, {
+    const revision = row.updated_at ? '&updated_at=eq.' + encodeURIComponent(row.updated_at) : '';
+    const patchRes = await window.ofraRequest(`${cfg.url}/rest/v1/store_settings?id=eq.${encodeURIComponent(String(targetId))}${revision}`, {
       method: 'PATCH',
       headers: {
         apikey: cfg.key,
@@ -555,8 +561,10 @@
     });
 
     if (!patchRes.ok) throw new Error(await patchRes.text());
-    if (!(await patchRes.json()).length) throw new Error('لم يتم تحديث أي صف');
-    if (window.ofraHeaderSettings) Object.assign(window.ofraHeaderSettings, payload);
+    const [stored] = await patchRes.json();
+    if (!stored) throw new Error('لم يتم الحفظ. تحقق من صلاحية تعديل إعدادات المتجر.');
+    window.ofraHeaderSettings = Object.assign(window.ofraHeaderSettings || {}, stored);
+    return stored;
   }
 
   async function uploadFileToSupabaseOrDataUrl(file, folder) {
@@ -659,12 +667,14 @@
   }
 
   function persistHeaderState() {
-    const state = { icons: { ...window.ofraHeaderSettings?.header_icons }, searchBox: {} };
+    const fallback = window.ofraHeaderSettings?.social_links?.__header_custom;
+    const state = { icons: { ...fallback?.icons, ...window.ofraHeaderSettings?.header_icons }, searchBox: {} };
     HEADER_ITEMS.forEach((item) => {
       const colorEl = document.querySelector(`[name="header_icon_${item.key}_color"]`);
       const imgEl = document.querySelector(`[name="header_icon_${item.key}_image"]`);
       if (colorEl || imgEl) {
         state.icons[item.key] = {
+          ...fallback?.icons?.[item.key],
           ...window.ofraHeaderSettings?.header_icons?.[item.key],
           bg_color: document.querySelector('[name="header_icon_' + item.key + '_bg_color"]')?.value.trim() || '',
           color: normalizeHex(colorEl ? colorEl.value : '#D4AF37') || '#D4AF37',
@@ -677,6 +687,7 @@
     const fontEl = document.querySelector('[name="search_box_font_family"]');
     if (bgEl || txtEl || fontEl) {
       state.searchBox = {
+        ...fallback?.searchBox,
         ...window.ofraHeaderSettings?.search_box,
         bg_color: normalizeHex(bgEl ? bgEl.value : '#1A1A1A') || '#1A1A1A',
         text_color: normalizeHex(txtEl ? txtEl.value : '#FFFFFF') || '#FFFFFF',
@@ -998,25 +1009,25 @@
       let labelPart = '';
 
       if (isWhatsapp) {
-        const digits = cleanDigits(rawHref) || cleanDigits(dedupedTokens.join(''));
+        const digits = cleanDigits(rawHref.split('?')[0]) || cleanDigits(dedupedTokens.join(''));
         valuePart = digits ? `+${digits}` : dedupedTokens[0] || '';
         const nonNumeric = dedupedTokens.filter((t) => cleanDigits(t).length < 6);
         labelPart = nonNumeric.join(' ').trim() || 'واتساب';
-        if (digits) a.setAttribute('href', `https://wa.me/${digits}`);
+        if (digits && (!rawHref || rawHref === '#')) a.setAttribute('href', `https://wa.me/${digits}`);
         a.setAttribute('target', '_blank');
         a.setAttribute('rel', 'noopener noreferrer');
       } else if (isPhone) {
-        const digits = cleanDigits(rawHref) || cleanDigits(dedupedTokens.join(''));
+        const digits = cleanDigits(rawHref.split('?')[0]) || cleanDigits(dedupedTokens.join(''));
         valuePart = digits || dedupedTokens[0] || '';
         const nonNumeric = dedupedTokens.filter((t) => cleanDigits(t).length < 6);
         labelPart = nonNumeric.join(' ').trim() || 'الهاتف';
-        if (digits) a.setAttribute('href', `tel:${digits}`);
+        if (digits && (!rawHref || rawHref === '#')) a.setAttribute('href', `tel:${digits}`);
       } else if (isEmail) {
         const emailMatch = (rawHref.replace(/^mailto:/i, '') + ' ' + dedupedTokens.join(' ')).match(/[^\s@]+@[^\s@]+\.[^\s@]+/);
         valuePart = emailMatch ? emailMatch[0] : dedupedTokens[0] || '';
         const nonEmail = dedupedTokens.filter((t) => !t.includes('@'));
         labelPart = nonEmail.join(' ').trim() || 'مراسلة المتجر';
-        if (valuePart) a.setAttribute('href', `mailto:${valuePart}`);
+        if (valuePart && !lowerHref.startsWith('mailto:')) a.setAttribute('href', `mailto:${valuePart}`);
       } else if (isLocation) {
         valuePart = dedupedTokens.find((t) => /^https?:\/\//i.test(t)) || '';
         const nonUrl = dedupedTokens.filter((t) => !/^https?:\/\//i.test(t));
@@ -1058,11 +1069,24 @@
       a.innerHTML = `
         <span style="display:inline-flex;align-items:center;gap:8px;font-weight:700;font-size:13px;color:#FFFFFF;">
           <span style="display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;border-radius:50%;color:${accentColor};background:rgba(255,255,255,0.06);flex:0 0 auto;">${singleIconSvg}</span>
-          <span>${labelPart}</span>
+          <span class="ofra-contact-label"></span>
         </span>
-        <span style="font-size:12.5px;font-weight:700;color:#E3C78D;direction:ltr;unicode-bidi:embed;">${displayValue}</span>
+        <span style="font-size:12.5px;font-weight:700;color:#E3C78D;direction:ltr;unicode-bidi:embed;"></span>
       `;
+      a.querySelector(".ofra-contact-label").textContent = labelPart;
+      a.lastElementChild.textContent = displayValue;
     });
+  }
+
+  function collectVisualButtonControlsPayload() {
+    if (typeof window.collectVisualButtonControlsPayload === 'function') {
+      return window.collectVisualButtonControlsPayload(window.ofraHeaderSettings?.social_links);
+    }
+    const fields = {};
+    document.querySelectorAll('#ofra-controls-customizer [id^="s_ctrl_"]').forEach(input => {
+      fields[input.id.slice(2)] = input.value.trim();
+    });
+    return {fields};
   }
 
   function buildHeaderCustomizerContent(targetContainer) {
@@ -1269,6 +1293,8 @@
     grid.addEventListener('input', markModified);
     grid.addEventListener('change', markModified);
     syncBtn.onclick = async () => {
+      if (syncBtn.disabled) return;
+      syncBtn.disabled = true;
       try {
         if (!window.ofraHeaderSettings) throw new Error('انتظر تحميل إعدادات المتجر قبل المزامنة');
         const current = persistHeaderState();
@@ -1277,10 +1303,11 @@
           if (icon.bg_color && !/^#[0-9a-f]{6}$/i.test(icon.bg_color)) throw new Error('استخدم #RRGGBB لخلفية الأيقونة');
         }
         const backColor = current.icons && current.icons.back && current.icons.back.color; if (backColor && !/^#[0-9a-f]{6}$/i.test(backColor)) throw new Error('استخدم #RRGGBB للون أيقونة الرجوع');
-        const controls = controlsCard ? collectVisualButtonControlsPayload().fields : {};
+        const activeControlsCard = document.getElementById('ofra-controls-customizer');
+        const controls = activeControlsCard ? collectVisualButtonControlsPayload().fields : {};
         await patchStoreSettingsSynced(
           {
-            ...(controlsCard ? { __button_controls: controls } : {}),
+            ...(activeControlsCard ? { __button_controls: controls } : {}),
             __header_custom: current,
             __quick_cart_card_custom: qcCurrent
           },
@@ -1288,13 +1315,16 @@
         );
         modified.clear();
         cacheQuickCartCard(qcCurrent);
+        if (typeof applyStorefrontTypographyToTitles === 'function') {
+          applyStorefrontTypographyToTitles();
+        }
         syncStatus.style.color = '#1e7e5a';
         syncStatus.textContent = 'تم الحفظ والمزامنة مع قاعدة البيانات ✓';
       } catch (error) {
         console.error(error);
         syncStatus.style.color = '#b42318';
         syncStatus.textContent = 'فشلت المزامنة: ' + error.message;
-      }
+      } finally { syncBtn.disabled = false; }
     };
     syncBar.appendChild(syncBtn);
     syncBar.appendChild(syncStatus);
@@ -1336,10 +1366,10 @@
 
   function getSavedExchangeRates() {
     try {
-      const s = (window.storeData && window.storeData.settings) || {};
-      const dbRates = s.social_links && s.social_links.__exchange_rates;
-      const sar = Number(s.sar_to_yer || (dbRates && dbRates.sar_to_yer) || 0);
-      const usd = Number(s.usd_to_yer || (dbRates && dbRates.usd_to_yer) || 0);
+      const s = window.ofraHeaderSettings || (window.storeData && window.storeData.settings) || {};
+      const dbRates = s.social_links?.__exchange_rates;
+      const sar = Number(s.sar_to_yer || (dbRates && dbRates.sar_to_yer) || s.sar_rate || 0);
+      const usd = Number(s.usd_to_yer || (dbRates && dbRates.usd_to_yer) || s.usd_rate || 0);
       if (sar > 0 || usd > 0) {
         return { base_currency: s.base_currency || 'YER', sar_to_yer: sar || 140, usd_to_yer: usd || 530 };
       }
@@ -1357,7 +1387,7 @@
     if (!targetContainer || targetContainer.dataset.ofraExchangeBuilt) return;
     targetContainer.dataset.ofraExchangeBuilt = '1';
 
-    const saved = getSavedExchangeRates();
+
     targetContainer.innerHTML = `
       <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;">
         <h3 style="margin:0;font-size:17px;font-weight:800;color:#0d0d0f;">سعر الصرف (العملة الرئيسية: الريال اليمني YER)</h3>
@@ -1366,66 +1396,78 @@
       <div class="ofra-exchange-grid">
         <div>
           <label style="display:block;font-size:13px;font-weight:700;margin-bottom:4px;color:#111;">الريال السعودي (SAR) = كم ريال يمني</label>
-          <input type="number" step="0.01" min="0" id="ofra-rate-sar-yer" value="${saved.sar_to_yer}" style="width:100%;padding:9px 10px;border-radius:8px;border:1px solid #c6a15b;" />
+          <input type="text" inputmode="decimal" dir="ltr" id="ofra-rate-sar-yer"  style="width:100%;padding:9px 10px;border-radius:8px;border:1px solid #c6a15b;" />
         </div>
         <div>
           <label style="display:block;font-size:13px;font-weight:700;margin-bottom:4px;color:#111;">الدولار الأمريكي (USD) = كم ريال يمني</label>
-          <input type="number" step="0.01" min="0" id="ofra-rate-usd-yer" value="${saved.usd_to_yer}" style="width:100%;padding:9px 10px;border-radius:8px;border:1px solid #c6a15b;" />
+          <input type="text" inputmode="decimal" dir="ltr" id="ofra-rate-usd-yer"  style="width:100%;padding:9px 10px;border-radius:8px;border:1px solid #c6a15b;" />
         </div>
       </div>
       <div style="margin-top:14px;display:flex;align-items:center;gap:10px;">
         <button type="button" id="ofra-save-exchange-rates-btn" style="padding:9px 18px;border-radius:8px;background:#c6a15b;color:#000;font-weight:800;border:none;cursor:pointer;">حفظ أسعار الصرف</button>
-        <span id="ofra-exchange-save-msg" style="font-size:12.5px;font-weight:700;color:#1e7e5a;"></span>
+        <span role="status" id="ofra-exchange-save-msg" style="font-size:12.5px;font-weight:700;color:#1e7e5a;"></span>
       </div>
     `;
 
-    const saveBtn = document.getElementById('ofra-save-exchange-rates-btn');
-    if (saveBtn) {
-      saveBtn.onclick = async () => {
-        const sarVal = parseFloat(document.getElementById('ofra-rate-sar-yer').value) || 140;
-        const usdVal = parseFloat(document.getElementById('ofra-rate-usd-yer').value) || 530;
-        const payload = {
-          base_currency: 'YER',
-          sar_to_yer: sarVal,
-          usd_to_yer: usdVal,
-          updated_at: new Date().toISOString()
-        };
-        try {
-          localStorage.setItem(STORAGE_KEY_EXCHANGE_RATES, JSON.stringify(payload));
-        } catch (_) { }
-        window.OfraExchangeRates = payload;
-        await patchStoreSettingsSynced(
-          { __exchange_rates: payload },
-          { base_currency: 'YER', sar_to_yer: sarVal, usd_to_yer: usdVal }
-        );
-        const msg = document.getElementById('ofra-exchange-save-msg');
-        if (msg) msg.textContent = `تم الحفظ والمزامنة: 1 ريال سعودي = ${sarVal} ر.ي | 1 دولار = ${usdVal} ر.ي`;
-      };
+    const find = id => targetContainer.querySelector('#' + id);
+    const save = find('ofra-save-exchange-rates-btn');
+    const sar = find('ofra-rate-sar-yer');
+    const usd = find('ofra-rate-usd-yer');
+    const msg = find('ofra-exchange-save-msg');
+    let dirty = false;
+    function hydrate() {
+      const rates = getSavedExchangeRates();
+      window.OfraExchangeRates = rates;
+      if (dirty || save.disabled) return;
+      sar.value = rates.sar_to_yer;
+      usd.value = rates.usd_to_yer;
     }
+    hydrate();
+    window.addEventListener('ofra-header-loaded', hydrate);
+    sar.oninput = usd.oninput = () => { dirty = true; msg.textContent = ''; };
+    function parseRate(input) {
+      const raw = input.value.trim().replace(/[٠-٩۰-۹]/g, d => d.charCodeAt(0) % 16).replace('٫','.').replace(/٬/g,'');
+      if (!/^\d{1,8}(?:\.\d{1,4})?$/.test(raw) || Number(raw) <= 0)
+        throw new Error('أدخل سعرًا موجبًا لكل عملة حتى أربع خانات عشرية.');
+      return Number(raw);
+    }
+    save.onclick = async () => {
+      if (save.disabled) return;
+      msg.style.color = '#1e7e5a';
+      msg.textContent = 'جارٍ الحفظ…';
+      save.disabled = sar.disabled = usd.disabled = true;
+      try {
+        if (window.OfraAdminAuth && !window.OfraAdminAuth.isLoggedIn()) throw new Error('سجّل الدخول بحساب المالك.');
+        const a = parseRate(sar), b = parseRate(usd);
+        const rates = {base_currency:'YER', sar_to_yer:a, usd_to_yer:b};
+        const stored = await patchStoreSettingsSynced({__exchange_rates:rates}, {...rates,sar_rate:a,usd_rate:b});
+        const nested = stored.social_links?.__exchange_rates;
+        if (Number(stored.sar_to_yer ?? nested?.sar_to_yer) !== a ||
+            Number(stored.usd_to_yer ?? nested?.usd_to_yer) !== b) throw new Error('لم تتطابق الأسعار المحفوظة.');
+        window.OfraExchangeRates = rates;
+        try { localStorage.setItem(STORAGE_KEY_EXCHANGE_RATES, JSON.stringify(rates)); } catch (_) {}
+        sar.value = a; usd.value = b; dirty = false;
+        msg.textContent = `تم الحفظ. 1 سعودي = ${a} يمني، و1 دولار = ${b} يمني.`;
+      } catch (error) {
+        msg.style.color = '#ad2424';
+        msg.textContent = error.message;
+      } finally {
+        save.disabled = sar.disabled = usd.disabled = false;
+      }
+    };
   }
 
-  function findMainContentContainer() {
-    const knownPanels = Array.from(document.querySelectorAll('.tab-panel, [id^="tab-"]'));
-    if (knownPanels.length && knownPanels[0].parentElement) {
-      return knownPanels[0].parentElement;
-    }
-    const knownSections = Array.from(document.querySelectorAll('[id^="sec-"], section, .admin-section, .tab-content, .page-content'));
-    const bestMatch = knownSections.find((el) => {
-      if (el.id === 'sec-exchange-rates' || el.id === 'sec-header-icons') return false;
-      const parent = el.parentElement;
-      if (!parent || parent === document.body) return false;
-      return parent.children.length >= 2;
-    });
-    if (bestMatch && bestMatch.parentElement) return bestMatch.parentElement;
-
-    const mainEl = document.querySelector('main, .main-content, .content-area, .admin-main');
-    return mainEl || null;
+  function resolveAdminMainContentParent() {
+    const existingPanel = document.querySelector('.tab-panel, [id^="tab-"]');
+    if (existingPanel && existingPanel.parentElement) return existingPanel.parentElement;
+    return (
+      document.querySelector('main, .admin-main, .dashboard-main, #admin-content, #main-content') ||
+      document.body
+    );
   }
 
   function ensureCustomAdminSectionElements() {
-    const mainContentParent = findMainContentContainer();
-    if (!mainContentParent) return { secExchange: null, secHeaderIcons: null };
-
+    const mainContentParent = resolveAdminMainContentParent();
     let secExchange = document.getElementById('sec-exchange-rates');
     if (!secExchange) {
       secExchange = document.createElement('section');
@@ -1434,7 +1476,7 @@
       secExchange.style.display = 'none';
       buildExchangeRatesContent(secExchange);
     }
-    if (secExchange.parentElement !== mainContentParent) {
+    if (mainContentParent && secExchange.parentElement !== mainContentParent) {
       mainContentParent.prepend(secExchange);
     }
 
@@ -1444,346 +1486,197 @@
       secHeaderIcons.id = 'sec-header-icons';
       secHeaderIcons.className = 'ofra-native-admin-section';
       secHeaderIcons.style.display = 'none';
+      mainContentParent.prepend(secHeaderIcons);
       buildHeaderCustomizerContent(secHeaderIcons);
     }
-    if (secHeaderIcons.parentElement !== mainContentParent) {
+    if (mainContentParent && secHeaderIcons.parentElement !== mainContentParent) {
       mainContentParent.prepend(secHeaderIcons);
     }
 
     return { secExchange, secHeaderIcons };
   }
-
-  function resolveTabNameFromEl(el) {
-    if (!el) return null;
-    const direct = el.dataset?.tab || el.getAttribute('data-tab') || el.dataset?.target || el.getAttribute('data-target') || '';
-    if (direct) return String(direct).replace(/^tab-/, '');
-    const href = el.getAttribute('href') || '';
-    const mHref = href.match(/#(?:tab-)?([a-zA-Z0-9_-]+)/);
-    if (mHref) return mHref[1];
-    const onclickAttr = el.getAttribute('onclick') || '';
-    const mClick = onclickAttr.match(/switchTab\(\s*['"]([^'"]+)['"]/);
-    if (mClick) return mClick[1];
-    const innerLink = el.querySelector('a, button');
-    if (innerLink && innerLink !== el) return resolveTabNameFromEl(innerLink);
-    return null;
-  }
-
-  function hideStandardTabPanelsWhenCustomActive(hide, activeTabName = null) {
-    document.querySelectorAll('.tab-panel, [id^="tab-"]').forEach((panel) => {
-      if (panel.id === 'sec-exchange-rates' || panel.id === 'sec-header-icons') return;
-      if (hide) {
-        panel.classList.add('hidden');
-        panel.style.display = 'none';
-      } else {
-        const resolved = activeTabName || window.__OFRA_ACTIVE_STD_TAB__ || null;
-        if (resolved) {
-          const shouldShow = panel.id === `tab-${resolved}`;
-          panel.classList.toggle('hidden', !shouldShow);
-          panel.style.display = shouldShow ? 'block' : 'none';
-        } else {
-          const isVisible = !panel.classList.contains('hidden');
-          panel.style.display = isVisible ? 'block' : 'none';
-        }
-        delete panel.dataset.ofraPrevDisplay;
-      }
+  function hideStandardTabPanelsWhenCustomActive() {
+    document.querySelectorAll('.tab-panel, [id^="tab-"]').forEach(panel => {
+      panel.classList.add('hidden');
+      panel.style.display = 'none';
     });
   }
 
-  function toggleCustomAdminSection(targetId) {
-    activeCustomAdminSectionId = targetId;
-    const { secExchange, secHeaderIcons } = ensureCustomAdminSectionElements();
-    hideStandardTabPanelsWhenCustomActive(true);
-    if (secExchange) {
-      const showEx = targetId === 'sec-exchange-rates';
-      secExchange.classList.toggle('hidden', !showEx);
-      secExchange.style.display = showEx ? 'block' : 'none';
-    }
-    if (secHeaderIcons) {
-      const showHd = targetId === 'sec-header-icons';
-      secHeaderIcons.classList.toggle('hidden', !showHd);
-      secHeaderIcons.style.display = showHd ? 'block' : 'none';
-    }
-
-    document.querySelectorAll('[data-ofra-custom-nav="1"]').forEach((navEl) => {
-      navEl.classList.toggle('active', navEl.dataset.targetSec === targetId);
-    });
-  }
-
-  function restoreNormalAdminSectionOnOtherNavClick(activeTabName = null, clickedEl = null) {
+  function restoreNormalAdminSectionOnOtherNavClick(tabName) {
     activeCustomAdminSectionId = null;
-    const secExchange = document.getElementById('sec-exchange-rates');
-    const secHeaderIcons = document.getElementById('sec-header-icons');
-    if (secExchange) {
-      secExchange.style.display = 'none';
-      secExchange.classList.add('hidden');
-    }
-    if (secHeaderIcons) {
-      secHeaderIcons.style.display = 'none';
-      secHeaderIcons.classList.add('hidden');
-    }
-
-    const resolved = activeTabName || resolveTabNameFromEl(clickedEl) || window.__OFRA_ACTIVE_STD_TAB__ || null;
-    if (resolved) {
-      window.__OFRA_ACTIVE_STD_TAB__ = resolved;
-      if (typeof window.switchTab === 'function' && !window.__OFRA_IN_SWITCH_TAB__) {
-        try {
-          window.__OFRA_IN_SWITCH_TAB__ = true;
-          const navBtn = document.querySelector(`.nav-btn[data-tab="${CSS.escape(resolved)}"], [data-tab="${CSS.escape(resolved)}"]`);
-          window.switchTab(resolved, navBtn || clickedEl || null);
-        } catch (_) {
-          hideStandardTabPanelsWhenCustomActive(false, resolved);
-        } finally {
-          window.__OFRA_IN_SWITCH_TAB__ = false;
-        }
-      } else {
-        hideStandardTabPanelsWhenCustomActive(false, resolved);
-      }
-    } else {
-      hideStandardTabPanelsWhenCustomActive(false, null);
-    }
-
-    document.querySelectorAll('[data-ofra-custom-nav="1"]').forEach((navEl) => {
-      navEl.classList.remove('active');
+    closePopover();
+    document.querySelectorAll('.ofra-native-admin-section').forEach(panel => {
+      panel.style.display = 'none';
     });
+    document.querySelectorAll('[data-ofra-custom-nav]').forEach(btn => btn.classList.remove('active'));
+    if (tabName) window.__OFRA_ACTIVE_STD_TAB__ = tabName;
   }
-
-  document.addEventListener('click', (e) => {
-    if (!activeCustomAdminSectionId) return;
-    const secExchange = document.getElementById('sec-exchange-rates');
-    const secHeaderIcons = document.getElementById('sec-header-icons');
-    if (
-      (secExchange && secExchange.contains(e.target)) ||
-      (secHeaderIcons && secHeaderIcons.contains(e.target)) ||
-      e.target.closest('.ofra-picker-popover')
-    ) {
-      return;
-    }
-
-    const navTrigger = e.target.closest('a, button, li, .nav-item, .sidebar-item, .nav-btn, .menu-item, [data-tab], [data-target]');
-    if (!navTrigger || navTrigger.dataset.ofraCustomNav === '1') return;
-
-    const tabName = resolveTabNameFromEl(navTrigger);
-    if (tabName) {
-      window.__OFRA_ACTIVE_STD_TAB__ = tabName;
-    }
-    setTimeout(() => {
-      restoreNormalAdminSectionOnOtherNavClick(tabName, navTrigger);
-    }, 0);
-  }, true);
 
   function integrateNativeAdminSections() {
-    document.querySelectorAll('#ofra-exchange-rates-section').forEach((el) => {
-      if (!el.classList.contains('ofra-native-admin-section')) el.remove();
-    });
+    const anchor = document.querySelector('.nav-btn[data-tab="customers"]');
+    if (!anchor || document.querySelector('[data-ofra-custom-nav]')) return;
+    const {secExchange, secHeaderIcons} = ensureCustomAdminSectionElements();
+    let previous = anchor;
+    for (const [panel, label] of [[secExchange,'سعر الصرف'],[secHeaderIcons,'أيقونات الرأس والبحث والإضافة السريعة']]) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'nav-btn';
+      button.dataset.ofraCustomNav = '1';
+      button.dataset.targetSec = panel.id;
+      button.textContent = label;
+      button.onclick = () => {
+        restoreNormalAdminSectionOnOtherNavClick();
+        activeCustomAdminSectionId = panel.id;
+        window.__OFRA_ACTIVE_STD_TAB__ = null;
+        hideStandardTabPanelsWhenCustomActive();
+        document.querySelectorAll('.nav-btn.active').forEach(b => b.classList.remove('active'));
+        button.classList.add('active');
+        panel.style.display = 'block';
+        window.scrollTo({top:0});
+      };
+      previous.after(button);
+      previous = button;
+    }
+  }
 
-    document.querySelectorAll('div, section, aside').forEach((el) => {
-      const txt = (el.textContent || '').trim();
-      if (txt.includes('إيصالات الدفع') && txt.includes('يوجد') && txt.includes('إيصال مرفق') && el.offsetHeight < 120) {
-        el.dataset.ofraHiddenBar = '1';
-        el.style.display = 'none';
+function getSavedSectionsMeta() {
+  try {
+    const dbMeta = window.storeData && window.storeData.settings && window.storeData.settings.social_links && window.storeData.settings.social_links.__sections_meta;
+    if (Array.isArray(dbMeta) && dbMeta.length) return dbMeta;
+    return JSON.parse(localStorage.getItem(STORAGE_KEY_SECTIONS_META) || '[]');
+  } catch (_) {
+    return [];
+  }
+}
+
+function saveSectionsMeta(list) {
+  try {
+    localStorage.setItem(STORAGE_KEY_SECTIONS_META, JSON.stringify(list));
+  } catch (_) { }
+  patchStoreSettingsSynced({ __sections_meta: list }).catch(error => { console.error(error); if (typeof showToast === 'function') showToast(error.message || 'تعذر مزامنة بيانات الأقسام'); });
+}
+
+function enhanceHomeSectionsFormInAdmin() {
+  if (document.getElementById('hs_display_mode')) return;
+  const targetHeader = Array.from(document.querySelectorAll('h1, h2, h3, h4, div')).find((el) =>
+    (el.textContent || '').trim().includes('إضافة / تعديل قسم في واجهة المتجر')
+  );
+  if (!targetHeader) return;
+
+  const formContainer = targetHeader.closest('form, .card, .panel, section') || targetHeader.parentElement;
+  if (!formContainer) return;
+
+  formContainer.querySelectorAll('select').forEach((sel) => {
+    Array.from(sel.options).forEach((opt) => {
+      const val = String(opt.value || '').toLowerCase();
+      const txt = String(opt.textContent || '');
+      if (val.includes('marquee') || txt.includes('متحرك') || txt.includes('تمرير')) {
+        opt.textContent = txt.includes('اليسار') ? txt : 'متحرك أفقي من اليسار إلى اليمين (Marquee)';
       }
     });
+  });
 
-    ensureCustomAdminSectionElements();
-    if (activeCustomAdminSectionId) {
-      toggleCustomAdminSection(activeCustomAdminSectionId);
-    }
+  if (!formContainer.dataset.ofraHierarchyTagAdded) {
+    formContainer.dataset.ofraHierarchyTagAdded = '1';
 
-    const allNavItems = Array.from(document.querySelectorAll('a, button, li, .nav-item, .sidebar-item, .nav-btn, .menu-item, [data-target], [data-section], [href^="#sec-"]'));
-    const customersItems = allNavItems.filter((el) => {
-      if (el.dataset.ofraCustomNav === '1') return false;
-      const t = (el.textContent || '').trim();
-      return t === 'العملاء والعناوين' || (t.includes('العملاء والعناوين') && t.length < 35);
-    });
+    const extraGrid = document.createElement('div');
+    extraGrid.className = 'ofra-admin-extra-fields';
 
-    customersItems.forEach((custEl) => {
-      const parentList = custEl.parentElement;
-      if (!parentList || parentList.dataset.ofraNavInjected) return;
-      parentList.dataset.ofraNavInjected = '1';
+    const parentBox = document.createElement('div');
+    const parentLabel = document.createElement('label');
+    parentLabel.textContent = 'ربط بفرع رئيسي (نوع التفرع)';
+    const parentSelect = document.createElement('select');
+    parentSelect.name = 'ofra_parent_section_id';
 
-      Array.from(parentList.children).forEach((child) => {
-        if (!child.dataset.ofraCustomNav) {
-          child.addEventListener('click', () => {
-            const tabName = resolveTabNameFromEl(child);
-            if (tabName) window.__OFRA_ACTIVE_STD_TAB__ = tabName;
-            restoreNormalAdminSectionOnOtherNavClick(tabName, child);
-          });
-        }
+    function populateParentOptions() {
+      const currentVal = parentSelect.value;
+      parentSelect.innerHTML = '';
+      const rootOpt = document.createElement('option');
+      rootOpt.value = '';
+      rootOpt.textContent = '-- قسم رئيسي (مستقل في الواجهة) --';
+      parentSelect.appendChild(rootOpt);
+
+      const savedMeta = getSavedSectionsMeta().filter((item) => !item.parent_title);
+      const tableTitles = Array.from(document.querySelectorAll('#sectionsTable td:first-child, #homeSectionsTable td:first-child, .section-list-item'))
+        .map((td) => (td.textContent || '').trim())
+        .filter((t) => t.length > 1 && t.length < 60 && !t.includes('حذف') && !t.includes('تعديل'));
+
+      const combinedParents = Array.from(new Set([
+        ...savedMeta.map((m) => m.title),
+        ...tableTitles
+      ])).filter(Boolean);
+
+      combinedParents.forEach((title) => {
+        const opt = document.createElement('option');
+        opt.value = title;
+        opt.textContent = `فرعي تابع لـ: ${title}`;
+        parentSelect.appendChild(opt);
       });
-
-      function makeNavButton(labelText, targetSecId) {
-        const btn = custEl.cloneNode(false);
-        btn.dataset.ofraCustomNav = '1';
-        btn.dataset.targetSec = targetSecId;
-        if (btn.tagName === 'A') btn.setAttribute('href', `#${targetSecId}`);
-        btn.classList.remove('active');
-        btn.removeAttribute('data-active');
-        btn.textContent = labelText;
-
-        btn.addEventListener('click', (e) => {
-          e.preventDefault();
-          e.stopPropagation();
-
-          Array.from(parentList.children).forEach((sib) => {
-            sib.classList.remove('active');
-            sib.removeAttribute('data-active');
-            const inner = sib.querySelector('a, button');
-            if (inner) inner.classList.remove('active');
-          });
-          btn.classList.add('active');
-
-          toggleCustomAdminSection(targetSecId);
-          window.scrollTo({ top: 0, behavior: 'smooth' });
-        });
-        return btn;
-      }
-
-      const navEx = makeNavButton('سعر الصرف', 'sec-exchange-rates');
-      const navHd = makeNavButton('أيقونات الرأس والبحث', 'sec-header-icons');
-
-      safeInsertBefore(parentList, navEx, custEl.nextSibling);
-      safeInsertBefore(parentList, navHd, navEx.nextSibling);
-    });
-  }
-
-  function getSavedSectionsMeta() {
-    try {
-      const dbMeta = window.storeData && window.storeData.settings && window.storeData.settings.social_links && window.storeData.settings.social_links.__sections_meta;
-      if (Array.isArray(dbMeta) && dbMeta.length) return dbMeta;
-      return JSON.parse(localStorage.getItem(STORAGE_KEY_SECTIONS_META) || '[]');
-    } catch (_) {
-      return [];
+      if (currentVal) parentSelect.value = currentVal;
     }
-  }
 
-  function saveSectionsMeta(list) {
-    try {
-      localStorage.setItem(STORAGE_KEY_SECTIONS_META, JSON.stringify(list));
-    } catch (_) { }
-    patchStoreSettingsSynced({ __sections_meta: list }).catch(error => { console.error(error); if (typeof showToast === 'function') showToast(error.message || 'تعذر مزامنة بيانات الأقسام'); });
-  }
+    parentSelect.addEventListener('click', populateParentOptions);
+    parentSelect.addEventListener('focus', populateParentOptions);
+    populateParentOptions();
 
-  function enhanceHomeSectionsFormInAdmin() {
-    if (document.getElementById('hs_display_mode')) return;
-    const targetHeader = Array.from(document.querySelectorAll('h1, h2, h3, h4, div')).find((el) =>
-      (el.textContent || '').trim().includes('إضافة / تعديل قسم في واجهة المتجر')
+    parentBox.appendChild(parentLabel);
+    parentBox.appendChild(parentSelect);
+
+    const tagBox = document.createElement('div');
+    const tagLabel = document.createElement('label');
+    tagLabel.textContent = 'ربط الوسم بالقسم (Tag - لعرض كل منتجات الوسم)';
+    const tagInput = document.createElement('input');
+    tagInput.type = 'text';
+    tagInput.name = 'ofra_section_tag_slug';
+    tagInput.placeholder = 'مثال: عروض_الصيف أو الأكثر_مبيعاً';
+
+    tagBox.appendChild(tagLabel);
+    tagBox.appendChild(tagInput);
+
+    extraGrid.appendChild(parentBox);
+    extraGrid.appendChild(tagBox);
+
+    const saveBtn = Array.from(formContainer.querySelectorAll('button')).find((b) =>
+      (b.textContent || '').includes('حفظ القسم')
     );
-    if (!targetHeader) return;
+    if (saveBtn && saveBtn.parentElement && saveBtn.parentElement === formContainer) {
+      safeInsertBefore(formContainer, extraGrid, saveBtn);
+    } else if (saveBtn && saveBtn.parentElement) {
+      safeInsertBefore(saveBtn.parentElement, extraGrid, saveBtn);
+    } else {
+      formContainer.appendChild(extraGrid);
+    }
 
-    const formContainer = targetHeader.closest('form, .card, .panel, section') || targetHeader.parentElement;
-    if (!formContainer) return;
-
-    formContainer.querySelectorAll('select').forEach((sel) => {
-      Array.from(sel.options).forEach((opt) => {
-        const val = String(opt.value || '').toLowerCase();
-        const txt = String(opt.textContent || '');
-        if (val.includes('marquee') || txt.includes('متحرك') || txt.includes('تمرير')) {
-          opt.textContent = txt.includes('اليسار') ? txt : 'متحرك أفقي من اليسار إلى اليمين (Marquee)';
-        }
+    if (saveBtn) {
+      saveBtn.addEventListener('click', () => {
+        const titleInp = document.getElementById('hs_title_ar') || formContainer.querySelector('input[type="text"]');
+        const titleVal = (titleInp && titleInp.value.trim()) || '';
+        if (!titleVal) return;
+        const list = getSavedSectionsMeta().filter((x) => x.title !== titleVal);
+        list.push({
+          title: titleVal,
+          parent_title: parentSelect.value.trim(),
+          tag_slug: tagInput.value.trim()
+        });
+        saveSectionsMeta(list);
       });
-    });
-
-    if (!formContainer.dataset.ofraHierarchyTagAdded) {
-      formContainer.dataset.ofraHierarchyTagAdded = '1';
-
-      const extraGrid = document.createElement('div');
-      extraGrid.className = 'ofra-admin-extra-fields';
-
-      const parentBox = document.createElement('div');
-      const parentLabel = document.createElement('label');
-      parentLabel.textContent = 'ربط بفرع رئيسي (نوع التفرع)';
-      const parentSelect = document.createElement('select');
-      parentSelect.name = 'ofra_parent_section_id';
-
-      function populateParentOptions() {
-        const currentVal = parentSelect.value;
-        parentSelect.innerHTML = '';
-        const rootOpt = document.createElement('option');
-        rootOpt.value = '';
-        rootOpt.textContent = '-- قسم رئيسي (مستقل في الواجهة) --';
-        parentSelect.appendChild(rootOpt);
-
-        const savedMeta = getSavedSectionsMeta().filter((item) => !item.parent_title);
-        const tableTitles = Array.from(document.querySelectorAll('#sectionsTable td:first-child, #homeSectionsTable td:first-child, .section-list-item'))
-          .map((td) => (td.textContent || '').trim())
-          .filter((t) => t.length > 1 && t.length < 60 && !t.includes('حذف') && !t.includes('تعديل'));
-
-        const combinedParents = Array.from(new Set([
-          ...savedMeta.map((m) => m.title),
-          ...tableTitles
-        ])).filter(Boolean);
-
-        combinedParents.forEach((title) => {
-          const opt = document.createElement('option');
-          opt.value = title;
-          opt.textContent = `فرعي تابع لـ: ${title}`;
-          parentSelect.appendChild(opt);
-        });
-        if (currentVal) parentSelect.value = currentVal;
-      }
-
-      parentSelect.addEventListener('click', populateParentOptions);
-      parentSelect.addEventListener('focus', populateParentOptions);
-      populateParentOptions();
-
-      parentBox.appendChild(parentLabel);
-      parentBox.appendChild(parentSelect);
-
-      const tagBox = document.createElement('div');
-      const tagLabel = document.createElement('label');
-      tagLabel.textContent = 'ربط الوسم بالقسم (Tag - لعرض كل منتجات الوسم)';
-      const tagInput = document.createElement('input');
-      tagInput.type = 'text';
-      tagInput.name = 'ofra_section_tag_slug';
-      tagInput.placeholder = 'مثال: عروض_الصيف أو الأكثر_مبيعاً';
-
-      tagBox.appendChild(tagLabel);
-      tagBox.appendChild(tagInput);
-
-      extraGrid.appendChild(parentBox);
-      extraGrid.appendChild(tagBox);
-
-      const saveBtn = Array.from(formContainer.querySelectorAll('button')).find((b) =>
-        (b.textContent || '').includes('حفظ القسم')
-      );
-      if (saveBtn && saveBtn.parentElement && saveBtn.parentElement === formContainer) {
-        safeInsertBefore(formContainer, extraGrid, saveBtn);
-      } else if (saveBtn && saveBtn.parentElement) {
-        safeInsertBefore(saveBtn.parentElement, extraGrid, saveBtn);
-      } else {
-        formContainer.appendChild(extraGrid);
-      }
-
-      if (saveBtn) {
-        saveBtn.addEventListener('click', () => {
-          const titleInp = document.getElementById('hs_title_ar') || formContainer.querySelector('input[type="text"]');
-          const titleVal = (titleInp && titleInp.value.trim()) || '';
-          if (!titleVal) return;
-          const list = getSavedSectionsMeta().filter((x) => x.title !== titleVal);
-          list.push({
-            title: titleVal,
-            parent_title: parentSelect.value.trim(),
-            tag_slug: tagInput.value.trim()
-          });
-          saveSectionsMeta(list);
-        });
-      }
     }
   }
+}
 
-  function normalizeInverseMarqueeDuration(rawSpeed, fallback = 25) {
-    const num = Number(rawSpeed);
-    if (!Number.isFinite(num) || num <= 0) return fallback;
-    const clamped = Math.max(1, Math.min(200, num));
-    const durationSec = 1800 / (clamped + 19);
-    return Number(Math.max(4, Math.min(140, durationSec)).toFixed(2));
-  }
+function normalizeInverseMarqueeDuration(rawSpeed, fallback = 25) {
+  const num = Number(rawSpeed);
+  if (!Number.isFinite(num) || num <= 0) return fallback;
+  const clamped = Math.max(1, Math.min(200, num));
+  const durationSec = 1800 / (clamped + 19);
+  return Number(Math.max(4, Math.min(140, durationSec)).toFixed(2));
+}
 
-  function ensureStorefrontMarqueeKeyframes() {
-    if (document.getElementById('ofra-storefront-marquee-ltr-css')) return;
-    const style = document.createElement('style');
-    style.id = 'ofra-storefront-marquee-ltr-css';
-    style.textContent = `
+function ensureStorefrontMarqueeKeyframes() {
+  if (document.getElementById('ofra-storefront-marquee-ltr-css')) return;
+  const style = document.createElement('style');
+  style.id = 'ofra-storefront-marquee-ltr-css';
+  style.textContent = `
       @keyframes ofraStorefrontMarqueeLtr {
         0% { transform: translate3d(-50%, 0, 0); }
         100% { transform: translate3d(0%, 0, 0); }
@@ -1848,389 +1741,389 @@
         animation-play-state: paused;
       }
     `;
-    document.head.appendChild(style);
+  document.head.appendChild(style);
+}
+
+function ensureSeamlessTrackItems(track) {
+  if (!track || track.dataset.ofraSeamlessDone === '1') return;
+  const origChildren = Array.from(track.children);
+  if (!origChildren.length) return;
+  const wrapW = (track.parentElement && track.parentElement.clientWidth) || window.innerWidth || 1200;
+  const avgChildW = Math.max(80, ...origChildren.map((el) => el.getBoundingClientRect().width || 160));
+  const minHalfCount = Math.max(4, Math.ceil((wrapW * 1.15) / avgChildW));
+
+  const firstHalf = [];
+  while (firstHalf.length < minHalfCount) {
+    origChildren.forEach((el) => {
+      if (firstHalf.length < minHalfCount) {
+        firstHalf.push(el.cloneNode(true));
+      }
+    });
+  }
+  const secondHalf = firstHalf.map((el) => el.cloneNode(true));
+  track.innerHTML = '';
+  firstHalf.forEach((el) => track.appendChild(el));
+  secondHalf.forEach((el) => track.appendChild(el));
+  track.dataset.ofraSeamlessDone = '1';
+}
+
+function applyStorefrontMarqueeDirectionAndSpeed() {
+  if (!isStorefrontPage()) return;
+  ensureStorefrontMarqueeKeyframes();
+
+  let displayPrefs = {};
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY_SECTION_DISPLAY_PREFS);
+    displayPrefs = raw ? JSON.parse(raw) : {};
+  } catch (_) { }
+
+  const sectionsById = new Map();
+  if (window.storeData && Array.isArray(window.storeData.sections)) {
+    window.storeData.sections.forEach((s) => {
+      if (s && s.id != null) sectionsById.set(String(s.id), s);
+    });
   }
 
-  function ensureSeamlessTrackItems(track) {
-    if (!track || track.dataset.ofraSeamlessDone === '1') return;
-    const origChildren = Array.from(track.children);
-    if (!origChildren.length) return;
-    const wrapW = (track.parentElement && track.parentElement.clientWidth) || window.innerWidth || 1200;
-    const avgChildW = Math.max(80, ...origChildren.map((el) => el.getBoundingClientRect().width || 160));
-    const minHalfCount = Math.max(4, Math.ceil((wrapW * 1.15) / avgChildW));
+  document.querySelectorAll('section.section-block').forEach((secEl) => {
+    const secId = secEl.dataset.sectionId || '';
+    const secObj = sectionsById.get(String(secId)) || null;
+    const pref = secId ? displayPrefs[String(secId)] : null;
 
-    const firstHalf = [];
-    while (firstHalf.length < minHalfCount) {
-      origChildren.forEach((el) => {
-        if (firstHalf.length < minHalfCount) {
-          firstHalf.push(el.cloneNode(true));
+    const rawMode =
+      (secObj && (secObj.display_mode || secObj.layout_mode || secObj.view_mode)) ||
+      secEl.dataset.displayMode ||
+      (pref && pref.display_mode) ||
+      '';
+
+    const modeLower = String(rawMode).trim().toLowerCase();
+    const isMarqueeMode =
+      modeLower.includes('marquee') ||
+      modeLower.includes('auto') ||
+      modeLower.includes('scroll') ||
+      modeLower.includes('متحرك') ||
+      modeLower.includes('تمرير');
+
+    const rawSpeed =
+      (secObj && (secObj.marquee_speed ?? secObj.scroll_speed ?? secObj.speed_sec ?? secObj.speed)) ??
+      (pref && (pref.marquee_speed ?? pref.scroll_speed ?? pref.speed)) ??
+      secEl.dataset.marqueeSpeed ??
+      25;
+
+    const durationSec = normalizeInverseMarqueeDuration(rawSpeed, 25);
+
+    const tracks = secEl.querySelectorAll('.section-marquee-track');
+    if (isMarqueeMode || tracks.length) {
+      secEl.dataset.marqueeSpeed = String(rawSpeed);
+      tracks.forEach((track) => {
+        ensureSeamlessTrackItems(track);
+        const wrap = track.parentElement;
+        if (wrap && wrap.classList.contains('section-marquee-wrap')) {
+          wrap.style.direction = 'ltr';
+          wrap.style.overflow = 'hidden';
         }
+        track.style.setProperty('--sec-marquee-duration', `${durationSec}s`);
+        track.style.direction = 'ltr';
+        track.style.animationName = 'ofraStorefrontMarqueeLtr';
+        track.style.animationDuration = `${durationSec}s`;
+        track.style.animationTimingFunction = 'linear';
+        track.style.animationIterationCount = 'infinite';
+        track.style.animationDirection = 'normal';
       });
     }
-    const secondHalf = firstHalf.map((el) => el.cloneNode(true));
-    track.innerHTML = '';
-    firstHalf.forEach((el) => track.appendChild(el));
-    secondHalf.forEach((el) => track.appendChild(el));
-    track.dataset.ofraSeamlessDone = '1';
-  }
+  });
+}
 
-  function applyStorefrontMarqueeDirectionAndSpeed() {
-    if (!isStorefrontPage()) return;
-    ensureStorefrontMarqueeKeyframes();
+function applyExplicitStorefrontSectionsOrderIfConfigured() {
+  if (!isStorefrontPage()) return;
+  const s = (window.storeData && window.storeData.settings) || {};
+  const explicitOrder =
+    (s.social_links && Array.isArray(s.social_links.__sections_order) && s.social_links.__sections_order) ||
+    (Array.isArray(window.OFRA_SECTIONS_ORDER) && window.OFRA_SECTIONS_ORDER) ||
+    null;
+  if (!explicitOrder || !explicitOrder.length) return;
 
-    let displayPrefs = {};
-    try {
-      const raw = localStorage.getItem(STORAGE_KEY_SECTION_DISPLAY_PREFS);
-      displayPrefs = raw ? JSON.parse(raw) : {};
-    } catch (_) { }
+  const container = document.getElementById('homeSectionsContainer') || document.getElementById('dynamicSectionsContainer');
+  if (!container) return;
 
-    const sectionsById = new Map();
-    if (window.storeData && Array.isArray(window.storeData.sections)) {
-      window.storeData.sections.forEach((s) => {
-        if (s && s.id != null) sectionsById.set(String(s.id), s);
-      });
-    }
+  const blocks = Array.from(container.querySelectorAll('section.section-block'));
+  if (blocks.length < 2) return;
 
-    document.querySelectorAll('section.section-block').forEach((secEl) => {
-      const secId = secEl.dataset.sectionId || '';
-      const secObj = sectionsById.get(String(secId)) || null;
-      const pref = secId ? displayPrefs[String(secId)] : null;
+  const rankMap = new Map(explicitOrder.map((idOrTitle, idx) => [String(idOrTitle).trim(), idx]));
+  const sorted = [...blocks].sort((a, b) => {
+    const idA = String(a.dataset.sectionId || '').trim();
+    const idB = String(b.dataset.sectionId || '').trim();
+    const titleA = String(((a.querySelector('.section-title') && a.querySelector('.section-title').textContent) || '')).trim();
+    const titleB = String(((b.querySelector('.section-title') && b.querySelector('.section-title').textContent) || '')).trim();
 
-      const rawMode =
-        (secObj && (secObj.display_mode || secObj.layout_mode || secObj.view_mode)) ||
-        secEl.dataset.displayMode ||
-        (pref && pref.display_mode) ||
-        '';
-
-      const modeLower = String(rawMode).trim().toLowerCase();
-      const isMarqueeMode =
-        modeLower.includes('marquee') ||
-        modeLower.includes('auto') ||
-        modeLower.includes('scroll') ||
-        modeLower.includes('متحرك') ||
-        modeLower.includes('تمرير');
-
-      const rawSpeed =
-        (secObj && (secObj.marquee_speed ?? secObj.scroll_speed ?? secObj.speed_sec ?? secObj.speed)) ??
-        (pref && (pref.marquee_speed ?? pref.scroll_speed ?? pref.speed)) ??
-        secEl.dataset.marqueeSpeed ??
-        25;
-
-      const durationSec = normalizeInverseMarqueeDuration(rawSpeed, 25);
-
-      const tracks = secEl.querySelectorAll('.section-marquee-track');
-      if (isMarqueeMode || tracks.length) {
-        secEl.dataset.marqueeSpeed = String(rawSpeed);
-        tracks.forEach((track) => {
-          ensureSeamlessTrackItems(track);
-          const wrap = track.parentElement;
-          if (wrap && wrap.classList.contains('section-marquee-wrap')) {
-            wrap.style.direction = 'ltr';
-            wrap.style.overflow = 'hidden';
-          }
-          track.style.setProperty('--sec-marquee-duration', `${durationSec}s`);
-          track.style.direction = 'ltr';
-          track.style.animationName = 'ofraStorefrontMarqueeLtr';
-          track.style.animationDuration = `${durationSec}s`;
-          track.style.animationTimingFunction = 'linear';
-          track.style.animationIterationCount = 'infinite';
-          track.style.animationDirection = 'normal';
-        });
-      }
-    });
-  }
-
-  function applyExplicitStorefrontSectionsOrderIfConfigured() {
-    if (!isStorefrontPage()) return;
-    const s = (window.storeData && window.storeData.settings) || {};
-    const explicitOrder =
-      (s.social_links && Array.isArray(s.social_links.__sections_order) && s.social_links.__sections_order) ||
-      (Array.isArray(window.OFRA_SECTIONS_ORDER) && window.OFRA_SECTIONS_ORDER) ||
-      null;
-    if (!explicitOrder || !explicitOrder.length) return;
-
-    const container = document.getElementById('homeSectionsContainer') || document.getElementById('dynamicSectionsContainer');
-    if (!container) return;
-
-    const blocks = Array.from(container.querySelectorAll('section.section-block'));
-    if (blocks.length < 2) return;
-
-    const rankMap = new Map(explicitOrder.map((idOrTitle, idx) => [String(idOrTitle).trim(), idx]));
-    const sorted = [...blocks].sort((a, b) => {
-      const idA = String(a.dataset.sectionId || '').trim();
-      const idB = String(b.dataset.sectionId || '').trim();
-      const titleA = String(((a.querySelector('.section-title') && a.querySelector('.section-title').textContent) || '')).trim();
-      const titleB = String(((b.querySelector('.section-title') && b.querySelector('.section-title').textContent) || '')).trim();
-
-      const rA = rankMap.has(idA) ? rankMap.get(idA) : (rankMap.has(titleA) ? rankMap.get(titleA) : 9999);
-      const rB = rankMap.has(idB) ? rankMap.get(idB) : (rankMap.has(titleB) ? rankMap.get(titleB) : 9999);
-      return rA - rB;
-    });
-
-    sorted.forEach((sec) => {
-      if (sec.parentElement === container) container.appendChild(sec);
-    });
-  }
-
-  function renderSubSectionsAndTagFilterInStorefront() {
-    if (!isStorefrontPage()) return;
-    const metaList = getSavedSectionsMeta();
-    if (!metaList.length) return;
-
-    const sections = Array.from(document.querySelectorAll('section.section-block'));
-    sections.forEach((sec) => {
-      const titleEl = sec.querySelector('.section-title');
-      if (!titleEl) return;
-      const parentTitle = titleEl.textContent.trim();
-
-      const mainMeta = metaList.find((m) => m.title === parentTitle && !m.parent_title);
-      if (mainMeta && mainMeta.tag_slug) {
-        filterSectionCardsByTag(sec, mainMeta.tag_slug);
-      }
-
-      const children = metaList.filter((m) => m.parent_title === parentTitle);
-      if (!children.length || sec.querySelector('.ofra-sub-sections-bar')) return;
-
-      const strip = document.createElement('div');
-      strip.className = 'ofra-sub-sections-bar';
-
-      const allChip = document.createElement('button');
-      allChip.type = 'button';
-      allChip.className = 'ofra-sub-section-chip active';
-      allChip.textContent = 'الكل';
-      allChip.onclick = () => {
-        strip.querySelectorAll('.ofra-sub-section-chip').forEach((c) => c.classList.remove('active'));
-        allChip.classList.add('active');
-        filterSectionCardsByTag(sec, (mainMeta && mainMeta.tag_slug) || '');
-      };
-      strip.appendChild(allChip);
-
-      children.forEach((sub) => {
-        const chip = document.createElement('button');
-        chip.type = 'button';
-        chip.className = 'ofra-sub-section-chip';
-        chip.textContent = sub.title;
-        chip.onclick = () => {
-          strip.querySelectorAll('.ofra-sub-section-chip').forEach((c) => c.classList.remove('active'));
-          chip.classList.add('active');
-          filterSectionCardsByTag(sec, sub.tag_slug || sub.title);
-        };
-        strip.appendChild(chip);
-      });
-
-      const headerBlock = titleEl.closest('.section-head') || titleEl;
-      headerBlock.insertAdjacentElement('afterend', strip);
-    });
-  }
-
-  function filterSectionCardsByTag(sec, tagQuery) {
-    const q = (tagQuery || '').trim().toLowerCase();
-    const cards = sec.querySelectorAll('.prod-card, .product-card, .cat-square-card, [data-product-id]');
-    cards.forEach((card) => {
-      if (!q) {
-        card.style.display = '';
-        return;
-      }
-      const tagsAttr = (card.dataset.tags || card.dataset.tag || '').toLowerCase();
-      const textContent = (card.textContent || '').toLowerCase();
-      card.style.display = (tagsAttr.includes(q) || textContent.includes(q)) ? '' : 'none';
-    });
-  }
-
-  function applyTitleStyleToElement(el, colorVal, fontVal) {
-    if (!el) return;
-    const cleanColor = normalizeHex(colorVal);
-    if (cleanColor) {
-      el.style.setProperty('color', cleanColor, 'important');
-    }
-    const cleanFont = fontVal ? String(fontVal).trim() : '';
-    if (cleanFont && cleanFont !== 'inherit') {
-      el.style.setProperty('font-family', `'${cleanFont}', sans-serif`, 'important');
-    }
-  }
-
-  function applyStorefrontTypographyToTitles() {
-    if (!isStorefrontPage()) return;
-
-    const sd = window.storeData || window.state || {};
-    const sections = (Array.isArray(sd.sections) && sd.sections.length) ? sd.sections : remoteTitleDataCache.sections;
-    const categories = (Array.isArray(sd.categories) && sd.categories.length) ? sd.categories : remoteTitleDataCache.categories;
-    const brands = (Array.isArray(sd.brands) && sd.brands.length) ? sd.brands : remoteTitleDataCache.brands;
-    const banners = (Array.isArray(sd.banners) && sd.banners.length) ? sd.banners : remoteTitleDataCache.banners;
-
-    const secById = new Map(sections.map((s) => [String(s.id), s]));
-    const secByTitle = new Map(sections.map((s) => [String(s.title_ar || s.title || '').trim(), s]));
-    document.querySelectorAll('section.section-block, [data-section-id]').forEach((secEl) => {
-      const titleEl = secEl.querySelector('.section-title, h2, h3');
-      const secObj =
-        secById.get(String(secEl.dataset.sectionId || '')) ||
-        secByTitle.get(((titleEl && titleEl.textContent) || '').trim());
-      if (secObj && titleEl) {
-        applyTitleStyleToElement(titleEl, secObj.title_color || secObj.text_color, secObj.font_family);
-      }
-    });
-
-    const catById = new Map(categories.map((c) => [String(c.id), c]));
-    const catByName = new Map(categories.map((c) => [String(c.name_ar || c.name || '').trim(), c]));
-    document.querySelectorAll('.cat-square-card, [data-category-id], .category-card').forEach((card) => {
-      const lblEl = card.querySelector('.cat-title, .cat-name, span, p, h3, h4');
-      const catObj =
-        catById.get(String(card.dataset.categoryId || '')) ||
-        catByName.get(((lblEl && lblEl.textContent) || '').trim());
-      if (catObj && lblEl) {
-        applyTitleStyleToElement(lblEl, catObj.title_color || catObj.text_color, catObj.font_family);
-      }
-    });
-
-    const brById = new Map(brands.map((b) => [String(b.id), b]));
-    const brByName = new Map(brands.map((b) => [String(b.name_ar || b.name || '').trim(), b]));
-    document.querySelectorAll('.brand-circle, [data-brand-id], .brand-card').forEach((brEl) => {
-      const lblEl = brEl.querySelector('.brand-name, .brand-title, span, p, h3, h4');
-      const brObj =
-        brById.get(String(brEl.dataset.brandId || '')) ||
-        brByName.get(((lblEl && lblEl.textContent) || '').trim());
-      if (brObj && lblEl) {
-        applyTitleStyleToElement(lblEl, brObj.title_color || brObj.text_color, brObj.font_family);
-      }
-    });
-
-    const banById = new Map(banners.map((b) => [String(b.id), b]));
-    const banByTitle = new Map(banners.map((b) => [String(b.title_ar || b.title || '').trim(), b]));
-    document.querySelectorAll('.banner-slide, .hero-banner, [data-banner-id], .promo-banner').forEach((banEl) => {
-      const titleEl = banEl.querySelector('.banner-title, h1, h2, h3, .title');
-      const banObj =
-        banById.get(String(banEl.dataset.bannerId || '')) ||
-        banByTitle.get(((titleEl && titleEl.textContent) || '').trim());
-      if (banObj && titleEl) {
-        applyTitleStyleToElement(titleEl, banObj.title_color || banObj.text_color, banObj.title_font_family || banObj.font_family);
-      }
-    });
-  }
-
-  function applyTextColorsFromForms() {
-    const map = {};
-    document.querySelectorAll('input[name^="ofra_"][name$="_text_color"]').forEach((inp) => {
-      const k = inp.name.replace(/^ofra_/, '').replace(/_text_color$/, '');
-      map[k] = normalizeHex(inp.value) || '#0D0D0F';
-    });
-    if (Object.keys(map).length > 0) {
-      try { localStorage.setItem(STORAGE_KEY_TEXT_COLORS, JSON.stringify(map)); } catch (_) { }
-    }
-    applyStorefrontTypographyToTitles();
-  }
-
-  function convertYerAmount(amountYer, targetCurrency) {
-    const rates = getSavedExchangeRates();
-    const cur = (targetCurrency || 'YER').toUpperCase();
-    const val = Number(amountYer) || 0;
-    if (cur === 'SAR' && rates.sar_to_yer > 0) return Number((val / rates.sar_to_yer).toFixed(2));
-    if (cur === 'USD' && rates.usd_to_yer > 0) return Number((val / rates.usd_to_yer).toFixed(2));
-    return val;
-  }
-
-  function applyMobileHeaderAntiOverlapLayout() {
-    if (!isStorefrontPage()) return;
-
-    const legacyStyle = document.getElementById('ofra-mobile-header-fit-css');
-    if (legacyStyle) legacyStyle.remove();
-
-    const linkId = 'ofra-mobile-header-css';
-    if (document.getElementById(linkId)) return;
-
-    const existingHrefMatch = Array.from(document.querySelectorAll('link[rel="stylesheet"]')).find((lnk) => {
-      const href = String(lnk.getAttribute('href') || '').toLowerCase();
-      return href.includes('shared/ofra-mobile-header.css') || href.endsWith('/ofra-mobile-header.css') || href === 'ofra-mobile-header.css';
-    });
-    if (existingHrefMatch) {
-      if (!existingHrefMatch.id) existingHrefMatch.id = linkId;
-      return;
-    }
-
-    const link = document.createElement('link');
-    link.id = linkId;
-    link.rel = 'stylesheet';
-    link.href = 'shared/ofra-mobile-header.css';
-    document.head.appendChild(link);
-  }
-
-  // A rebuilt preview must not request a broken URL on every DOM mutation.
-  const imageFailures = new Map();
-  function setPreview(img, url) {
-    if (img.getAttribute('src') === url) return;
-    const failed = imageFailures.get(url);
-    if (failed && failed.until > Date.now()) {
-      img.removeAttribute('src');
-      img.title = 'تعذر تحميل الصورة، ستتاح إعادة المحاولة لاحقاً';
-      return;
-    }
-    img.onload = () => imageFailures.delete(url);
-    img.onerror = () => {
-      const count = Math.min(6, (failed?.count || 0) + 1);
-      imageFailures.set(url, { count, until: Date.now() + 2000 * 2 ** count });
-      console.error('OFRA image failed', img.currentSrc || url);
-    };
-    img.src = url;
-  }
-
-  function runAllEnhancements() {
-    if (isRunning) return;
-    isRunning = true;
-    if (observer) observer.disconnect();
-    try {
-      sanitizeAllHexInputsInDom();
-      enhanceInputs();
-      enhanceHomeSectionsFormInAdmin();
-      integrateNativeAdminSections();
-      applyExplicitStorefrontSectionsOrderIfConfigured();
-      renderSubSectionsAndTagFilterInStorefront();
-      applyStorefrontMarqueeDirectionAndSpeed();
-      applyStorefrontTypographyToTitles();
-      applyHeaderStateToDom(null);
-      applyQuickCartCardCustomToDom(null);
-      placeVariantsBeforeDescriptionInProductView();
-      applyMobileHeaderAntiOverlapLayout();
-      applyOfficialSocialIconsInFooter();
-    } finally {
-      isRunning = false;
-      if (observer && document.body) {
-        observer.observe(document.body, { childList: true, subtree: true });
-      }
-    }
-  }
-
-  window.OfraExchangeRates = getSavedExchangeRates();
-  window.OfraCustomizationPatch = {
-    enhanceInputs,
-    openColorPicker,
-    openFontPicker,
-    applyHeaderStateToDom,
-    applyQuickCartCardCustomToDom,
-    placeVariantsBeforeDescriptionInProductView,
-    applyMobileHeaderAntiOverlapLayout,
-    applyOfficialSocialIconsInFooter,
-    applyStorefrontTypographyToTitles,
-    convertYerAmount,
-    getSavedExchangeRates,
-    restoreNormalAdminSectionOnOtherNavClick,
-    applyStorefrontMarqueeDirectionAndSpeed,
-    applyExplicitStorefrontSectionsOrderIfConfigured
-  };
-  window.restoreNormalAdminSectionOnOtherNavClick = restoreNormalAdminSectionOnOtherNavClick;
-
-  let observerTimer = null;
-  let lastRun = 0, bursts = 0;
-  observer = new MutationObserver(() => {
-    if (observerTimer) clearTimeout(observerTimer);
-    if (Date.now() - lastRun > 5000) bursts = 0;
-    observerTimer = setTimeout(() => {
-      lastRun = Date.now();
-      runAllEnhancements();
-    }, Math.min(4000, 200 * 2 ** Math.min(5, Math.floor(bursts++ / 8))));
+    const rA = rankMap.has(idA) ? rankMap.get(idA) : (rankMap.has(titleA) ? rankMap.get(titleA) : 9999);
+    const rB = rankMap.has(idB) ? rankMap.get(idB) : (rankMap.has(titleB) ? rankMap.get(titleB) : 9999);
+    return rA - rB;
   });
 
-  if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', runAllEnhancements);
-  } else {
-    runAllEnhancements();
+  sorted.forEach((sec) => {
+    if (sec.parentElement === container) container.appendChild(sec);
+  });
+}
+
+function renderSubSectionsAndTagFilterInStorefront() {
+  if (!isStorefrontPage()) return;
+  const metaList = getSavedSectionsMeta();
+  if (!metaList.length) return;
+
+  const sections = Array.from(document.querySelectorAll('section.section-block'));
+  sections.forEach((sec) => {
+    const titleEl = sec.querySelector('.section-title');
+    if (!titleEl) return;
+    const parentTitle = titleEl.textContent.trim();
+
+    const mainMeta = metaList.find((m) => m.title === parentTitle && !m.parent_title);
+    if (mainMeta && mainMeta.tag_slug) {
+      filterSectionCardsByTag(sec, mainMeta.tag_slug);
+    }
+
+    const children = metaList.filter((m) => m.parent_title === parentTitle);
+    if (!children.length || sec.querySelector('.ofra-sub-sections-bar')) return;
+
+    const strip = document.createElement('div');
+    strip.className = 'ofra-sub-sections-bar';
+
+    const allChip = document.createElement('button');
+    allChip.type = 'button';
+    allChip.className = 'ofra-sub-section-chip active';
+    allChip.textContent = 'الكل';
+    allChip.onclick = () => {
+      strip.querySelectorAll('.ofra-sub-section-chip').forEach((c) => c.classList.remove('active'));
+      allChip.classList.add('active');
+      filterSectionCardsByTag(sec, (mainMeta && mainMeta.tag_slug) || '');
+    };
+    strip.appendChild(allChip);
+
+    children.forEach((sub) => {
+      const chip = document.createElement('button');
+      chip.type = 'button';
+      chip.className = 'ofra-sub-section-chip';
+      chip.textContent = sub.title;
+      chip.onclick = () => {
+        strip.querySelectorAll('.ofra-sub-section-chip').forEach((c) => c.classList.remove('active'));
+        chip.classList.add('active');
+        filterSectionCardsByTag(sec, sub.tag_slug || sub.title);
+      };
+      strip.appendChild(chip);
+    });
+
+    const headerBlock = titleEl.closest('.section-head') || titleEl;
+    headerBlock.insertAdjacentElement('afterend', strip);
+  });
+}
+
+function filterSectionCardsByTag(sec, tagQuery) {
+  const q = (tagQuery || '').trim().toLowerCase();
+  const cards = sec.querySelectorAll('.prod-card, .product-card, .cat-square-card, [data-product-id]');
+  cards.forEach((card) => {
+    if (!q) {
+      card.style.display = '';
+      return;
+    }
+    const tagsAttr = (card.dataset.tags || card.dataset.tag || '').toLowerCase();
+    const textContent = (card.textContent || '').toLowerCase();
+    card.style.display = (tagsAttr.includes(q) || textContent.includes(q)) ? '' : 'none';
+  });
+}
+
+function applyTitleStyleToElement(el, colorVal, fontVal) {
+  if (!el) return;
+  const cleanColor = normalizeHex(colorVal);
+  if (cleanColor) {
+    el.style.setProperty('color', cleanColor, 'important');
   }
+  const cleanFont = fontVal ? String(fontVal).trim() : '';
+  if (cleanFont && cleanFont !== 'inherit') {
+    el.style.setProperty('font-family', `'${cleanFont}', sans-serif`, 'important');
+  }
+}
+
+function applyStorefrontTypographyToTitles() {
+  if (!isStorefrontPage()) return;
+
+  const sd = window.storeData || window.state || {};
+  const sections = (Array.isArray(sd.sections) && sd.sections.length) ? sd.sections : remoteTitleDataCache.sections;
+  const categories = (Array.isArray(sd.categories) && sd.categories.length) ? sd.categories : remoteTitleDataCache.categories;
+  const brands = (Array.isArray(sd.brands) && sd.brands.length) ? sd.brands : remoteTitleDataCache.brands;
+  const banners = (Array.isArray(sd.banners) && sd.banners.length) ? sd.banners : remoteTitleDataCache.banners;
+
+  const secById = new Map(sections.map((s) => [String(s.id), s]));
+  const secByTitle = new Map(sections.map((s) => [String(s.title_ar || s.title || '').trim(), s]));
+  document.querySelectorAll('section.section-block, [data-section-id]').forEach((secEl) => {
+    const titleEl = secEl.querySelector('.section-title, h2, h3');
+    const secObj =
+      secById.get(String(secEl.dataset.sectionId || '')) ||
+      secByTitle.get(((titleEl && titleEl.textContent) || '').trim());
+    if (secObj && titleEl) {
+      applyTitleStyleToElement(titleEl, secObj.title_color || secObj.text_color, secObj.font_family);
+    }
+  });
+
+  const catById = new Map(categories.map((c) => [String(c.id), c]));
+  const catByName = new Map(categories.map((c) => [String(c.name_ar || c.name || '').trim(), c]));
+  document.querySelectorAll('.cat-square-card, [data-category-id], .category-card').forEach((card) => {
+    const lblEl = card.querySelector('.cat-title, .cat-name, span, p, h3, h4');
+    const catObj =
+      catById.get(String(card.dataset.categoryId || '')) ||
+      catByName.get(((lblEl && lblEl.textContent) || '').trim());
+    if (catObj && lblEl) {
+      applyTitleStyleToElement(lblEl, catObj.title_color || catObj.text_color, catObj.font_family);
+    }
+  });
+
+  const brById = new Map(brands.map((b) => [String(b.id), b]));
+  const brByName = new Map(brands.map((b) => [String(b.name_ar || b.name || '').trim(), b]));
+  document.querySelectorAll('.brand-circle, [data-brand-id], .brand-card').forEach((brEl) => {
+    const lblEl = brEl.querySelector('.brand-name, .brand-title, span, p, h3, h4');
+    const brObj =
+      brById.get(String(brEl.dataset.brandId || '')) ||
+      brByName.get(((lblEl && lblEl.textContent) || '').trim());
+    if (brObj && lblEl) {
+      applyTitleStyleToElement(lblEl, brObj.title_color || brObj.text_color, brObj.font_family);
+    }
+  });
+
+  const banById = new Map(banners.map((b) => [String(b.id), b]));
+  const banByTitle = new Map(banners.map((b) => [String(b.title_ar || b.title || '').trim(), b]));
+  document.querySelectorAll('.banner-slide, .hero-banner, [data-banner-id], .promo-banner').forEach((banEl) => {
+    const titleEl = banEl.querySelector('.banner-title, h1, h2, h3, .title');
+    const banObj =
+      banById.get(String(banEl.dataset.bannerId || '')) ||
+      banByTitle.get(((titleEl && titleEl.textContent) || '').trim());
+    if (banObj && titleEl) {
+      applyTitleStyleToElement(titleEl, banObj.title_color || banObj.text_color, banObj.title_font_family || banObj.font_family);
+    }
+  });
+}
+
+function applyTextColorsFromForms() {
+  const map = {};
+  document.querySelectorAll('input[name^="ofra_"][name$="_text_color"]').forEach((inp) => {
+    const k = inp.name.replace(/^ofra_/, '').replace(/_text_color$/, '');
+    map[k] = normalizeHex(inp.value) || '#0D0D0F';
+  });
+  if (Object.keys(map).length > 0) {
+    try { localStorage.setItem(STORAGE_KEY_TEXT_COLORS, JSON.stringify(map)); } catch (_) { }
+  }
+  applyStorefrontTypographyToTitles();
+}
+
+function convertYerAmount(amountYer, targetCurrency) {
+  const rates = getSavedExchangeRates();
+  const cur = (targetCurrency || 'YER').toUpperCase();
+  const val = Number(amountYer) || 0;
+  if (cur === 'SAR' && rates.sar_to_yer > 0) return Number((val / rates.sar_to_yer).toFixed(2));
+  if (cur === 'USD' && rates.usd_to_yer > 0) return Number((val / rates.usd_to_yer).toFixed(2));
+  return val;
+}
+
+function applyMobileHeaderAntiOverlapLayout() {
+  if (!isStorefrontPage()) return;
+
+  const legacyStyle = document.getElementById('ofra-mobile-header-fit-css');
+  if (legacyStyle) legacyStyle.remove();
+
+  const linkId = 'ofra-mobile-header-css';
+  if (document.getElementById(linkId)) return;
+
+  const existingHrefMatch = Array.from(document.querySelectorAll('link[rel="stylesheet"]')).find((lnk) => {
+    const href = String(lnk.getAttribute('href') || '').toLowerCase();
+    return href.includes('shared/ofra-mobile-header.css') || href.endsWith('/ofra-mobile-header.css') || href === 'ofra-mobile-header.css';
+  });
+  if (existingHrefMatch) {
+    if (!existingHrefMatch.id) existingHrefMatch.id = linkId;
+    return;
+  }
+
+  const link = document.createElement('link');
+  link.id = linkId;
+  link.rel = 'stylesheet';
+  link.href = 'shared/ofra-mobile-header.css';
+  document.head.appendChild(link);
+}
+
+// A rebuilt preview must not request a broken URL on every DOM mutation.
+const imageFailures = new Map();
+function setPreview(img, url) {
+  if (img.getAttribute('src') === url) return;
+  const failed = imageFailures.get(url);
+  if (failed && failed.until > Date.now()) {
+    img.removeAttribute('src');
+    img.title = 'تعذر تحميل الصورة، ستتاح إعادة المحاولة لاحقاً';
+    return;
+  }
+  img.onload = () => imageFailures.delete(url);
+  img.onerror = () => {
+    const count = Math.min(6, (failed?.count || 0) + 1);
+    imageFailures.set(url, { count, until: Date.now() + 2000 * 2 ** count });
+    console.error('OFRA image failed', img.currentSrc || url);
+  };
+  img.src = url;
+}
+
+function runAllEnhancements() {
+  if (isRunning) return;
+  isRunning = true;
+  if (observer) observer.disconnect();
+  try {
+    sanitizeAllHexInputsInDom();
+    enhanceInputs();
+    enhanceHomeSectionsFormInAdmin();
+    integrateNativeAdminSections();
+    applyExplicitStorefrontSectionsOrderIfConfigured();
+    renderSubSectionsAndTagFilterInStorefront();
+    applyStorefrontMarqueeDirectionAndSpeed();
+    applyStorefrontTypographyToTitles();
+    applyHeaderStateToDom(null);
+    applyQuickCartCardCustomToDom(null);
+    placeVariantsBeforeDescriptionInProductView();
+    applyMobileHeaderAntiOverlapLayout();
+    applyOfficialSocialIconsInFooter();
+  } finally {
+    isRunning = false;
+    if (observer && document.body) {
+      observer.observe(document.body, { childList: true, subtree: true });
+    }
+  }
+}
+
+window.OfraExchangeRates = getSavedExchangeRates();
+window.OfraCustomizationPatch = {
+  enhanceInputs,
+  openColorPicker,
+  openFontPicker,
+  applyHeaderStateToDom,
+  applyQuickCartCardCustomToDom,
+  placeVariantsBeforeDescriptionInProductView,
+  applyMobileHeaderAntiOverlapLayout,
+  applyOfficialSocialIconsInFooter,
+  applyStorefrontTypographyToTitles,
+  convertYerAmount,
+  getSavedExchangeRates,
+  restoreNormalAdminSectionOnOtherNavClick,
+  applyStorefrontMarqueeDirectionAndSpeed,
+  applyExplicitStorefrontSectionsOrderIfConfigured
+};
+window.restoreNormalAdminSectionOnOtherNavClick = restoreNormalAdminSectionOnOtherNavClick;
+
+let observerTimer = null;
+let lastRun = 0, bursts = 0;
+observer = new MutationObserver(() => {
+  if (observerTimer) clearTimeout(observerTimer);
+  if (Date.now() - lastRun > 5000) bursts = 0;
+  observerTimer = setTimeout(() => {
+    lastRun = Date.now();
+    runAllEnhancements();
+  }, Math.min(4000, 200 * 2 ** Math.min(5, Math.floor(bursts++ / 8))));
+});
+
+if (document.readyState === 'loading') {
+  document.addEventListener('DOMContentLoaded', runAllEnhancements);
+} else {
+  runAllEnhancements();
+}
 })();

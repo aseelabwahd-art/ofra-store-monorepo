@@ -12,7 +12,8 @@ class PhoneOtpScreen extends ConsumerStatefulWidget {
 }
 
 class _PhoneOtpScreenState extends ConsumerState<PhoneOtpScreen> {
-  final email = TextEditingController(),
+  final name = TextEditingController(),
+      email = TextEditingController(),
       password = TextEditingController(),
       phone = TextEditingController(),
       code = TextEditingController(),
@@ -28,7 +29,7 @@ class _PhoneOtpScreenState extends ConsumerState<PhoneOtpScreen> {
 
   @override
   void dispose() {
-    for (final c in [email, password, phone, code, confirmation]) {
+    for (final c in [name, email, password, phone, code, confirmation]) {
       c.dispose();
     }
     super.dispose();
@@ -50,7 +51,9 @@ class _PhoneOtpScreenState extends ConsumerState<PhoneOtpScreen> {
       if (next.step == AuthStep.authenticated || next.step == AuthStep.guest) {
         widget.onAuthenticatedOrGuest?.call();
       }
-      if (next.step == AuthStep.idle || next.step == AuthStep.newPassword) {
+      if (next.step == AuthStep.register ||
+          next.step == AuthStep.idle ||
+          next.step == AuthStep.newPassword) {
         clearSecrets();
       }
     });
@@ -58,7 +61,11 @@ class _PhoneOtpScreenState extends ConsumerState<PhoneOtpScreen> {
     final mobile = state.phoneMode;
     final sent =
         state.step == AuthStep.otpSent || state.step == AuthStep.recoveryCode;
+    final registering = state.step == AuthStep.register;
     final reset = state.step == AuthStep.newPassword;
+    final correction = mobile || reset || sent
+        ? null
+        : suggestedEmail(email.text);
     final recovery =
         state.step == AuthStep.recovery ||
         state.step == AuthStep.recoveryCode ||
@@ -83,9 +90,12 @@ class _PhoneOtpScreenState extends ConsumerState<PhoneOtpScreen> {
         child: TextField(
           key: ValueKey(label),
           controller: controller,
+          onChanged: controller == email ? (_) => setState(() {}) : null,
           enabled: !busy && !locked,
           keyboardType: type,
-          textDirection: TextDirection.ltr,
+          textDirection: controller == name
+              ? TextDirection.rtl
+              : TextDirection.ltr,
           obscureText: hidden,
           autocorrect: false,
           enableSuggestions: !secret,
@@ -116,11 +126,13 @@ class _PhoneOtpScreenState extends ConsumerState<PhoneOtpScreen> {
       label,
       Icons.lock_outline,
       TextInputType.visiblePassword,
-      reset ? AutofillHints.newPassword : AutofillHints.password,
+      reset || registering ? AutofillHints.newPassword : AutofillHints.password,
       secret: true,
     );
-    Widget action(String title, VoidCallback? fn) =>
-        ElevatedButton(onPressed: busy ? null : fn, child: Text(title));
+    Widget action(String title, VoidCallback? fn) => ElevatedButton(
+      onPressed: busy || correction != null ? null : fn,
+      child: Text(title),
+    );
     final send = state.resendSeconds > 0
         ? 'إعادة الإرسال خلال ${state.resendSeconds} ثانية'
         : sent
@@ -140,7 +152,13 @@ class _PhoneOtpScreenState extends ConsumerState<PhoneOtpScreen> {
       textDirection: TextDirection.rtl,
       child: Scaffold(
         appBar: AppBar(
-          title: Text(recovery ? 'استعادة كلمة المرور' : 'تسجيل الدخول'),
+          title: Text(
+            registering
+                ? 'إنشاء حساب جديد'
+                : recovery
+                ? 'استعادة كلمة المرور'
+                : 'تسجيل الدخول',
+          ),
         ),
         body: SafeArea(
           child: SingleChildScrollView(
@@ -152,24 +170,75 @@ class _PhoneOtpScreenState extends ConsumerState<PhoneOtpScreen> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      SegmentedButton<bool>(
-                        showSelectedIcon: false,
-                        expandedInsets: EdgeInsets.zero,
-                        segments: const [
-                          ButtonSegment(
-                            value: false,
-                            label: Text('البريد الإلكتروني'),
+                      if (state.step == AuthStep.idle && state.notice != null)
+                        Semantics(
+                          liveRegion: true,
+                          child: Text(
+                            state.notice!,
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(
+                              color: AppColors.successGreen,
+                            ),
                           ),
-                          ButtonSegment(value: true, label: Text('رقم الهاتف')),
-                        ],
-                        selected: {mobile},
-                        onSelectionChanged: busy ? null : (s) => mode(s.first),
-                      ),
-                      const SizedBox(height: 22),
+                        ),
+                      if (!registering && !recovery && !sent)
+                        TextButton(
+                          onPressed: busy ? null : vm.startRegistration,
+                          child: const Wrap(
+                            alignment: WrapAlignment.center,
+                            children: [
+                              Text('عميل جديد؟ '),
+                              Text(
+                                'التسجيل الآن',
+                                style: TextStyle(
+                                  fontWeight: FontWeight.bold,
+                                  decoration: TextDecoration.underline,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      if (!registering) ...[
+                        SegmentedButton<bool>(
+                          showSelectedIcon: false,
+                          expandedInsets: EdgeInsets.zero,
+                          segments: const [
+                            ButtonSegment(
+                              value: false,
+                              label: Text('البريد الإلكتروني'),
+                            ),
+                            ButtonSegment(
+                              value: true,
+                              label: Text('رقم الهاتف'),
+                            ),
+                          ],
+                          selected: {mobile},
+                          onSelectionChanged: busy
+                              ? null
+                              : (s) => mode(s.first),
+                        ),
+                        const SizedBox(height: 22),
+                      ],
                       if (busy)
                         const LinearProgressIndicator(
                           color: AppColors.metallicGold,
                         ),
+                      if (registering) ...[
+                        field(
+                          name,
+                          'الاسم الكامل',
+                          Icons.person_outline,
+                          TextInputType.name,
+                          AutofillHints.name,
+                        ),
+                        field(
+                          phone,
+                          'رقم الهاتف',
+                          Icons.phone_outlined,
+                          TextInputType.phone,
+                          AutofillHints.telephoneNumber,
+                        ),
+                      ],
                       if (mobile) ...[
                         SegmentedButton<String>(
                           segments: const [
@@ -205,24 +274,57 @@ class _PhoneOtpScreenState extends ConsumerState<PhoneOtpScreen> {
                           AutofillHints.email,
                           locked: sent,
                         ),
-                        if (!recovery) ...[
-                          secret(password, 'كلمة المرور'),
-                          action(
-                            'تسجيل الدخول',
-                            () => vm.signInWithPassword(
-                              email.text,
-                              password.text,
+                        if (correction != null)
+                          Semantics(
+                            liveRegion: true,
+                            child: Column(
+                              children: [
+                                const Text(
+                                  'يبدو أن هناك حرفًا زائدًا في نطاق البريد الإلكتروني.',
+                                ),
+                                TextButton(
+                                  onPressed: busy
+                                      ? null
+                                      : () => setState(() {
+                                          email.text = correction;
+                                        }),
+                                  child: const Text(
+                                    'تصحيح النطاق إلى gmail.com',
+                                  ),
+                                ),
+                              ],
                             ),
                           ),
-                          TextButton(
-                            onPressed: busy
-                                ? null
-                                : () {
-                                    clearSecrets();
-                                    vm.startRecovery();
-                                  },
-                            child: const Text('نسيت كلمة المرور؟'),
-                          ),
+                        if (!recovery) ...[
+                          secret(password, 'كلمة المرور'),
+                          if (registering)
+                            action(
+                              'إنشاء الحساب',
+                              () => vm.register(
+                                name.text,
+                                phone.text,
+                                email.text,
+                                password.text,
+                              ),
+                            )
+                          else ...[
+                            action(
+                              'تسجيل الدخول',
+                              () => vm.signInWithPassword(
+                                email.text,
+                                password.text,
+                              ),
+                            ),
+                            TextButton(
+                              onPressed: busy
+                                  ? null
+                                  : () {
+                                      clearSecrets();
+                                      vm.startRecovery();
+                                    },
+                              child: const Text('نسيت كلمة المرور؟'),
+                            ),
+                          ],
                         ],
                       ],
                       if (reset) ...[
@@ -254,7 +356,7 @@ class _PhoneOtpScreenState extends ConsumerState<PhoneOtpScreen> {
                         ] else
                           action(send, request),
                       ],
-                      if (recovery || sent)
+                      if (registering || recovery || sent)
                         TextButton(
                           onPressed: busy ? null : () => mode(mobile),
                           child: Text(
@@ -263,7 +365,8 @@ class _PhoneOtpScreenState extends ConsumerState<PhoneOtpScreen> {
                                 : 'العودة لتسجيل الدخول',
                           ),
                         ),
-                      if (state.errorMessage != null || state.notice != null)
+                      if (state.errorMessage != null ||
+                          (state.step != AuthStep.idle && state.notice != null))
                         Padding(
                           padding: const EdgeInsets.symmetric(vertical: 10),
                           child: Semantics(
@@ -280,7 +383,7 @@ class _PhoneOtpScreenState extends ConsumerState<PhoneOtpScreen> {
                             ),
                           ),
                         ),
-                      if (!recovery && !sent) ...[
+                      if (!registering && !recovery && !sent) ...[
                         const Row(
                           children: [
                             Expanded(child: Divider()),

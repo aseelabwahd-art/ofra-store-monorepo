@@ -10,6 +10,7 @@ import '../../domain/repositories/auth_repository.dart';
 
 enum AuthStep {
   idle,
+  register,
   otpSent,
   recovery,
   recoveryCode,
@@ -71,6 +72,12 @@ final authRepositoryProvider = Provider<AuthRepository>(
   (ref) => AuthRepositoryImpl(AuthRemoteDataSource(DioClient.create())),
 );
 
+String? suggestedEmail(String input) {
+  final address = input.trim();
+  if (!address.toLowerCase().endsWith('@gmail.ccom')) return null;
+  return '${address.substring(0, address.lastIndexOf('@'))}@gmail.com';
+}
+
 class AuthViewModel extends Notifier<AuthState> {
   Timer? _timer;
   AuthRepository get _repo => ref.read(authRepositoryProvider);
@@ -78,6 +85,7 @@ class AuthViewModel extends Notifier<AuthState> {
   @override
   AuthState build() {
     final repo = ref.watch(authRepositoryProvider);
+    var active = true;
     final changes = repo.sessionChanges.listen(
       (user) {
         if (!ref.mounted) return;
@@ -92,21 +100,25 @@ class AuthViewModel extends Notifier<AuthState> {
       },
     );
     ref.onDispose(() {
+      active = false;
       changes.cancel();
       _timer?.cancel();
       repo.cancelRecovery();
     });
     Future.microtask(() async {
+      if (!active) return;
       try {
         final saved = await repo.getSavedSession();
-        if (!ref.mounted || state.step == AuthStep.authenticated) return;
+        if (!active || !ref.mounted || state.step == AuthStep.authenticated) {
+          return;
+        }
         if (saved != null && !saved.isGuest) {
           _authenticated(saved);
         } else {
           state = state.change(busy: false);
         }
       } catch (e) {
-        if (ref.mounted) _failure(e);
+        if (active && ref.mounted) _failure(e);
       }
     });
     return const AuthState(busy: true);
@@ -171,6 +183,9 @@ class AuthViewModel extends Notifier<AuthState> {
 
   String _email(String input) {
     final email = input.trim().toLowerCase();
+    if (suggestedEmail(email) != null) {
+      throw const OtpFailure('راجع كتابة نطاق البريد الإلكتروني.');
+    }
     if (!RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$').hasMatch(email)) {
       throw const OtpFailure('أدخل بريداً إلكترونياً صالحاً.');
     }
@@ -184,12 +199,58 @@ class AuthViewModel extends Notifier<AuthState> {
     return input.trim();
   }
 
+  void startRegistration() {
+    if (state.busy) return;
+    state = state.change(step: AuthStep.register, phoneMode: false);
+  }
+
+  Future<void> register(
+    String name,
+    String phone,
+    String email,
+    String password,
+  ) => _run(() async {
+    if (name.trim().isEmpty) throw const OtpFailure('أدخل الاسم الكامل.');
+    final number = AuthRemoteDataSource.normalizePhone(phone);
+    final address = _email(email);
+    if (password.length < 8) {
+      throw const OtpFailure('استخدم ثمانية أحرف على الأقل.');
+    }
+    final user = await _repo.signUp(
+      name: name.trim(),
+      phone: number,
+      email: address,
+      password: password,
+    );
+    if (!ref.mounted || state.step == AuthStep.authenticated) return;
+    if (user != null) {
+      _authenticated(user);
+    } else {
+      state = state.change(
+        step: AuthStep.idle,
+        busy: false,
+        email: address,
+        notice: 'راجع بريدك الإلكتروني لتأكيد الحساب، ثم سجّل الدخول. إذا كان لديك حساب بالفعل، يمكنك تسجيل الدخول مباشرة.',
+      );
+    }
+  });
+
   Future<void> signInWithPassword(String email, String password) =>
       _run(() async {
         final address = _email(email);
         if (password.isEmpty) throw const OtpFailure('أدخل كلمة المرور.');
-        final user = await _repo.signInWithPassword(address, password);
-        if (ref.mounted) _authenticated(user);
+        try {
+          final user = await _repo.signInWithPassword(address, password);
+          if (ref.mounted) _authenticated(user);
+        } on AccountNotFound {
+          if (!ref.mounted) return;
+          state = state.change(
+            step: AuthStep.register,
+            busy: false,
+            email: address,
+            notice: 'أكمل بياناتك لإنشاء حساب جديد.',
+          );
+        }
       });
 
   void startRecovery() {

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:ui' show PointerDeviceKind;
 
 import 'package:dio/dio.dart';
@@ -27,6 +28,168 @@ StorefrontRepository fixture(dynamic payload) {
 }
 
 void main() {
+  testWidgets('footer mirrors preview columns and explicit service channels', (
+    t,
+  ) async {
+    await t.binding.setSurfaceSize(const Size(397, 509));
+    addTearDown(() => t.binding.setSurfaceSize(null));
+    final repo = fixture({
+      'settings': {
+        'store_name_ar': 'Sample',
+        'footer_about_ar': 'About',
+        'contact_phone': '1234',
+        'customer_service_channels': [
+          {'type': 'phone', 'label': 'Support', 'value': '4321'},
+          {'type': 'phone', 'label': 'Sales', 'value': '1235'},
+        ],
+        'address_ar': 'عنوان المتجر الطويل الذي يمتد على أكثر من سطر لتجربة التفاف النص دون قصه على الجوال',
+        'social_links': {
+          'instagram': 'instagram.com/store',
+          '__storefront': {'subscribe': 'Updates'},
+        },
+      },
+      'policies': [
+        {'title_ar': 'Returns', 'content_ar': 'Policy body'},
+        {'title_ar': 'Private', 'show_in_footer': false},
+      ],
+    });
+    await t.pumpWidget(
+      ProviderScope(
+        child: MaterialApp(home: StorefrontHomeScreen(repository: repo)),
+      ),
+    );
+    await t.pumpAndSettle();
+    final footer = find.byKey(const ValueKey('store-footer'));
+    final headings = [
+      find.descendant(of: footer, matching: find.text('Sample')),
+      find.text('السياسات'),
+      find.text('خدمة العملاء'),
+      find.text('تابعنا'),
+    ];
+    for (var i = 1; i < headings.length; i++) {
+      expect(
+        t.getTopLeft(headings[i]).dy,
+        greaterThan(t.getTopLeft(headings[i - 1]).dy),
+      );
+    }
+    expect(find.text('هاتف'), findsNothing);
+    expect(find.text('الهاتف'), findsNothing);
+    expect(
+      t.getCenter(find.text('Support')).dy,
+      t.getCenter(find.text('Sales')).dy,
+    );
+    expect(find.text('Private'), findsNothing);
+    expect(find.text('Updates'), findsOneWidget);
+    expect(find.text('جميع الحقوق محفوظة © Sample'), findsOneWidget);
+    await t.binding.setSurfaceSize(const Size(1280, 800));
+    await t.pumpAndSettle();
+    for (var i = 1; i < headings.length; i++) {
+      expect(t.getTopLeft(headings[i]).dy, t.getTopLeft(headings.first).dy);
+      expect(
+        t.getTopLeft(headings[i]).dx,
+        lessThan(t.getTopLeft(headings[i - 1]).dx),
+      );
+    }
+    await t.ensureVisible(find.text('Returns'));
+    await t.tap(find.text('Returns'));
+    await t.pumpAndSettle();
+    expect(find.text('Policy body'), findsOneWidget);
+  });
+
+  for (final fails in [false, true]) {
+    testWidgets('direct #account before bundle completes (failure: $fails)', (
+      t,
+    ) async {
+      FlutterSecureStorage.setMockInitialValues({});
+      await t.binding.setSurfaceSize(const Size(362, 640));
+      addTearDown(() => t.binding.setSurfaceSize(null));
+      final gate = Completer<void>();
+      final dio = Dio();
+      dio.interceptors.add(
+        InterceptorsWrapper(
+          onRequest: (options, handler) async {
+            await gate.future;
+            handler.resolve(
+              Response(
+                requestOptions: options,
+                data: {
+                  'ok': !fails,
+                  'settings': {
+                    'header_icons': {
+                      'back': {'color': '#112233'},
+                    },
+                  },
+                },
+              ),
+            );
+          },
+        ),
+      );
+      await t.pumpWidget(
+        ProviderScope(
+          child: MaterialApp(
+            home: StorefrontHomeScreen(
+              openAccount: true,
+              repository: StorefrontRepository(dio),
+            ),
+          ),
+        ),
+      );
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 500));
+      await t.pump();
+      final back = find.byKey(const ValueKey('store-back'));
+      final password = find.byKey(const ValueKey('كلمة المرور'));
+      expect(t.takeException(), isNull);
+      expect(back, findsOneWidget);
+      expect(password, findsOneWidget);
+      final form = t.element(password);
+      gate.complete();
+      await t.pumpAndSettle();
+      expect(t.element(password), same(form));
+      if (!fails) {
+        expect(
+          (t.widget<IconButton>(back).icon as Icon).color,
+          const Color(0xff112233),
+        );
+      }
+      await t.tap(back);
+      await t.pumpAndSettle();
+      expect(
+        find.text(fails ? 'إعادة المحاولة' : 'OFRA STORE'),
+        findsOneWidget,
+      );
+      expect(t.takeException(), isNull);
+    });
+  }
+
+  testWidgets('refresh keeps content on error and accepts settings alone', (
+    t,
+  ) async {
+    final payload = <String, dynamic>{
+      'settings': {'store_name_ar': 'Original'},
+    };
+    await t.pumpWidget(
+      ProviderScope(
+        child: MaterialApp(
+          home: StorefrontHomeScreen(repository: fixture(payload)),
+        ),
+      ),
+    );
+    await t.pumpAndSettle();
+    expect(find.text('Original'), findsWidgets);
+    payload['ok'] = false;
+    await t.tap(find.byIcon(Icons.refresh).first);
+    await t.pumpAndSettle();
+    expect(find.text('Original'), findsWidgets);
+    payload['ok'] = true;
+    payload['settings'] = {'store_name_ar': 'Updated'};
+    await t.tap(find.byIcon(Icons.refresh).first);
+    await t.pumpAndSettle();
+    expect(find.text('Updated'), findsWidgets);
+    expect(find.text('Original'), findsNothing);
+  });
+
   test('normalizes alternate layout keys and section links without losing false flags', () async {
     final result = await fixture({
       'settings': {
@@ -195,7 +358,7 @@ void main() {
 
       await t.ensureVisible(find.text('تابعنا'));
       await t.pumpAndSettle();
-      expect(find.byType(SvgPicture), findsNWidgets(5));
+      expect(find.byType(SvgPicture), findsNWidgets(7));
       expect(
         t.getCenter(find.text('Complaints')).dy,
         closeTo(t.getCenter(find.byType(SvgPicture).first).dy, 1),
@@ -204,7 +367,14 @@ void main() {
         t.getCenter(find.text('Call us')).dy,
         greaterThan(t.getCenter(find.text('Complaints')).dy),
       );
-      for (final name in ['Facebook', 'Instagram', 'TikTok', 'Snapchat']) {
+      for (final name in [
+        'Facebook',
+        'Instagram',
+        'TikTok',
+        'Snapchat',
+        'YouTube',
+        'X',
+      ]) {
         expect(find.byTooltip(name), findsOneWidget);
         expect(
           t.getCenter(find.byTooltip(name)).dy,
@@ -231,7 +401,12 @@ void main() {
       await t.pageBack();
       await t.pumpAndSettle();
       await open('Brand B');
-      await open('أضف إلى السلة');
+      final photo = find.byKey(const ValueKey('product-photo')).first;
+      await t.ensureVisible(photo);
+      await t.tap(photo);
+      await t.pumpAndSettle();
+      await t.tap(find.byTooltip('إضافة سريعة'));
+      await t.pumpAndSettle();
       final container = ProviderScope.containerOf(
         t.element(find.text('Perfume')),
         listen: false,
@@ -365,7 +540,12 @@ void main() {
           'announcement_interval_sec': 2,
         },
         'banners': [
-          {'id': 'a', 'title_ar': 'global'},
+          {
+            'id': 'a',
+            'title_ar': 'global',
+            'mobile_image_url': 'https://example.org/mobile.png',
+            'desktop_image_url': 'https://example.org/desktop.png',
+          },
           {'id': 'b', 'title_ar': 'local', 'section_id': 'sec'},
         ],
         'brands': [
@@ -405,6 +585,12 @@ void main() {
         await t.pump();
         expect(t.takeException(), isNull);
         expect(find.byType(IconButton), findsNWidgets(width < 620 ? 8 : 7));
+        final hero = t.widget<BannerSlides>(find.byType(BannerSlides));
+        expect(hero.fit, BoxFit.contain);
+        expect(
+          hero.urls.single,
+          endsWith(width < 700 ? 'mobile.png' : 'desktop.png'),
+        );
         final bar = find.byKey(const ValueKey('mobile-store-bar'));
         expect(bar, width < 620 ? findsOneWidget : findsNothing);
         if (width < 620) {
@@ -502,6 +688,52 @@ void main() {
       expect(t.takeException(), isNull);
     },
   );
+  testWidgets('General banner sizes to portrait and landscape slides', (
+    t,
+  ) async {
+    final urls = [
+      'https://example.invalid/tall',
+      'https://example.invalid/wide',
+    ];
+    for (final url in urls) {
+      final key = NetworkImage(url);
+      final frame = (await t.runAsync(
+        () =>
+            createTestImage(width: 200, height: url == urls.first ? 250 : 100),
+      ))!;
+      imageCache.putIfAbsent(
+        key,
+        () =>
+            OneFrameImageStreamCompleter(Future.value(ImageInfo(image: frame))),
+      );
+      addTearDown(() => imageCache.evict(key));
+    }
+    await t.pumpWidget(
+      MaterialApp(
+        home: MediaQuery(
+          data: const MediaQueryData(size: Size(397, 509)),
+          child: Align(
+            child: SizedBox(
+              width: 397,
+              child: BannerSlides(
+                urls: urls,
+                swipe: true,
+                fit: BoxFit.contain,
+                interval: const Duration(seconds: 30),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await t.pumpAndSettle();
+    final view = find.byType(PageView);
+    expect(t.getSize(view).height, closeTo(397 * 250 / 200, 0.1));
+    await t.drag(view, const Offset(-300, 0));
+    await t.pumpAndSettle();
+    expect(t.getSize(view).height, closeTo(198.5, 0.1));
+    await t.pumpWidget(const SizedBox());
+  });
   testWidgets('Automatic and swipe banners advance and dispose timers', (
     t,
   ) async {

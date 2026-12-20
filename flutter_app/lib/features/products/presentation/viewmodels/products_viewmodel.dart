@@ -16,6 +16,32 @@ class CurrencyNotifier extends Notifier<AppCurrency> {
   @override
   AppCurrency build() => AppCurrency.yer;
 
+  void applySettings(Map<String, dynamic> settings) {
+    final social = settings['social_links'];
+    final nested = social is Map ? social['__exchange_rates'] : null;
+    double? rate(String code) {
+      final key = '${code}_to_yer';
+      for (final raw in [
+        settings[key],
+        if (nested is Map) nested[key],
+        settings['${code}_rate'],
+      ]) {
+        final value = double.tryParse('$raw');
+        if (value != null && value.isFinite && value > 0) return value;
+      }
+      return null;
+    }
+
+    final sar = rate('sar');
+    final usd = rate('usd');
+    if ((sar == null || sar == ApiConstants.effectiveSarRate) &&
+        (usd == null || usd == ApiConstants.effectiveUsdRate)) {
+      return;
+    }
+    ApiConstants.updateExchangeRates(sar: sar, usd: usd);
+    ref.notifyListeners();
+  }
+
   void setCurrency(AppCurrency currency) {
     state = currency;
   }
@@ -148,25 +174,39 @@ class CatalogState {
 }
 
 class CatalogViewModel extends Notifier<CatalogState> {
-  late final ProductRepository _repository;
+  ProductRepository get _repository => ref.read(productRepositoryProvider);
+  int _requestSeq = 0;
+  bool _refreshing = false;
 
   @override
   CatalogState build() {
-    _repository = ref.watch(productRepositoryProvider);
-    Future.microtask(loadInitial);
+    ref.watch(productRepositoryProvider);
+    final generation = ++_requestSeq;
+    _refreshing = false;
+    Future.microtask(() {
+      if (ref.mounted && generation == _requestSeq) return loadInitial();
+    });
     return const CatalogState(isLoading: true);
   }
 
   Future<void> loadInitial({String? search, bool? featuredOnly}) async {
     final nextSearch = search ?? state.searchQuery;
     final nextFeatured = featuredOnly ?? state.featuredOnly;
+    final seq = ++_requestSeq;
+    _refreshing = true;
+
+    final filterChanged =
+        nextSearch != state.searchQuery || nextFeatured != state.featuredOnly;
 
     state = state.copyWith(
       searchQuery: nextSearch,
       featuredOnly: nextFeatured,
-      isLoading: true,
+      items: filterChanged ? const [] : state.items,
+      total: filterChanged ? 0 : state.total,
+      isLoadingMore: false,
+      isLoading: filterChanged || state.items.isEmpty,
       clearError: true,
-      page: 1,
+      page: filterChanged ? 1 : state.page,
     );
 
     try {
@@ -176,29 +216,42 @@ class CatalogViewModel extends Notifier<CatalogState> {
         search: nextSearch,
         featuredOnly: nextFeatured,
       );
+      if (!ref.mounted || seq != _requestSeq) return;
+      if (result.items.isEmpty && state.items.isNotEmpty) return;
       state = state.copyWith(
         items: result.items,
         page: result.page,
         total: result.total,
         isLoading: false,
+        clearError: true,
       );
     } on DioException catch (e) {
+      if (!ref.mounted || seq != _requestSeq) return;
       state = state.copyWith(
         isLoading: false,
-        errorMessage: e.message ?? 'تعذر تحميل المنتجات',
+        errorMessage: state.items.isEmpty
+            ? (e.message ?? 'تعذر تحميل المنتجات')
+            : null,
       );
     } catch (_) {
+      if (!ref.mounted || seq != _requestSeq) return;
       state = state.copyWith(
         isLoading: false,
-        errorMessage: 'حدث خطأ غير متوقع أثناء تحميل المنتجات',
+        errorMessage: state.items.isEmpty
+            ? 'حدث خطأ غير متوقع أثناء تحميل المنتجات'
+            : null,
       );
+    } finally {
+      if (seq == _requestSeq) _refreshing = false;
     }
   }
 
   Future<void> loadMore() async {
+    if (_refreshing) return;
     if (state.isLoading || state.isLoadingMore || !state.hasMore) return;
 
     final nextPage = state.page + 1;
+    final seq = _requestSeq;
     state = state.copyWith(isLoadingMore: true, clearError: true);
 
     try {
@@ -208,6 +261,7 @@ class CatalogViewModel extends Notifier<CatalogState> {
         search: state.searchQuery,
         featuredOnly: state.featuredOnly,
       );
+      if (!ref.mounted || seq != _requestSeq) return;
 
       final existingIds = state.items.map((e) => e.id).toSet();
       final merged = [
@@ -222,6 +276,7 @@ class CatalogViewModel extends Notifier<CatalogState> {
         isLoadingMore: false,
       );
     } catch (_) {
+      if (!ref.mounted || seq != _requestSeq) return;
       state = state.copyWith(isLoadingMore: false);
     }
   }

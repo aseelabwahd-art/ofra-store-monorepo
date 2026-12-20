@@ -451,7 +451,23 @@ async function applyBulkEditProducts() {
 
     try {
         for (const id of ids) {
-            await sbReq(`products?id=eq.${encodeURIComponent(id)}`, 'PATCH', patch);
+            const path = `products?id=eq.${encodeURIComponent(id)}`;
+            const changes = {...patch};
+            if (badgeVal || secVals.length) {
+                const {data} = await sbReq(path + '&select=tags,home_section_ids,updated_at');
+                const current = data?.[0];
+                if (!current) throw new Error('تعذر قراءة روابط المنتج');
+                const merge = (old, added) => {
+                    if (old != null && !Array.isArray(old)) throw new Error('تنسيق روابط المنتج غير معروف');
+                    return [...new Set([...(old || []), ...added])];
+                };
+                if (badgeVal) changes.tags = merge(current.tags, badgeVal.split(/[,،;|]/).map(v=>v.trim()).filter(Boolean));
+                if (secVals.length) changes.home_section_ids = merge(current.home_section_ids, secVals);
+                const guard = current.updated_at ? '&updated_at=eq.' + encodeURIComponent(current.updated_at) : '';
+                await sbReq(path + guard, 'PATCH', changes);
+            } else {
+                await sbReq(path, 'PATCH', changes);
+            }
         }
         selectedProductIds.clear();
         document.querySelectorAll('.prod-row-checkbox').forEach(chk => {

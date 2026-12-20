@@ -1,5 +1,6 @@
 import 'package:dio/dio.dart';
 import 'package:http/http.dart' as http;
+
 import '../constants/api_constants.dart';
 
 class DioClient {
@@ -32,6 +33,12 @@ class DioClient {
     }
   }
 
+  // A failed optional product lookup must not block unrelated tables or checkout.
+  static String _circuitKey(RequestOptions request) =>
+      request.extra['storeRead'] == true
+      ? '${request.uri.origin}${request.uri.path}'
+      : request.uri.origin;
+
   static Dio create() {
     final dio = Dio(
       BaseOptions(
@@ -49,7 +56,7 @@ class DioClient {
     dio.interceptors.add(
       InterceptorsWrapper(
         onRequest: (options, handler) {
-          final host = _hosts.putIfAbsent(options.uri.origin, _Circuit.new);
+          final host = _hosts.putIfAbsent(_circuitKey(options), _Circuit.new);
           if (!host.allow()) {
             return handler.reject(
               DioException(requestOptions: options, message: host.blocked),
@@ -58,11 +65,11 @@ class DioClient {
           handler.next(options);
         },
         onResponse: (response, handler) {
-          _hosts.remove(response.requestOptions.uri.origin);
+          _hosts.remove(_circuitKey(response.requestOptions));
           handler.next(response);
         },
         onError: (DioException error, ErrorInterceptorHandler handler) {
-          final origin = error.requestOptions.uri.origin;
+          final origin = _circuitKey(error.requestOptions);
           final host = _hosts.putIfAbsent(origin, _Circuit.new);
           host.probing = false;
           final status = error.response?.statusCode;
@@ -104,6 +111,8 @@ class _Circuit {
 
   void fail(String message) {
     probing = false;
+    // Concurrent failures from the same batch count as one failed attempt.
+    if (DateTime.now().isBefore(until)) return;
     reason = message;
     until = DateTime.now().add(
       Duration(seconds: (3 << failures.clamp(0, 6)).clamp(3, 120)),

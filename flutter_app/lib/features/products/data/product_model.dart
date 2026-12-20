@@ -55,11 +55,21 @@ class ProductModel {
   bool get hasDiscount =>
       salePrice != null && salePrice! > 0 && salePrice! < basePrice;
 
-  bool get isInStock => variants.isEmpty
-      ? !manageStock || stockQuantity > 0
-      : variants.any((option) => option.isInStock);
+  bool get isInStock {
+    if (!manageStock) return true;
+    if (variantName != null) {
+      return stockQuantity > 0;
+    }
+    if (variants.isNotEmpty) {
+      return variants.any((option) => option.isInStock);
+    }
+    return stockQuantity > 0;
+  }
 
-  int get quantityLimit => manageStock ? stockQuantity : 99;
+  int get quantityLimit {
+    if (!manageStock) return 99;
+    return stockQuantity > 0 ? stockQuantity : 0;
+  }
 
   List<String> get allImages {
     final list = <String>[];
@@ -111,7 +121,10 @@ class ProductModel {
 
   static String? _parseNullableString(dynamic value) {
     if (value == null) return null;
-    final s = value.toString().trim();
+    final s = value
+        .toString()
+        .replaceAll(RegExp(r'[\u200B-\u200D\uFEFF]'), '')
+        .trim();
     return s.isEmpty ? null : s;
   }
 
@@ -128,6 +141,7 @@ class ProductModel {
         .replaceAll('&#39;', "'")
         .replaceAll('&lt;', '<')
         .replaceAll('&gt;', '>')
+        .replaceAll(RegExp(r'[\u200B-\u200D\uFEFF]'), '')
         .replaceAll(RegExp(r'\n{3,}'), '\n\n')
         .trim();
     return text.isEmpty ? null : text;
@@ -139,8 +153,8 @@ class ProductModel {
       return value
           .map((e) => e is Map ? (e['url'] ?? e['src']) : e)
           .whereType<String>()
-          .map((url) => url.trim())
-          .where((e) => e.isNotEmpty)
+          .map(_parseNullableString)
+          .whereType<String>()
           .toList();
     }
     return const [];
@@ -158,22 +172,36 @@ class ProductModel {
         _parseNullableString(option['label_ar']) ??
         _parseNullableString(option['title']) ??
         _parseNullableString(option['name']) ??
-        option['id']?.toString() ??
+        _parseNullableString(option['id']) ??
         'خيار';
+    final rawVariantStock =
+        option['stock_quantity'] ?? option['stockQuantity'] ?? option['stock'];
+    final parentStock = _parseInt(
+      parent['stock_quantity'] ?? parent['stockQuantity'],
+    );
+    final variantStock = rawVariantStock == null
+        ? parentStock
+        : _parseInt(rawVariantStock);
 
-    return ProductModel.fromJson({
+    final merged = <String, dynamic>{
       ...parent,
       'variants': null,
       'variant_id': option['id'] ?? option['variant_id'],
       'variant_name': variantName,
-      'base_price': ?price,
       'sale_price': salePrice,
-      if (option['stock_quantity'] != null)
-        'stock_quantity': option['stock_quantity'],
-      if (_parseNullableString(option['image_url']) != null)
-        'main_image_url': option['image_url'],
-      if (_parseNullableString(option['sku']) != null) 'sku': option['sku'],
-    });
+      'stock_quantity': variantStock,
+    };
+    if (price != null) {
+      merged['base_price'] = price;
+    }
+    if (_parseNullableString(option['image_url']) != null) {
+      merged['main_image_url'] = option['image_url'];
+    }
+    if (_parseNullableString(option['sku']) != null) {
+      merged['sku'] = option['sku'];
+    }
+
+    return ProductModel.fromJson(merged);
   }
 
   factory ProductModel.fromJson(Map<String, dynamic> json) {
@@ -186,10 +214,12 @@ class ProductModel {
       ],
       variantId: _parseNullableString(json['variant_id']),
       variantName: _parseNullableString(json['variant_name']),
-      id: (json['id'] ?? '').toString(),
-      slug: (json['slug'] ?? '').toString(),
-      sku: (json['sku'] ?? '').toString(),
-      nameAr: (json['name_ar'] ?? json['nameAr'] ?? 'منتج بدون اسم').toString(),
+      id: _parseNullableString(json['id']) ?? '',
+      slug: _parseNullableString(json['slug']) ?? '',
+      sku: _parseNullableString(json['sku']) ?? '',
+      nameAr:
+          _parseNullableString(json['name_ar'] ?? json['nameAr']) ??
+          'منتج بدون اسم',
       nameEn: _parseNullableString(json['name_en'] ?? json['nameEn']),
       shortDescriptionAr: _cleanHtml(
         json['short_description_ar'] ?? json['shortDescriptionAr'],
