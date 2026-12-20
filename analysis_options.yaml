@@ -1,0 +1,4 @@
+# Standalone backup copies lack the Flutter package's import paths.
+analyzer:
+  exclude:
+    - '_backups/**'
