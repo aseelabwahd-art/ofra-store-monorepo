@@ -5,6 +5,30 @@ const path = require('node:path');
 const vm = require('node:vm');
 const read = file => fs.readFileSync(path.join(__dirname,'..',file),'utf8');
 
+test('footer preview shows active policies, distinct channels and newsletter settings', () => {
+  const button = {style:{}};
+  const box = {style:{}, querySelector:()=>button};
+  const fields = {
+    footerLivePreview:box, s_store_name_ar:{value:'Sample'},
+    s_contact_email:{value:'support@example.com'}, soc_instagram:{value:'instagram.com/shop'},
+    ofra_subscribe:{value:'Updates'}, s_ctrl_subscribe_bg:{value:'#123456'}
+  };
+  const ctx = vm.createContext({URL, escapeHtml:String, document:{getElementById:id=>fields[id]}});
+  vm.runInContext(read('admin/js/settings.js'),ctx);
+  vm.runInContext(`
+    allPolicies = [{title_ar:'Returns'}, {title_ar:'Private',show_in_footer:false}];
+    customerChannels = [
+      {type:'phone',label:'Support',value:'1234'},
+      {type:'phone',label:'Duplicate',value:'12 34'},
+      {type:'phone',label:'Sales',value:'4321'}
+    ];
+    renderFooterPreview();
+  `,ctx);
+  assert.match(box.innerHTML,/Returns[\s\S]*Support[\s\S]*Sales[\s\S]*mailto:support@example.com[\s\S]*Instagram[\s\S]*Updates[\s\S]*© Sample/);
+  assert.doesNotMatch(box.innerHTML,/Private|Duplicate/);
+  assert.equal(button.style.backgroundColor,'#123456');
+});
+
 test('appearance settings preserve false flags, independent directions and other preferences', () => {
   const fields = {};
   const context = vm.createContext({document:{getElementById:id=>fields[id]}});
