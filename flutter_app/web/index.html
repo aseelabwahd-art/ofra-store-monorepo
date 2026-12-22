@@ -35,14 +35,16 @@
   <!-- iOS meta tags & icons -->
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black">
-  <meta name="apple-mobile-web-app-title" content="ofra_store_app">
-  <link rel="apple-touch-icon" href="icons/Icon-192.png">
+  <meta name="apple-mobile-web-app-title" content="OFRA STORE">
+  <meta name="theme-color" content="#C6A15B">
+  <link id="ofra-apple-touch-icon" rel="apple-touch-icon" sizes="180x180" href="icons/Icon-192.png">
 
   <!-- Favicon -->
-  <link rel="icon" type="image/png" href="favicon.png"/>
+  <link id="ofra-favicon" rel="icon" type="image/png" sizes="32x32" href="favicon.png">
+  <link id="ofra-shortcut-icon" rel="shortcut icon" href="favicon.ico">
 
   <title>أوفرا ستور</title>
-  <link rel="manifest" href="manifest.json">
+  <link id="ofra-manifest" rel="manifest" href="manifest.json">
 </head>
 <body>
   <div id="store-start" dir="rtl" role="status"
@@ -59,6 +61,110 @@
     * https://docs.flutter.dev/platform-integration/web/initialization
   -->
   <script>
+    (() => {
+      let manifestRevision = 0;
+      let manifestObjectUrl;
+
+      function safeIconUrl(value) {
+        if (typeof value !== 'string' || !value.trim()) return null;
+        try {
+          const url = new URL(value.trim(), document.baseURI);
+          if (url.username || url.password) return null;
+          return url.protocol === 'https:' || url.origin === location.origin
+            ? url.href
+            : null;
+        } catch {
+          return null;
+        }
+      }
+
+      function loadIcon(url) {
+        return new Promise((resolve, reject) => {
+          const image = new Image();
+          image.crossOrigin = 'anonymous';
+          image.onload = () => resolve(image);
+          image.onerror = reject;
+          image.src = url;
+        });
+      }
+
+      function pngIcon(image, size, fillRatio) {
+        const canvas = document.createElement('canvas');
+        canvas.width = size;
+        canvas.height = size;
+        const context = canvas.getContext('2d');
+        if (!context) throw new Error('Canvas is unavailable');
+        context.fillStyle = '#FFFFFF';
+        context.fillRect(0, 0, size, size);
+        context.imageSmoothingEnabled = true;
+        context.imageSmoothingQuality = 'high';
+        const scale = Math.min(
+          size * fillRatio / image.naturalWidth,
+          size * fillRatio / image.naturalHeight,
+        );
+        const width = Math.round(image.naturalWidth * scale);
+        const height = Math.round(image.naturalHeight * scale);
+        context.drawImage(
+          image,
+          Math.round((size - width) / 2),
+          Math.round((size - height) / 2),
+          width,
+          height,
+        );
+        return canvas.toDataURL('image/png');
+      }
+
+      function setManifest(appIcon, icons) {
+        const base = new URL('./', document.baseURI).href;
+        const manifest = {
+          id: base,
+          name: 'OFRA STORE',
+          short_name: 'OFRA',
+          description: 'متجر أوفرا',
+          start_url: base,
+          scope: base,
+          display: 'standalone',
+          background_color: '#FFFFFF',
+          theme_color: '#C6A15B',
+          icons: icons || [
+            {src: appIcon, sizes: 'any', purpose: 'any'},
+          ],
+        };
+        const nextUrl = URL.createObjectURL(new Blob(
+          [JSON.stringify(manifest)],
+          {type: 'application/manifest+json'},
+        ));
+        document.getElementById('ofra-manifest').href = nextUrl;
+        if (manifestObjectUrl) {
+          setTimeout(() => URL.revokeObjectURL(manifestObjectUrl), 60000);
+        }
+        manifestObjectUrl = nextUrl;
+      }
+
+      window.ofraApplyStoreIcons = (faviconValue, appIconValue) => {
+        const favicon = safeIconUrl(faviconValue);
+        const appIcon = safeIconUrl(appIconValue);
+        if (favicon) {
+          document.getElementById('ofra-favicon').href = favicon;
+          document.getElementById('ofra-shortcut-icon').href = favicon;
+        }
+        if (!appIcon) return;
+        document.getElementById('ofra-apple-touch-icon').href = appIcon;
+        const revision = ++manifestRevision;
+        loadIcon(appIcon).then(image => {
+          if (revision !== manifestRevision) return;
+          setManifest(appIcon, [
+            {src: pngIcon(image, 192, 0.92), sizes: '192x192', type: 'image/png', purpose: 'any'},
+            {src: pngIcon(image, 512, 0.92), sizes: '512x512', type: 'image/png', purpose: 'any'},
+            {src: pngIcon(image, 512, 0.78), sizes: '512x512', type: 'image/png', purpose: 'maskable'},
+          ]);
+        }).catch(() => {
+          if (revision === manifestRevision) setManifest(appIcon);
+          console.warn('Could not generate the dynamic OFRA app-icon manifest.');
+        });
+      };
+    })();
+
     document.addEventListener('visibilitychange', () => {
       if (!document.hidden) window.dispatchEvent(new Event('ofra-resume'));
     });
