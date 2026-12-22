@@ -8,7 +8,13 @@ class OrderRepository {
 
   OrderRepository(this._dio);
 
-  Future<OrderResponseModel> createOrder(CreateOrderRequest request) async {
+  Future<OrderResponseModel> createOrder(
+    CreateOrderRequest request, {
+    String? accessToken,
+  }) async {
+    if ((accessToken != null) != (request.accountTicket != null)) {
+      throw const OrderFailure('تعذّر ربط الطلب بالحساب.');
+    }
     if (request.paymentMethod != 'cod' &&
         (request.receiptUrl ?? '').trim().isEmpty) {
       throw const OrderFailure('يرجى رفع إيصال الدفع أولاً.');
@@ -16,6 +22,12 @@ class OrderRepository {
     final response = await _dio.post(
       ApiConstants.ordersEndpoint,
       data: request.toJson(),
+      options: Options(
+        followRedirects: false,
+        headers: {
+          if (accessToken != null) 'Authorization': 'Bearer $accessToken',
+        },
+      ),
     );
 
     final rawData = response.data;
@@ -23,7 +35,7 @@ class OrderRepository {
       throw Exception('استجابة غير متوقعة من الخادم.');
     }
 
-    if (rawData['ok'] != true || rawData['persisted'] == false) {
+    if (rawData['ok'] != true || rawData['persisted'] != true) {
       throw OrderFailure(orderError(rawData, response.statusCode));
     }
     final order = OrderResponseModel.fromApiResponse(rawData);
@@ -41,10 +53,19 @@ class OrderFailure implements Exception {
   const OrderFailure(this.message);
 }
 
-String orderError(dynamic data, int? status) {
+String orderError(dynamic data, int? status, {bool noResponse = false}) {
+  if (noResponse) {
+    return 'تعذّر الاتصال بخدمة الطلبات. قد يكون الطلب وصل دون تأكيد؛ تحقق من حالة الطلب قبل إعادة المحاولة.';
+  }
   final message = (data is Map ? data['error'] ?? data['message'] : data)
       .toString()
       .toLowerCase();
+  if (status == 401 || message.contains('ticket')) {
+    return 'تعذّر تأكيد الحساب. سجّل الدخول مجددًا.';
+  }
+  if (message.contains('price') || message.contains('total')) {
+    return 'تغيّر السعر أو الشحن. حدّث المتجر وراجع السلة.';
+  }
   if (message.contains('receipt')) {
     return 'لم يقبل الخادم إيصال الدفع. اختر صورة واضحة وأعد المحاولة.';
   }

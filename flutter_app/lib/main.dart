@@ -20,7 +20,11 @@ Future<void> main() async {
   final entry = Uri.base;
   final callback =
       kIsWeb &&
-      const {'google', 'signup'}.contains(entry.queryParameters['ofra_auth']);
+      const {
+        'google',
+        'apple',
+        'signup',
+      }.contains(entry.queryParameters['ofra_auth']);
   if (callback) cleanAuthReturn(entry);
   final sdk = await Supabase.initialize(
     url: storeReadUrl,

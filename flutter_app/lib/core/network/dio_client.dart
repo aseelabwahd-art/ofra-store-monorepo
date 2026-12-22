@@ -35,7 +35,8 @@ class DioClient {
 
   // A failed optional product lookup must not block unrelated tables or checkout.
   static String _circuitKey(RequestOptions request) =>
-      request.extra['storeRead'] == true
+      request.extra['storeRead'] == true ||
+          request.uri.path == ApiConstants.ordersEndpoint
       ? '${request.uri.origin}${request.uri.path}'
       : request.uri.origin;
 

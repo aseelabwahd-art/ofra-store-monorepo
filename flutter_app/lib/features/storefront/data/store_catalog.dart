@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:math' as math;
 
 import 'storefront_repository.dart';
 
@@ -139,6 +140,138 @@ bool linked(StoreRow row, String id) =>
 
 // Reuse normalized fields across sections and child filters for one snapshot.
 class ProductIndex {
+  final _searchText = <StoreRow, String>{};
+  List<StoreRow>? _brands;
+  Map<String, String> _brandText = {};
+  static const _productNameFields = [
+    'name_ar',
+    'name_en',
+    'title_ar',
+    'title_en',
+    'name',
+    'title',
+  ];
+  static const _descriptionFields = [
+    'description_ar',
+    'short_description_ar',
+    'description_en',
+    'short_description_en',
+    'description',
+  ];
+  static const _usageFields = [
+    'usage',
+    'usage_ar',
+    'usage_en',
+    'how_to_use',
+    'how_to_use_ar',
+    'how_to_use_en',
+    'purpose',
+    'benefits',
+  ];
+  static const _commonWords = {
+    'a', 'an', 'and', 'for', 'from', 'in', 'is', 'of', 'on', 'the', 'to',
+    'مع', 'على', 'عن', 'الى', 'إلى', 'في', 'من', 'هذا', 'هذه', 'و',
+  };
+
+  static String _normalize(String value) =>
+      _key(value)
+          .replaceAll(RegExp('[أإآٱ]'), 'ا')
+          .replaceAll('ى', 'ي')
+          .replaceAll('ة', 'ه')
+          .replaceAll('-', ' ');
+
+  Set<String> _words(StoreRow row, Iterable<String> fields) => {
+    for (final field in fields)
+      if (row[field] != null)
+        ..._normalize(
+          row[field].toString().replaceAll(RegExp('<[^>]*>'), ' '),
+        ).split(RegExp(r'[^a-z0-9\u0600-\u06ff]+')).where(
+          (word) => word.length > 1 && !_commonWords.contains(word),
+        ),
+  };
+
+  int similarity(StoreRow product, StoreRow candidate) {
+    Set<String> shared(Iterable<String> fields) =>
+        _fields(product, fields).intersection(_fields(candidate, fields));
+    int wordOverlap(Iterable<String> fields, int limit) =>
+        math.min(
+          _words(product, fields).intersection(_words(candidate, fields)).length,
+          limit,
+        ).toInt();
+
+    final productBrand = _fields(product, ['brand_id', 'brand']);
+    final candidateBrand = _fields(candidate, ['brand_id', 'brand']);
+    final sameBrand =
+        productBrand.isNotEmpty && productBrand.intersection(candidateBrand).isNotEmpty;
+    final tagMatches = shared(_tagFields).length.clamp(0, 3).toInt();
+    final categoryMatches = shared(_categoryFields).isNotEmpty;
+    final sectionMatches = shared(_sectionFields).isNotEmpty;
+
+    return (sameBrand ? 4 : 0) +
+        (categoryMatches ? 5 : 0) +
+        tagMatches * 3 +
+        wordOverlap(_productNameFields, 3) +
+        wordOverlap(_descriptionFields, 4) +
+        wordOverlap(_usageFields, 4) * 2 +
+        (sectionMatches ? 1 : 0);
+  }
+
+  List<StoreRow> search(
+    List<StoreRow> rows,
+    List<StoreRow> brands,
+    String query,
+  ) {
+    final terms = _normalize(query)
+        .split(' ')
+        .where((s) => s.isNotEmpty)
+        .toList();
+    if (terms.isEmpty) return [];
+    if (!identical(brands, _brands)) {
+      _brands = brands;
+      _brandText = {
+        for (final brand in brands)
+          rowId(brand): _fields(brand, [
+            'name_ar',
+            'name_en',
+            'name',
+            'title_ar',
+            'title_en',
+            'slug',
+          ]).join(' '),
+      };
+      _searchText.clear();
+    }
+    return rows.where((row) {
+      if (row['is_active'] == false) return false;
+      final text = _searchText[row] ??= _normalize(
+        [
+          for (final key in [
+            'name_ar',
+            'name_en',
+            'title_ar',
+            'title_en',
+            'title',
+            'name',
+            'sku',
+            'description_ar',
+            'short_description_ar',
+            'description_en',
+            'short_description_en',
+            'description',
+            'brand_name',
+            'brand_name_ar',
+            'brand_name_en',
+            'badge_text',
+          ])
+            if (row[key] != null) row[key],
+          ..._fields(row, [..._tagFields, 'brand']),
+          _brandText[row['brand_id']?.toString()] ?? '',
+        ].join(' ').replaceAll(RegExp('<[^>]*>'), ' '),
+      );
+      return terms.every(text.contains);
+    }).toList();
+  }
+
   final _links = <StoreRow, Set<String>>{};
   final _sections = <StoreRow, Set<String>>{};
   final _identities = <StoreRow, Set<String>>{};
@@ -257,7 +390,7 @@ extension StoreCatalog on StorefrontBundle {
             (s) => _fields(s, ['id', 'slug']).contains(_key(value)),
           )
         : sectionChildren(row);
-    for (final sub in branches) {
+    for (final sub in {...branches, ...sectionChildren(row)}) {
       childrenIds.addAll(
         selectProducts(
           products,
@@ -305,7 +438,20 @@ extension StoreCatalog on StorefrontBundle {
       }
     }
     if (parentOf(row).isNotEmpty) tagKeys.retainAll(branchKeys);
+    final siblings = parentOf(row).isEmpty
+        ? <String>{}
+        : {
+            for (final sibling in sections)
+              if (parentOf(sibling) == parentOf(row) && rowId(sibling) != id)
+                _key(rowId(sibling)),
+          };
     final result = active.where((p) {
+      final descendant = childrenIds.contains(rowId(p));
+      if (!descendant &&
+          !assigned(p) &&
+          fields.sections(p).any(siblings.contains)) {
+        return false;
+      }
       final brand = p['brand_id']?.toString();
       final direct =
           assigned(p) ||
@@ -330,7 +476,8 @@ extension StoreCatalog on StorefrontBundle {
               childrenIds.contains(rowId(p)) ||
               (parentOf(row).isNotEmpty && matches(p, branchKeys)),
       };
-      return (direct || match) && (chip == null || matches(p, chipIds));
+      return (descendant || direct || match) &&
+          (chip == null || matches(p, chipIds));
     }).toList();
     num metric(StoreRow p) =>
         num.tryParse(

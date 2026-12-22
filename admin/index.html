@@ -1,4 +1,4 @@
-<!DOCTYPE html>
+﻿<!DOCTYPE html>
 <html lang="ar" dir="rtl">
 
 <head>
@@ -13,9 +13,21 @@
     <link rel="stylesheet" href="css/admin.css" />
     <link rel="stylesheet" href="css/staff.css" />
     <link rel="stylesheet" href="css/ofra-customization-patch.css" />
+<link rel="icon" type="image/x-icon" href="./favicon.ico?v=1" />
+<link rel="shortcut icon" href="./favicon.ico?v=1" />
 </head>
 
 <body>
+    <section id="accessGate" class="card" hidden>
+        <h2>OFRA STORE</h2>
+        <p id="accessMessage" role="status"></p>
+        <form id="staffAccept" hidden>
+            <label>رمز الدعوة<input name="code" dir="ltr" required maxlength="36" autocomplete="off"></label>
+            <button class="btn btn-gold">تفعيل العضوية</button>
+        </form>
+        <button class="btn btn-outline" type="button" onclick="loadAllData()">إعادة التحقق</button>
+        <button class="btn btn-outline" type="button" onclick="OfraAdminAuth.logout()">تسجيل الخروج</button>
+    </section>
     <header class="topbar">
         <div class="brand-title">OFRA STORE — لوحة التحكم المنفصلة</div>
         <div class="conn-bar">
@@ -44,7 +56,8 @@
                 الخصم</button>
             <button type="button" class="nav-btn" data-tab="orders" onclick="handleTabSelect('orders', this)">الطلبات
                 والإيصالات</button>
-            <button type="button" class="nav-btn" data-tab="users" onclick="handleTabSelect('users', this)">المستخدمون والصلاحيات</button>
+            <button type="button" class="nav-btn" data-tab="users" onclick="handleTabSelect('users', this)">المستخدمون
+                والصلاحيات</button>
             <button type="button" class="nav-btn" data-tab="customers"
                 onclick="handleTabSelect('customers', this)">العملاء والعناوين</button>
         </aside>
@@ -107,7 +120,8 @@
                                 placeholder="Poppins" /></div>
                     </div>
                     <div class="grid-2" style="margin-top:12px">
-                        <div><label>وصف المتجر (عربي)</label><textarea id="s_store_description_ar" oninput="renderFooterPreview()"></textarea></div>
+                        <div><label>وصف المتجر (عربي)</label><textarea id="s_store_description_ar"
+                                oninput="renderFooterPreview()"></textarea></div>
                         <div><label>وصف المتجر (إنجليزي)</label><textarea id="s_store_description_en"></textarea></div>
                     </div>
                 </div>
@@ -115,9 +129,19 @@
                 <div class="card">
                     <h3>حاوية البراندات في الرئيسية</h3>
                     <div class="grid-3">
-                        <div><label>إظهار الحاوية</label><select id="ofra_brand_visible"><option value="true">ظاهرة</option><option value="false">مخفية</option></select></div>
-                        <div><label>طريقة العرض</label><select id="ofra_brand_mode"><option value="horizontal">صف بالسحب</option><option value="grid">شبكة</option><option value="marquee">صف بتمرير تلقائي</option></select></div>
-                        <div><label>اتجاه الحركة التلقائية</label><select id="ofra_brand_direction"><option value="rtl">من اليمين إلى اليسار</option><option value="ltr">من اليسار إلى اليمين</option></select></div>
+                        <div><label>إظهار الحاوية</label><select id="ofra_brand_visible">
+                                <option value="true">ظاهرة</option>
+                                <option value="false">مخفية</option>
+                            </select></div>
+                        <div><label>طريقة العرض</label><select id="ofra_brand_mode">
+                                <option value="horizontal">صف بالسحب</option>
+                                <option value="grid">شبكة</option>
+                                <option value="marquee">صف بتمرير تلقائي</option>
+                            </select></div>
+                        <div><label>اتجاه الحركة التلقائية</label><select id="ofra_brand_direction">
+                                <option value="rtl">من اليمين إلى اليسار</option>
+                                <option value="ltr">من اليسار إلى اليمين</option>
+                            </select></div>
                         <div><label>نص العنوان</label><input id="ofra_brand_heading" placeholder="البراندات"></div>
                         <div><label>لون العنوان</label><input id="ofra_brand_title" placeholder="#111111"></div>
                         <div><label>خط العنوان</label><input id="ofra_brand_font" placeholder="Cairo"></div>
@@ -127,10 +151,21 @@
                 <div class="card">
                     <h3>حاوية فئات المنتجات في الرئيسية</h3>
                     <div class="grid-3">
-                        <div><label>إظهار الحاوية</label><select id="ofra_category_visible"><option value="true">ظاهرة</option><option value="false">مخفية</option></select></div>
-                        <div><label>طريقة العرض</label><select id="ofra_category_mode"><option value="horizontal">صف بالسحب</option><option value="grid">شبكة</option><option value="marquee">صف بتمرير تلقائي</option></select></div>
-                        <div><label>اتجاه الحركة التلقائية</label><select id="ofra_category_direction"><option value="rtl">من اليمين إلى اليسار</option><option value="ltr">من اليسار إلى اليمين</option></select></div>
-                        <div><label>نص العنوان</label><input id="ofra_category_heading" placeholder="فئات المنتجات"></div>
+                        <div><label>إظهار الحاوية</label><select id="ofra_category_visible">
+                                <option value="true">ظاهرة</option>
+                                <option value="false">مخفية</option>
+                            </select></div>
+                        <div><label>طريقة العرض</label><select id="ofra_category_mode">
+                                <option value="horizontal">صف بالسحب</option>
+                                <option value="grid">شبكة</option>
+                                <option value="marquee">صف بتمرير تلقائي</option>
+                            </select></div>
+                        <div><label>اتجاه الحركة التلقائية</label><select id="ofra_category_direction">
+                                <option value="rtl">من اليمين إلى اليسار</option>
+                                <option value="ltr">من اليسار إلى اليمين</option>
+                            </select></div>
+                        <div><label>نص العنوان</label><input id="ofra_category_heading" placeholder="فئات المنتجات">
+                        </div>
                         <div><label>لون العنوان</label><input id="ofra_category_title" placeholder="#111111"></div>
                         <div><label>خط العنوان</label><input id="ofra_category_font" placeholder="Cairo"></div>
                         <div><label>لون خلفية الحاوية</label><input id="ofra_category_bg" placeholder="#FFFFFF"></div>
@@ -155,7 +190,8 @@
                         <div><label>رابط الشريط الإعلاني</label><input id="s_announcement_link" /></div>
                         <div>
                             <label>مدة العبارة بالثواني (متوسط مدة مرور العبارة في التمرير الدائري)</label>
-                            <input id="s_announcement_interval_sec" type="number" min="1" max="86400" step="1" value="5" />
+                            <input id="s_announcement_interval_sec" type="number" min="1" max="86400" step="1"
+                                value="5" />
                         </div>
                         <div>
                             <label>طريقة عرض النصوص</label>
@@ -194,12 +230,14 @@
                         </div>
                         <div><label>رقم الحساب أو رقم المحفظة</label><input id="pa_account"
                                 placeholder="123456789 / 77xxxxxxx" /></div>
-                        <div><label>تسمية الحساب (اختياري)</label><input id="pa_label" placeholder="مثلاً حساب التحويل" /></div>
+                        <div><label>تسمية الحساب (اختياري)</label><input id="pa_label"
+                                placeholder="مثلاً حساب التحويل" /></div>
                         <div><label>العملة (اختياري)</label><input id="pa_currency" placeholder="YER" /></div>
                         <div><label>اسم المستفيد / ملاحظة (اختياري)</label><input id="pa_holder"
                                 placeholder="أوفرا ستور" /></div>
                     </div>
-                    <button type="button" class="btn btn-outline" onclick="addPaymentAccount()">+ إضافة بطاقة بنك / محفظة</button>
+                    <button type="button" class="btn btn-outline" onclick="addPaymentAccount()">+ إضافة بطاقة بنك /
+                        محفظة</button>
                     <p>يمكنك إضافة أرقام أخرى داخل كل بطاقة. اضغط حفظ الإعدادات لتطبيق التعديلات.</p>
                     <div id="paymentAccountsList" style="margin-top:12px"></div>
                 </div>
@@ -317,12 +355,12 @@
                             <div><label>خط شارات الخصم (Discount Font)</label><input id="s_ctrl_discount_font"
                                     placeholder="Cairo" /></div>
 
-                            <div><label>خلفية زر الاشتراك (Subscribe BG)</label><input id="s_ctrl_subscribe_bg" oninput="renderFooterPreview()"
-                                    placeholder="#111111" /></div>
-                            <div><label>نص زر الاشتراك (Subscribe Text)</label><input id="s_ctrl_subscribe_text" oninput="renderFooterPreview()"
-                                    placeholder="#FFFFFF" /></div>
-                            <div><label>خط زر الاشتراك (Subscribe Font)</label><input id="s_ctrl_subscribe_font" oninput="renderFooterPreview()"
-                                    placeholder="Cairo" /></div>
+                            <div><label>خلفية زر الاشتراك (Subscribe BG)</label><input id="s_ctrl_subscribe_bg"
+                                    oninput="renderFooterPreview()" placeholder="#111111" /></div>
+                            <div><label>نص زر الاشتراك (Subscribe Text)</label><input id="s_ctrl_subscribe_text"
+                                    oninput="renderFooterPreview()" placeholder="#FFFFFF" /></div>
+                            <div><label>خط زر الاشتراك (Subscribe Font)</label><input id="s_ctrl_subscribe_font"
+                                    oninput="renderFooterPreview()" placeholder="Cairo" /></div>
                         </div>
                     </div>
 
@@ -456,8 +494,10 @@
                                 <option value="url">رابط (url)</option>
                             </select>
                         </div>
-                        <div><label>قيمة الهدف (target_value)</label><input id="b_target_value" placeholder="معرّف أو slug أو رابط https://" /></div>
-                        <div><label for="b_link_url">رابط خارجي عند غياب الهدف</label><input type="url" dir="ltr" id="b_link_url" placeholder="https://" /></div>
+                        <div><label>قيمة الهدف (target_value)</label><input id="b_target_value"
+                                placeholder="معرّف أو slug أو رابط https://" /></div>
+                        <div><label for="b_link_url">رابط خارجي عند غياب الهدف</label><input type="url" dir="ltr"
+                                id="b_link_url" placeholder="https://" /></div>
                         <div><label>الترتيب (sort_order)</label><input id="b_sort_order" type="number" value="1" />
                         </div>
                         <div>
@@ -616,7 +656,8 @@
                         <div>
                             <label><input type="checkbox" id="hs_show_banner" checked> إظهار بانرات القسم</label>
                             <small>أضف الصور من تبويب البانرات واختر القسم عند تحديد موضع البانر.</small>
-                            <label><input type="checkbox" id="hs_show_brands" checked> إظهار شريط البراندات المرتبطة</label>
+                            <label><input type="checkbox" id="hs_show_brands" checked> إظهار شريط البراندات
+                                المرتبطة</label>
                             <label>طريقة عرض المنتجات</label>
                             <select id="hs_display_mode" onchange="syncSectionFormVisibility()">
                                 <option value="grid">شبكة (Grid)</option>
@@ -627,10 +668,14 @@
 
                         <fieldset style="grid-column:1/-1;border:1px solid #ddd;border-radius:12px;padding:16px">
                             <legend>ترتيب عناصر القسم وطريقة عرضها</legend>
-                            <p>حرّك المجموعات للأعلى أو للأسفل. تظهر المجموعات المرتبطة فقط. اختر المنتجات مباشرة من صفحة المنتجات أو استخدم الوسم والفلاتر أعلاه.</p>
+                            <p>حرّك المجموعات للأعلى أو للأسفل. تظهر المجموعات المرتبطة فقط. اختر المنتجات مباشرة من
+                                صفحة المنتجات أو استخدم الوسم والفلاتر أعلاه.</p>
                             <div id="hs_layout"></div>
                         </fieldset>
-                        <div><label>اتجاه التمرير</label><select id="hs_direction"><option value="rtl">من اليمين لليسار</option><option value="ltr">من اليسار لليمين</option></select></div>
+                        <div><label>اتجاه التمرير</label><select id="hs_direction">
+                                <option value="rtl">من اليمين لليسار</option>
+                                <option value="ltr">من اليسار لليمين</option>
+                            </select></div>
                         <div id="hs_speed_wrap" class="hidden">
                             <label>سرعة التمرير التلقائي (بالثواني)</label>
                             <input id="hs_marquee_speed" type="number" min="3" max="120" value="15" />
@@ -717,7 +762,7 @@
                         <div>
                             <label>ربط الفئة بقسم واجهة المتجر (اتركه فارغاً إذا لم تريد الربط)</label>
                             <label>وسم التصفية داخل القسم (اختياري)</label><input id="c_filter_tag">
-<select id="c_home_section_id">
+                            <select id="c_home_section_id">
                                 <option value="">-- بدون ربط بقسم --</option>
                             </select>
                         </div>
@@ -806,8 +851,11 @@
                         <div>
                             <label>شعار البراند الدائري (رابط أو ملف)</label>
                             <div class="media-input-row">
-                                <select id="br_fit" aria-label="ضبط الصورة داخل الدائرة"><option value="contain">احتواء الشعار</option><option value="cover">ملء الدائرة</option></select>
-<input id="br_logo_url" type="text" />
+                                <select id="br_fit" aria-label="ضبط الصورة داخل الدائرة">
+                                    <option value="contain">احتواء الشعار</option>
+                                    <option value="cover">ملء الدائرة</option>
+                                </select>
+                                <input id="br_logo_url" type="text" />
                                 <button type="button" class="file-pick-btn"
                                     onclick="pickMediaFile('br_logo_url', 'image/*')">📁 ملف</button>
                             </div>
@@ -821,6 +869,10 @@
                             </div>
                         </div>
                         <div><label>الترتيب</label><input id="br_sort_order" type="number" value="1" /></div>
+                        <div><label>لون خلفية الدائرة (للشعار الشفاف)</label><input id="br_bg_color"
+                                placeholder="#FFFFFF" /></div>
+                        <div><label>لون نص البراند</label><input id="br_title_color" placeholder="#111111" /></div>
+                        <div><label>خط عنوان البراند</label><input id="br_font_family" placeholder="Cairo" /></div>
                         <div><label>مميز؟</label><select id="br_is_featured">
                                 <option value="false">لا</option>
                                 <option value="true">نعم</option>
@@ -845,7 +897,10 @@
                         <form method="dialog"><button class="btn btn-outline" style="float:left">إغلاق</button></form>
                         <h3 id="brand-products-title"></h3>
                         <p>يمكنك ربط منتج غير مرتبط، أو فك ارتباط منتج دون حذفه من المتجر.</p>
-                        <select id="brand-products-scope"><option value="linked">منتجات البراند</option><option value="free">منتجات بلا براند</option></select>
+                        <select id="brand-products-scope">
+                            <option value="linked">منتجات البراند</option>
+                            <option value="free">منتجات بلا براند</option>
+                        </select>
                         <div id="brand-products-list" aria-live="polite" style="max-height:50vh;overflow:auto"></div>
                         <div class="row-actions">
                             <button type="button" id="brand-products-prev" class="btn btn-outline">السابق</button>
@@ -906,7 +961,7 @@
                         <div>
                             <label>ربط بأقسام الواجهة الرئيسية</label>
                             <label>وسوم المنتج مفصولة بفواصل</label><input id="p_tags" placeholder="دهنية، حساسة، جافة">
-<select id="p_home_sections" multiple style="min-height:66px"></select>
+                            <select id="p_home_sections" multiple style="min-height:66px"></select>
                         </div>
                         <div>
                             <label>مميز</label>
@@ -1096,33 +1151,18 @@
                         <button type="button" class="btn btn-outline" id="staffRefresh">تحديث</button>
                     </div>
                     <p id="staffMessage" role="status" aria-live="polite"></p>
-                    <div id="staffLogin" hidden>
-                        <h4>إضافة موظف وتحديد صلاحياته</h4>
-                        <p>ادخل بحساب المالك أو مدير الفريق، ثم أدخل بريد الموظف واختر الدور «مخصص» لتحديد صلاحيات الطلبات وإنشاء دعوة.</p>
-                        <button class="btn btn-gold" type="button" id="staffSignIn">تسجيل الدخول أو استعادة كلمة المرور</button>
-                    </div>
-                    <div id="staffJoin" hidden>
-                        <h4>للموظف المدعو فقط</h4>
-                        <p>سجّل الدخول بالبريد المدعو ثم أدخل رمز الدعوة. إذا لم يكن لديك حساب، أنشئه أولًا وأكّد بريدك.</p>
-                        <form id="staffRegister" class="staff-line">
-                            <label>البريد الإلكتروني<input name="email" type="email" dir="ltr" autocomplete="email" required maxlength="254"></label>
-                            <label>كلمة المرور (12 حرفًا على الأقل)<input name="password" type="password" dir="ltr" minlength="12" autocomplete="new-password" required></label>
-                            <button class="btn btn-outline">إنشاء حساب موظف جديد</button>
-                        </form>
-                        <form id="staffAccept" class="staff-line" hidden>
-                            <label>رمز الدعوة<input name="code" dir="ltr" required maxlength="36" autocomplete="off"></label>
-                            <button class="btn btn-gold">تفعيل العضوية</button>
-                        </form>
-                    </div>
                 </div>
                 <div class="card" id="staffManage" hidden>
                     <form id="staffEditor">
                         <h3 id="staffTitle">إضافة مستخدم</h3>
                         <div class="staff-line">
-                            <label>البريد الإلكتروني<input name="email" type="email" dir="ltr" required maxlength="254"></label>
+                            <label>البريد الإلكتروني<input name="email" type="email" dir="ltr" required
+                                    maxlength="254"></label>
                             <label>الدور<select name="role" required></select></label>
                         </div>
-                        <fieldset id="staffGrants"><legend>الصلاحيات الفعلية</legend></fieldset>
+                        <fieldset id="staffGrants">
+                            <legend>الصلاحيات الفعلية</legend>
+                        </fieldset>
                         <div class="staff-line">
                             <button class="btn btn-gold" id="staffSave">إنشاء دعوة</button>
                             <button type="button" class="btn btn-outline" id="staffCancel" hidden>إلغاء التعديل</button>
@@ -1134,10 +1174,20 @@
                         <button class="btn btn-outline" id="staffHide" type="button">إخفاء الرمز</button>
                     </div>
                     <h3>فريق المتجر</h3>
-                    <div class="table-wrap"><table>
-                        <thead><tr><th>البريد</th><th>الدور</th><th>الصلاحيات</th><th>الحالة</th><th>الإجراءات</th></tr></thead>
-                        <tbody id="staffRows"></tbody>
-                    </table></div>
+                    <div class="table-wrap">
+                        <table>
+                            <thead>
+                                <tr>
+                                    <th>البريد</th>
+                                    <th>الدور</th>
+                                    <th>الصلاحيات</th>
+                                    <th>الحالة</th>
+                                    <th>الإجراءات</th>
+                                </tr>
+                            </thead>
+                            <tbody id="staffRows"></tbody>
+                        </table>
+                    </div>
                 </div>
             </section>
             <section id="tab-orders" class="tab-panel hidden">
@@ -1151,8 +1201,10 @@
                             <label>اسم العميل<input name="name" required maxlength="100"></label>
                             <label>الهاتف<input name="phone" type="tel" required minlength="6" maxlength="25"></label>
                             <label>المنتج<input name="item" required maxlength="150"></label>
-                            <label>الكمية<input name="quantity" type="number" min="1" max="9999" value="1" required></label>
-                            <label>سعر الوحدة بالريال اليمني<input name="price" type="number" min="0.01" max="99999999.99" step="0.01" required></label>
+                            <label>الكمية<input name="quantity" type="number" min="1" max="9999" value="1"
+                                    required></label>
+                            <label>سعر الوحدة بالريال اليمني<input name="price" type="number" min="0.01"
+                                    max="99999999.99" step="0.01" required></label>
                             <button class="btn btn-gold">حفظ الطلب</button>
                         </form>
                     </details>
@@ -1203,7 +1255,8 @@
                 <strong>إيصال التحويل / السند المرفق</strong>
                 <button type="button" class="btn btn-outline" onclick="closeReceiptModal()">إغلاق ✕</button>
             </div>
-            <img id="receiptModalImg" src="" alt="إيصال الدفع"
+            <div id="receiptModalStatus" role="status" hidden style="padding:12px;color:#666"></div>
+            <img id="receiptModalImg" referrerpolicy="no-referrer" alt="إيصال الدفع"
                 style="max-width:100%;max-height:72vh;border-radius:10px;border:1px solid #e5e5e5" />
         </div>
     </div>
@@ -1256,6 +1309,7 @@
         }
 
         function handleTabSelect(tabName, btnEl) {
+            if (!window.OfraAccess?.canOpen(tabName)) return;
             if (typeof switchTab === 'function') {
                 switchTab(tabName, btnEl);
             } else {
@@ -1295,8 +1349,8 @@
                 order?.full_address || addrObj.full_address
             ].filter(Boolean).join(' - ') || (typeof order?.shipping_address === 'string' ? order.shipping_address : '-');
 
-            const receiptUrl = typeof safeUrl === 'function'
-                ? safeUrl(order?.payment_receipt_url || order?.receipt_url)
+            const receiptUrl = typeof receiptPath === 'function'
+                ? receiptPath(order?.payment_receipt_url || order?.receipt_url)
                 : '';
 
             const items = Array.isArray(order?.items) ? order.items : [];
@@ -1359,65 +1413,45 @@
             document.addEventListener('DOMContentLoaded', loadAllData, { once: true });
         }
 
-        (function subscribeNewOrdersAlert() {
-            if (!activeSbUrl || !activeSbKey || typeof window.supabase === 'undefined') return;
-            const client = window.supabase.createClient(activeSbUrl, activeSbKey);
-            client
-                .channel('admin-orders-realtime')
-                .on(
-                    'postgres_changes',
-                    { event: 'INSERT', schema: 'public', table: 'orders' },
-                    async (payload) => {
-                        if (!window.OfraAccess?.can('orders.read') || !await loadOrders()) return;
-                        try {
-                            const ctx = new (window.AudioContext || window.webkitAudioContext)();
-                            const osc = ctx.createOscillator();
-                            const gain = ctx.createGain();
-                            osc.type = 'triangle';
-                            osc.frequency.setValueAtTime(880, ctx.currentTime);
-                            gain.gain.setValueAtTime(0.2, ctx.currentTime);
-                            osc.connect(gain);
-                            gain.connect(ctx.destination);
-                            osc.start();
-                            osc.stop(ctx.currentTime + 0.35);
-                        } catch (_) { }
-                        if ('Notification' in window && Notification.permission === 'granted') {
-                            new Notification('طلب جديد في أوفرا ستور', {
-                                body: `رقم الطلب: ${payload.new?.order_number || ''}`,
-                            });
-                        }
-                        if (typeof showToast === 'function') {
-                            showToast(`وصل طلب جديد: ${payload.new?.order_number || ''}`);
-                        }
-                    }
-                )
-                .subscribe();
+        // Public broadcast contains no order data. Alert polling handles new IDs.
+        (function subscribeOrderRefresh() {
+            if (!activeSbUrl || !activeSbKey || !window.supabase?.createClient) return;
+            const client = window.supabase.createClient(activeSbUrl, activeSbKey, {
+                auth: {persistSession:false, autoRefreshToken:false, detectSessionInUrl:false},
+            });
+            client.channel('ofra-order-updates').on('broadcast', {event:'changed'}, () => {
+                if (window.OfraAccess?.can('orders.read') && window.__OFRA_ACTIVE_STD_TAB__ === 'orders') {
+                    loadOrders();
+                }
+            }).subscribe();
         })();
     </script>
     <script src="js/sections-categories-fix.js"></script>
     <script defer src="js/ofra-customization-patch.js"></script>
-<script>
-    function openStoreTab() {
-        const match = /^#(?:sec|tab)-(categories|brands|sections|home_sections)$/.exec(location.hash);
-        if (!match) return;
-        const tab = match[1] === 'home_sections' ? 'sections' : match[1];
-        if (typeof restoreNormalAdminSectionOnOtherNavClick === 'function') {
-            restoreNormalAdminSectionOnOtherNavClick(tab);
+    <script>
+        function openStoreTab() {
+            const match = /^#(?:sec|tab)-(categories|brands|sections|home_sections)$/.exec(location.hash);
+            if (!match) return;
+            const tab = match[1] === 'home_sections' ? 'sections' : match[1];
+            if (!window.OfraAccess?.canOpen(tab)) return;
+            if (typeof restoreNormalAdminSectionOnOtherNavClick === 'function') {
+                restoreNormalAdminSectionOnOtherNavClick(tab);
+            }
+            handleTabSelect(tab, document.querySelector('[data-tab="' + tab + '"]'));
         }
-        handleTabSelect(tab, document.querySelector('[data-tab="' + tab + '"]'));
-    }
-    for (const [kind, tab] of [['category','categories'],['brand','brands']]) {
-        const card = document.getElementById('ofra_' + kind + '_mode').closest('.card');
-        const button = document.createElement('button');
-        button.className = 'btn btn-gold';
-        button.textContent = 'حفظ إعدادات الحاوية';
-        button.onclick = () => saveContainer(kind, button);
-        card.append(button);
-        document.getElementById('tab-' + tab).prepend(card);
-    }
-    window.addEventListener('hashchange',openStoreTab);
-    window.addEventListener('DOMContentLoaded',openStoreTab);
-</script>
+        for (const [kind, tab] of [['category', 'categories'], ['brand', 'brands']]) {
+            const card = document.getElementById('ofra_' + kind + '_mode').closest('.card');
+            const button = document.createElement('button');
+            button.className = 'btn btn-gold';
+            button.textContent = 'حفظ إعدادات الحاوية';
+            button.onclick = () => saveContainer(kind, button);
+            card.dataset.ownerOnly = 'true';
+            card.append(button);
+            document.getElementById('tab-' + tab).prepend(card);
+        }
+        window.addEventListener('hashchange', openStoreTab);
+        window.addEventListener('DOMContentLoaded', openStoreTab);
+    </script>
 </body>
 
 </html>

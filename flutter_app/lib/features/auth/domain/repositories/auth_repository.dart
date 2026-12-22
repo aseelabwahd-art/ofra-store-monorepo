@@ -13,6 +13,7 @@ abstract class AuthRepository {
   Future<void> updatePassword(String password);
   void cancelRecovery();
   Future<void> signInWithGoogle();
+  Future<void> signInWithApple();
   Future<String> accountToken();
   Stream<AuthUser?> get sessionChanges;
   Future<void> sendOtp({

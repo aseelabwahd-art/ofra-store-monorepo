@@ -93,3 +93,4 @@ _archive/
 _backups/
 
 /.work/
+/supabase/.temp/

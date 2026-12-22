@@ -1,4 +1,5 @@
 function switchTab(tabName, btnEl) {
+    if (!window.OfraAccess?.canOpen(tabName)) return;
     window.__OFRA_ACTIVE_STD_TAB__ = tabName || null;
 
     if (typeof restoreNormalAdminSectionOnOtherNavClick === 'function') {

@@ -1,15 +1,4 @@
-/* OFRA admin auth (optional, non-blocking).
- *
- * Why: the admin panel talks to Supabase with the public (publishable) key only.
- * After supabase/02_rls_admin_hardening.sql is applied, writes are allowed only for an
- * authenticated admin user, so the panel must send that user's access token instead.
- *
- * How: it wraps window.fetch. Requests to SB_URL that carry the default
- * "Authorization: Bearer <SB_KEY>" get the admin access token instead. Everything else is untouched.
- * It never blocks the page: if nobody is logged in the panel behaves exactly as before.
- *
- * Load order: after js/config.js (needs SB_URL / SB_KEY) and before the other admin scripts.
- */
+// Auth establishes identity. Verified staff permissions come from Supabase RPCs and RLS.
 (function () {
   'use strict';
   if (typeof window === 'undefined' || window.__OFRA_ADMIN_AUTH__) return;
@@ -19,7 +8,7 @@
   var nativeFetch = window.fetch.bind(window);
   var session = readSession();
   if (session && session.project && session.project !== base()) session = null;
-  if (session && !session.project) writeSession(Object.assign({}, session, {project: base()}));
+  if (session && !session.project) session = null;
   var refreshing = null;
   var lastWarnAt = 0;
 
@@ -33,18 +22,20 @@
     try { return JSON.parse(sessionStorage.getItem(STORE_KEY) || 'null'); } catch (_) { return null; }
   }
   function writeSession(s) {
-    var changed = !s || !session || s.email !== session.email;
+    var changed = !s || !session || s.id !== session.id || s.email !== session.email;
     session = s || null;
     try {
       if (session) sessionStorage.setItem(STORE_KEY, JSON.stringify(session));
       else sessionStorage.removeItem(STORE_KEY);
     } catch (_) { }
     if (changed) window.OfraAccess?.reset();
+    if (!session && typeof document !== 'undefined') openDialog();
   }
   function toSession(data, fallbackEmail) {
     var exp = data.expires_at || Math.floor(Date.now() / 1000) + Number(data.expires_in || 3600);
     return {
       project: base(),
+      id: data.user?.id,
       access_token: data.access_token,
       refresh_token: data.refresh_token,
       expires_at: exp,
@@ -63,7 +54,7 @@
     signup_disabled: 'التسجيل مغلق. اطلب من مسؤول المشروع إنشاء الحساب في Supabase Auth.',
     email_provider_disabled: 'تسجيل الدخول بالبريد معطّل في إعدادات المشروع.',
     weak_password: 'كلمة المرور لا تطابق سياسة المشروع. اختر كلمة أقوى.',
-    otp_expired: 'انتهت صلاحية الرابط. اطلب رسالة جديدة.',
+    otp_expired: 'الرمز أو الرابط غير صالح أو انتهت صلاحيته. اطلب رسالة جديدة.',
     same_password: 'اختر كلمة مرور مختلفة عن السابقة.',
     email_address_invalid: 'تحقق من عنوان البريد الإلكتروني.',
   };
@@ -98,6 +89,13 @@
     return data;
   }
 
+  function finishLogin(data) {
+    if (!data.access_token || !data.user?.id) throw new Error('لم تصل جلسة صالحة.');
+    writeSession(toSession(data));
+    paint();
+    if (typeof loadAllData === 'function') loadAllData();
+  }
+
   async function refresh() {
     if (!session || !session.refresh_token) { writeSession(null); paint(); return null; }
     if (!refreshing) {
@@ -120,8 +118,7 @@
     var project = base();
     var data = await authCall('password', { email: String(email || '').trim(), password: String(password || '') });
     if (project !== base()) throw new Error('تغيّر اتصال المتجر، أعد تسجيل الدخول');
-    writeSession(toSession(data, email));
-    paint();
+    finishLogin(data);
     return session;
   }
 
@@ -175,17 +172,19 @@
     if (typeof document === 'undefined') return;
     var btn = document.getElementById('ofraAuthBadge');
     if (!btn) return;
-    btn.textContent = session ? '👤 ' + (session.email || 'مدير') + ' — خروج' : '🔒 دخول المدير';
-    btn.title = session ? 'تسجيل الخروج' : 'سجّل الدخول ليُسمح بالتعديل بعد تفعيل سياسات RLS';
+    btn.textContent = session ? '👤 ' + (session.email || 'الحساب') + ' — خروج' : '🔒 دخول الفريق';
+    btn.title = session ? 'تسجيل الخروج' : 'تسجيل الدخول بحساب الفريق';
   }
 
-  function openDialog(address = '', recoveryToken = '') {
+  function openDialog(address = '', recoveryToken = '', message = '') {
     if (document.getElementById('ofraAuthDialog')) return;
     var wrap = document.createElement('div');
     wrap.id = 'ofraAuthDialog';
+    wrap.setAttribute('role','dialog');
+    wrap.setAttribute('aria-modal','true');
     wrap.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:99999;display:flex;align-items:center;justify-content:center;direction:rtl';
     var box = document.createElement('div');
-    box.style.cssText = 'background:#fff;color:#111;border-radius:12px;padding:18px;width:min(92vw,360px);font-family:inherit';
+    box.style.cssText = 'background:#fff;color:#111;border-radius:12px;padding:18px;width:min(92vw,360px);font-family:inherit;max-height:90vh;overflow:auto;box-sizing:border-box';
     var title = document.createElement('div');
     title.textContent = recoveryToken ? 'تعيين كلمة مرور جديدة' : 'دخول المالك أو الموظف';
     title.style.cssText = 'font-weight:800;margin-bottom:10px';
@@ -197,10 +196,12 @@
     if (recoveryToken) { pass.autocomplete = 'new-password'; pass.placeholder = 'كلمة المرور الجديدة'; }
     [email, pass].forEach(function (i) { i.style.cssText = 'width:100%;margin-bottom:8px;padding:8px;border:1px solid #ccc;border-radius:8px;box-sizing:border-box'; });
     var err = document.createElement('div');
+    err.textContent = message;
     err.style.cssText = 'color:#b83232;font-size:12px;min-height:16px;margin-bottom:6px';
     var ok = document.createElement('button');
     ok.type = 'button'; ok.className = 'btn'; ok.textContent = 'دخول';
     var cancel = document.createElement('button');
+    cancel.hidden = !recoveryToken;
     cancel.type = 'button'; cancel.className = 'btn btn-outline'; cancel.textContent = 'إلغاء';
     cancel.style.marginInlineStart = '8px';
     const forgot = document.createElement('button');
@@ -237,7 +238,6 @@
         await login(email.value, pass.value);
         close();
         if (typeof showToast === 'function') showToast('تم تسجيل الدخول');
-        if (typeof loadAllData === 'function') loadAllData();
       } catch (e) {
         err.textContent = e.message || 'فشل تسجيل الدخول';
         ok.disabled = false;
@@ -245,8 +245,7 @@
     }
     ok.addEventListener('click', submit);
     pass.addEventListener('keydown', function (e) { if (e.key === 'Enter') submit(); });
-    cancel.addEventListener('click', close);
-    wrap.addEventListener('click', function (e) { if (e.target === wrap) close(); });
+    cancel.addEventListener('click', () => { close(); openDialog(); });
     [title, email, pass, err, ok, cancel, forgot].forEach(function (n) { box.appendChild(n); });
     wrap.appendChild(box);
     document.body.appendChild(wrap);
@@ -268,22 +267,16 @@
     if (fragment.get('type') === 'recovery' && fragment.get('access_token')) {
       history.replaceState(null, '', location.pathname + location.search);
       openDialog('', fragment.get('access_token'));
-    }
+    } else if (!session) openDialog();
     paint();
   }
 
   window.OfraAdminAuth = {
-    register: async function (email, password) {
-      const data = await authRequest('signup', {email: email.trim(), password});
-      if (data.access_token) {
-        writeSession(toSession(data, email));
-        paint();
-        return true;
-      }
-      return false;
-    },
     openDialog: () => openDialog(),
-    resetProject: function () { writeSession(null); paint(); },
+    resetProject: function () {
+      writeSession(null);
+      paint();
+    },
     login: login,
     logout: logout,
     isLoggedIn: function () { return !!session; },

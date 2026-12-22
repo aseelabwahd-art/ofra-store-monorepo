@@ -22,3 +22,16 @@
 #orderCreator summary { cursor: pointer; font-weight: 700; }
 #staffMessage, #orderMessage { overflow-wrap: anywhere; }
 #staffRows button { margin: 3px; }
+
+/* Closed before scripts run, including when the permission lookup fails. */
+body:not([data-staff]) > :not(#ofraAuthDialog):not(#accessGate),
+#accessGate[hidden], #staffAccept[hidden], .nav-btn[hidden], .tab-panel[hidden],
+body:not([data-staff="owner"]) :is(.conn-bar,[data-ofra-custom-nav],[data-owner-only],#sec-header-icons,#sec-exchange-rates,#header-icons-customizer),
+body:not([data-staff="owner"]):not([data-staff="manager"]) :is(#tab-users,[data-tab="users"]) {
+    display: none !important;
+}
+#accessGate { max-width: 420px; margin: 12vh auto; padding: 24px; }
+#accessGate form { margin-bottom: 16px; }
+#ofraAuthDialog { background: #f6f3ef !important; }
+#ofraAuthDialog > div { box-shadow: 0 12px 42px #4935171a; }
+#ofraAuthDialog [hidden] { display: none !important; }

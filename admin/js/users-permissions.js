@@ -15,7 +15,45 @@
     const loginMessage = 'سجّل الدخول من أعلى اللوحة للمتابعة.';
     let generation = 0, identity = null, expires = 0, pending = null;
     let editing = null, busy = false, viewVersion = 0;
-    const can = name => loggedIn() && !!identity?.permissions.includes(name);
+    const manages = () => ['owner','manager'].includes(identity?.role);
+    const can = name => loggedIn() && !!identity?.permissions.includes(name) &&
+        (name !== 'users.manage' || manages());
+    function canOpen(tab) {
+        if (!can('orders.read')) return false;
+        if (tab === 'orders') return true;
+        if (tab === 'users') return can('users.manage');
+        if (tab === 'settings') return identity.role === 'owner';
+        return manages() && ['products','categories','brands','banners','sections','coupons','customers'].includes(tab);
+    }
+
+    function applyAccess() {
+        const active = canOpen('orders');
+        if (active) document.body.dataset.staff = identity.role;
+        else delete document.body.dataset.staff;
+        el('accessGate').hidden = active || !loggedIn();
+        el('staffAccept').hidden = !loggedIn() || !identity || !!identity.role;
+        el('accessMessage').textContent = identity
+            ? 'الحساب غير مرتبط بفريق المتجر. أدخل رمز الدعوة أو تواصل مع المالك.'
+            : 'تعذّر التحقق من عضوية الفريق. أعد المحاولة.';
+        document.querySelectorAll('.nav-btn[data-tab]').forEach(button => {
+            button.hidden = !canOpen(button.dataset.tab);
+        });
+        document.querySelectorAll('.tab-panel').forEach(panel => {
+            panel.hidden = !canOpen(panel.id.slice(4));
+        });
+        if (!canOpen('customers')) el('customersTable').replaceChildren();
+        if (!canOpen('users')) clearStaff();
+        if (!active) window.clearStaffOrders?.();
+        if (!can('orders.create')) el('orderCreator').hidden = true;
+        const tab = window.__OFRA_ACTIVE_STD_TAB__;
+        if (active && tab && !canOpen(tab)) window.handleTabSelect('orders',document.querySelector('[data-tab="orders"]'));
+    }
+
+    async function enter() {
+        if (!loggedIn()) return false;
+        try { await permissions(true); return canOpen('orders'); }
+        catch { return false; }
+    }
 
     function hideCode() {
         el('staffCode').value = '';
@@ -37,14 +75,9 @@
         expires = 0;
         clearStaff();
         el('staffAccept').reset();
-        el('staffRegister').reset();
-        el('staffLogin').hidden = loggedIn();
-        el('staffJoin').hidden = loggedIn();
-        el('staffRegister').hidden = loggedIn();
-        el('staffAccept').hidden = !loggedIn();
-        message(loggedIn() ? 'جارٍ التحقق من الصلاحيات…' : loginMessage);
-        window.clearStaffOrders?.();
-        if (loggedIn() && (window.__OFRA_ACTIVE_STD_TAB__ === 'users' || !el('tab-users').classList.contains('hidden'))) loadUsers();
+        window.__OFRA_ACTIVE_STD_TAB__ = null;
+        applyAccess();
+        message('');
     }
 
     async function rpc(name, args = {}) {
@@ -65,8 +98,7 @@
             };
             if ([401,403].includes(error.status) || error.code === '42501') {
                 identity = null;
-                clearStaff();
-                window.clearStaffOrders?.();
+                applyAccess();
             }
             throw new Error(messages[error.code] || (error.status === 401 ? loginMessage :
                 'تعذر الاتصال بخدمة الصلاحيات. تحقق من الاتصال وأعد المحاولة.'));
@@ -80,16 +112,22 @@
         const start = generation;
         const request = rpc('ofra_my_permissions').then(result => {
             if (start !== generation || !Array.isArray(result?.permissions)) throw new Error('تعذر التحقق من الصلاحيات.');
+            const previous = identity;
             identity = result;
+            if (previous && (previous.role !== result.role ||
+                JSON.stringify(previous.permissions) !== JSON.stringify(result.permissions))) {
+                window.clearStaffOrders?.();
+                if (can('orders.read') && window.__OFRA_ACTIVE_STD_TAB__ === 'orders') {
+                    setTimeout(() => window.loadOrders?.(), 0);
+                }
+            }
             expires = Date.now() + 15000;
-            if (!can('users.manage')) clearStaff();
-            if (!can('orders.read')) window.clearStaffOrders?.();
+            applyAccess();
             return identity;
         }).catch(error => {
             if (start === generation) {
                 identity = null;
-                clearStaff();
-                window.clearStaffOrders?.();
+                applyAccess();
             }
             throw error;
         }).finally(() => { if (pending === request) pending = null; });
@@ -169,21 +207,14 @@
     async function loadUsers(success = '') {
         const version = ++viewVersion;
         if (!loggedIn()) { reset(); return; }
-        el('staffLogin').hidden = true;
+        if (!canOpen('users')) return;
         message('جارٍ تحميل الصلاحيات…');
         try {
-            const me = await permissions(true);
+            await permissions(true);
             if (version !== viewVersion) return;
-            el('staffJoin').hidden = !!me.role;
-            el('staffRegister').hidden = true;
-            el('staffAccept').hidden = !!me.role;
-            if (!can('users.manage')) {
-                message(me.role ? 'دورك الحالي — ' + roles[me.role] + '. إدارة الفريق متاحة للمالك والمدير.' :
-                    'هذا الحساب غير مرتبط بالفريق. أدخل رمز الدعوة، أو راجع إعداد المالك في ملف SQL رقم 12.');
-                return;
-            }
+            if (!canOpen('users')) return;
             const rows = await rpc('ofra_staff_list');
-            if (version !== viewVersion) return;
+            if (version !== viewVersion || !canOpen('users')) return;
             if (!Array.isArray(rows)) throw new Error('تعذر قراءة قائمة المستخدمين.');
             renderRows(rows);
             edit();
@@ -228,28 +259,18 @@
     field('role').onchange = () => renderGrants();
     el('staffCancel').onclick = () => edit();
     el('staffHide').onclick = hideCode;
-    el('staffSignIn').onclick = () => window.OfraAdminAuth.openDialog();
     el('staffRefresh').onclick = () => loadUsers();
-    el('staffAccept').onsubmit = event => {
+    el('staffAccept').onsubmit = async event => {
         event.preventDefault();
         const form = event.currentTarget;
-        run(async () => {
+        if (!loggedIn() || !identity || identity.role || busy) return;
+        busy = true;
+        try {
             await rpc('ofra_staff_accept', {invite_code:form.elements.namedItem('code').value.trim()});
             form.reset();
-            await loadUsers();
-            if (can('orders.read')) await window.loadOrders();
-        });
+            await window.loadAllData();
+        } catch (error) { el('accessMessage').textContent = error.message; }
+        finally { busy = false; }
     };
-    el('staffRegister').onsubmit = event => {
-        event.preventDefault();
-        const form = event.currentTarget;
-        run(async () => {
-            try {
-                const active = await window.OfraAdminAuth.register(form.elements.namedItem('email').value, form.elements.namedItem('password').value);
-                if (active) await loadUsers();
-                else message('راجع بريدك للتأكيد. إذا كان لديك حساب بالفعل، سجّل الدخول أو استعد كلمة المرور.');
-            } finally { form.elements.namedItem('password').value = ''; }
-        });
-    };
-    window.OfraAccess = {reset, can, require:requirePermission, rpc, loadUsers};
+    window.OfraAccess = {reset, can, canOpen, enter, require:requirePermission, rpc, loadUsers};
 })();

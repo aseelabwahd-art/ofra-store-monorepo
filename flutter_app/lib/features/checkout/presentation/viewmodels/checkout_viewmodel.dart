@@ -26,7 +26,6 @@ final orderSubmitServiceProvider = Provider<OfraOrderSubmitService?>((ref) {
   return OfraOrderSubmitService(
     supabaseUrl: storeReadUrl.trim(),
     anonKey: storeReadKey.trim(),
-    bucket: 'store-media',
   );
 });
 
@@ -113,7 +112,9 @@ class CheckoutViewModel extends Notifier<CheckoutState> {
     final revision = ++_revision;
     if (user == null || user.isGuest) return draft;
     final verified = user.phone?.trim() ?? '';
-    if (verified.isNotEmpty) unawaited(_loadAddress(revision));
+    if (verified.isNotEmpty || user.id != null) {
+      unawaited(_loadAddress(revision));
+    }
     return draft.copyWith(
       customerName: _edited.contains('name') ? null : user.name?.trim(),
       phone: _edited.contains('phone')
@@ -211,6 +212,14 @@ class CheckoutViewModel extends Notifier<CheckoutState> {
   }
 
   void setReceiptImage({required Uint8List bytes, required String fileName}) {
+    if (OfraOrderSubmitService.receiptMime(bytes, _extension(fileName)) ==
+        null) {
+      state = state.copyWith(
+        clearReceipt: true,
+        errorMessage: OfraOrderSubmitService.invalidImage,
+      );
+      return;
+    }
     state = state.copyWith(
       receiptBytes: bytes,
       receiptFileName: fileName,
@@ -254,24 +263,8 @@ class CheckoutViewModel extends Notifier<CheckoutState> {
     state = state.copyWith(paymentMethod: method, clearError: true);
   }
 
-  String _detectExtension(String? fileName) {
-    final lower = (fileName ?? '').toLowerCase().trim();
-    if (lower.endsWith('.png')) return 'png';
-    if (lower.endsWith('.webp')) return 'webp';
-    if (lower.endsWith('.jpeg')) return 'jpeg';
-    return 'jpg';
-  }
-
-  String _detectMime(String ext) {
-    switch (ext) {
-      case 'png':
-        return 'image/png';
-      case 'webp':
-        return 'image/webp';
-      default:
-        return 'image/jpeg';
-    }
-  }
+  String _extension(String name) =>
+      name.contains('.') ? name.split('.').last.toLowerCase() : '';
 
   Future<bool> submitOrder() async {
     if (state.isSubmitting) return false;
@@ -288,11 +281,15 @@ class CheckoutViewModel extends Notifier<CheckoutState> {
       return false;
     }
 
-    if (state.phone.trim().length < 6) {
+    if (!RegExp(r'^[+]?[0-9]{7,15}$').hasMatch(state.phone.trim())) {
       state = state.copyWith(errorMessage: 'يرجى إدخال رقم هاتف صحيح.');
       return false;
     }
 
+    if (state.addressDetails.trim().isEmpty) {
+      state = state.copyWith(errorMessage: 'أدخل عنوان التوصيل.');
+      return false;
+    }
     if (state.paymentMethod == 'cod' && !state.isCodAllowed) {
       state = state.copyWith(
         errorMessage: 'الدفع عند الاستلام متاح فقط في صنعاء وأمانة العاصمة.',
@@ -314,25 +311,29 @@ class CheckoutViewModel extends Notifier<CheckoutState> {
       clearSubmitted: true,
     );
 
+    var orderSubmissionStarted = false;
     try {
       final draft = state;
+      final customer = ref.read(authViewModelProvider).user;
       String? uploadedReceiptUrl;
       if (draft.paymentMethod != 'cod') {
         uploadedReceiptUrl = draft.receiptUrl.trim();
         if (uploadedReceiptUrl.isEmpty) {
           final uploader = ref.read(orderSubmitServiceProvider);
-          final ext = _detectExtension(draft.receiptFileName);
+          final ext = _extension(draft.receiptFileName ?? '');
           try {
             uploadedReceiptUrl = await uploader?.uploadReceiptBytes(
               bytes: draft.receiptBytes!,
               fileExtension: ext,
-              mimeType: _detectMime(ext),
+              mimeType: OfraOrderSubmitService.receiptMime(
+                draft.receiptBytes!,
+                ext,
+              )!,
             );
           } catch (_) {
             uploadedReceiptUrl = null;
           }
-          final uri = Uri.tryParse(uploadedReceiptUrl ?? '');
-          if (uri == null || uri.scheme != 'https' || uri.host.isEmpty) {
+          if (uploader?.isReceiptReference(uploadedReceiptUrl) != true) {
             state = state.copyWith(
               isSubmitting: false,
               errorMessage: 'تعذّر رفع صورة الإيصال. لم يُرسل الطلب، يرجى إعادة المحاولة.',
@@ -351,7 +352,23 @@ class CheckoutViewModel extends Notifier<CheckoutState> {
         }
       }
 
+      if (!ref.mounted || !state.isSubmitting) return false;
+      final token = customer != null && !customer.isGuest
+          ? await ref.read(authRepositoryProvider).accountToken()
+          : null;
+      if (!ref.mounted || !state.isSubmitting) return false;
+      final ticket = token == null
+          ? null
+          : await checkoutTicket(ref.read(dioProvider), token);
+      if (!ref.mounted || !state.isSubmitting) return false;
+      if (ref.read(authViewModelProvider).user?.id != customer?.id) {
+        throw const OrderFailure(
+          'تغيّر الحساب. راجع بيانات الطلب وأعد المحاولة.',
+        );
+      }
       final req = CreateOrderRequest(
+        accountTicket: ticket,
+        customerEmail: customer?.isGuest == false ? customer?.email : null,
         customerName: draft.customerName,
         phone: draft.phone,
         governorate: draft.governorate,
@@ -374,17 +391,25 @@ class CheckoutViewModel extends Notifier<CheckoutState> {
             .toList(),
       );
 
-      final created = await _repository.createOrder(req);
+      orderSubmissionStarted = true;
+      final created = await _repository.createOrder(req, accessToken: token);
+      if (!ref.mounted || !state.isSubmitting) return false;
       ref.read(cartProvider.notifier).clear();
       state = state.copyWith(isSubmitting: false, submittedOrder: created);
       return true;
     } on DioException catch (e) {
+      if (!ref.mounted || !state.isSubmitting) return false;
       state = state.copyWith(
         isSubmitting: false,
-        errorMessage: orderError(e.response?.data, e.response?.statusCode),
+        errorMessage: orderError(
+          e.response?.data,
+          e.response?.statusCode,
+          noResponse: orderSubmissionStarted && e.response == null,
+        ),
       );
       return false;
     } catch (e) {
+      if (!ref.mounted || !state.isSubmitting) return false;
       state = state.copyWith(
         isSubmitting: false,
         errorMessage: e is OrderFailure

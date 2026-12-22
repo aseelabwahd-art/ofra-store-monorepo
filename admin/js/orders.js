@@ -24,77 +24,123 @@ function escapeHtmlSafe(val) {
         .replace(/'/g, '&#39;');
 }
 
-function getSafeReceiptUrlLocal(url) {
-    return safeUrl(url);
+// Treat stored URLs as identifiers only. Never load the public URL.
+function receiptPath(value) {
+    const base = SB_URL.replace(/\/+$/, '');
+    const raw = String(value ?? '').trim();
+    const prefixes = [
+        base + '/storage/v1/object/authenticated/payment-receipts/',
+        base + '/storage/v1/object/public/store-media/',
+    ];
+    const prefix = prefixes.find(p => raw.startsWith(p));
+    const path = prefix ? raw.slice(prefix.length) : raw;
+    return /^receipts\/[A-Za-z0-9_-]{1,128}\.(?:jpe?g|png|webp)$/.test(path) ? path : '';
 }
 
-function openReceiptModal(url) {
+let receiptVersion = 0;
+
+async function openReceiptModal(value) {
     if (!window.OfraAccess?.can('orders.read')) return;
-    const cleanUrl = getSafeReceiptUrlLocal(url);
+    const path = receiptPath(value);
     const modal = document.getElementById('receiptModal');
     const img = document.getElementById('receiptModalImg');
-    if (!cleanUrl) {
-        if (typeof showToast === 'function') showToast('لا يوجد إيصال مرفق لهذا الطلب');
-        return;
-    }
-    if (!modal || !img) return;
-    img.src = cleanUrl;
+    const status = document.getElementById('receiptModalStatus');
+    if (!path || !modal || !img) return;
+    closeReceiptModal();
+    const version = receiptVersion;
+    const base = SB_URL.replace(/\/+$/, '');
+    const legacy = value === base + '/storage/v1/object/public/store-media/' + path;
+    const fail = (message = 'تعذّر تحميل صورة الإيصال. أعد المحاولة.') => {
+        if (version !== receiptVersion) return;
+        if (img) {
+            img.onerror = null;
+            img.removeAttribute('src');
+            if (img.style) img.style.display = 'none';
+        }
+        if (status) {
+            status.hidden = false;
+            status.textContent = message;
+        }
+        showToast(message);
+    };
     modal.classList.remove('hidden');
+    modal.classList.add('open');
     modal.style.display = 'flex';
+    if (status) {
+        status.hidden = false;
+        status.textContent = 'جارٍ تحميل الإيصال…';
+    }
+    if (img.style) img.style.display = 'none';
+    try {
+        // auth.js attaches the current project session, including after refresh.
+        const sign = endpoint => window.ofraRequest(base + '/storage/v1' + endpoint, {
+            method: 'POST',
+            headers: {apikey: SB_KEY, 'Content-Type': 'application/json'},
+            body: JSON.stringify({expiresIn: 60}),
+            cache: 'no-store',
+            redirect: 'error',
+        });
+        let endpoint = '/object/sign/payment-receipts/' + path;
+        let res = await sign(endpoint);
+        if (legacy && (res.status === 400 || res.status === 404) &&
+            version === receiptVersion && window.OfraAccess?.can('orders.read') &&
+            base === SB_URL.replace(/\/+$/, '')) {
+            // During migration only an explicit legacy reference may use this bucket.
+            endpoint = '/object/sign/store-media/' + path;
+            res = await sign(endpoint);
+        }
+        if (res.status === 401 || res.status === 403) {
+            return fail('تحقق من جلسة الدخول وصلاحية قراءة الطلبات.');
+        }
+        if (!res.ok) return fail('تعذّر توقيع الإيصال. تحقق من وجود الملف وسياسة قراءة الإيصالات.');
+        const result = await res.json();
+        const signedURL = result?.signedURL ?? result?.signedUrl;
+        if (version !== receiptVersion) return;
+        if (!window.OfraAccess?.can('orders.read') ||
+            base !== SB_URL.replace(/\/+$/, '')) {
+            closeReceiptModal();
+            return;
+        }
+        if (typeof signedURL !== 'string') throw new Error();
+        const signed = new URL(signedURL, base + '/storage/v1/');
+        const signedPath = signed.pathname.startsWith('/storage/v1/')
+            ? signed.pathname.slice('/storage/v1'.length)
+            : signed.pathname;
+        if (signed.origin !== new URL(base).origin || signed.username || signed.password ||
+            signedPath !== endpoint ||
+            !signed.searchParams.get('token')) throw new Error();
+        signed.pathname = '/storage/v1' + signedPath;
+        img.onerror = () => fail('تعذّر عرض الصورة. تحقق من سلامة الملف أو أعد فتح الإيصال.');
+        img.onload = () => {
+            if (version !== receiptVersion) return;
+            if (img.style) img.style.display = 'block';
+            if (status) status.hidden = true;
+        };
+        img.src = signed.href;
+    } catch {
+        fail();
+    }
 }
 
 function closeReceiptModal() {
+    receiptVersion++;
     const modal = document.getElementById('receiptModal');
     const img = document.getElementById('receiptModalImg');
     if (modal) {
+        modal.classList.remove('open');
         modal.classList.add('hidden');
         modal.style.display = 'none';
     }
-    if (img) img.src = '';
-}
-
-function renderBottomReceiptsNotificationBar(rows) {
-    let bar = document.getElementById('ofraBottomReceiptsBar');
-    if (!bar) {
-        bar = document.createElement('div');
-        bar.id = 'ofraBottomReceiptsBar';
-        bar.style.cssText =
-            'position:fixed;bottom:0;left:0;right:0;z-index:120;background:#0d0d0f;color:#fff;' +
-            'border-top:2px solid #c6a15b;padding:8px 14px;display:flex;align-items:center;' +
-            'justify-content:space-between;gap:12px;flex-wrap:wrap;box-shadow:0 -6px 24px rgba(0,0,0,.28);direction:rtl';
-        bar.innerHTML = `
-      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
-        <span style="background:#c6a15b;color:#0d0d0f;font-weight:800;font-size:12px;padding:3px 9px;border-radius:999px">
-          إيصالات الدفع (<span id="ofraBottomReceiptsCount">0</span>)
-        </span>
-        <span id="ofraBottomReceiptsStatus" style="font-size:12.5px;color:#e3c992;font-weight:700">
-          متابعة إيصالات الدفع الواردة
-        </span>
-      </div>
-      <div id="ofraBottomReceiptsList" style="display:flex;align-items:center;gap:8px;overflow-x:auto;max-width:100%"></div>
-    `;
-        document.body.appendChild(bar);
-        document.body.style.paddingBottom = '64px';
+    if (img) {
+        img.onerror = null;
+        img.onload = null;
+        img.removeAttribute('src');
+        if (img.style) img.style.display = '';
     }
-
-    const list = Array.isArray(rows) ? rows : [];
-    const receipts = list.filter((o) => Boolean(getSafeReceiptUrlLocal(o.payment_receipt_url || o.receipt_url)));
-    const countEl = document.getElementById('ofraBottomReceiptsCount');
-    const statusEl = document.getElementById('ofraBottomReceiptsStatus');
-    const itemsEl = document.getElementById('ofraBottomReceiptsList');
-    if (countEl) countEl.textContent = String(receipts.length);
-    if (statusEl) {
-        statusEl.textContent = receipts.length
-            ? `يوجد ${receipts.length} إيصال مرفق — اضغط للمعاينة`
-            : 'لا توجد إيصالات دفع مرفقة حالياً';
-    }
-    if (itemsEl) {
-        itemsEl.innerHTML = receipts.slice(0, 6).map((o) => {
-            const rUrl = getSafeReceiptUrlLocal(o.payment_receipt_url || o.receipt_url);
-            const label = escapeHtmlSafe(o.order_number || String(o.id || '').slice(0, 8) || 'طلب');
-            const custName = escapeHtmlSafe(o.customer_name || '');
-            return `<button type="button" data-url="${escapeHtmlSafe(rUrl)}" onclick="openReceiptModal(this.dataset.url)" style="background:#1a1a1f;color:#fff;border:1px solid #c6a15b;border-radius:8px;padding:4px 9px;font-size:12px;font-weight:700;cursor:pointer;white-space:nowrap">${label} — ${custName}</button>`;
-        }).join('');
+    const status = document.getElementById('receiptModalStatus');
+    if (status) {
+        status.hidden = true;
+        status.textContent = '';
     }
 }
 
@@ -107,7 +153,6 @@ function clearStaffOrders() {
     document.getElementById('ordersTable').replaceChildren();
     document.getElementById('orderCreator').hidden = true;
     document.getElementById('createOrderForm').reset();
-    document.getElementById('ofraBottomReceiptsBar')?.remove();
     document.getElementById('ofraStrongOrderBanner')?.remove();
     document.getElementById('orderItemsModalBody').replaceChildren();
     document.getElementById('orderItemsModalTitle').textContent = 'تفاصيل الطلب';
@@ -168,7 +213,8 @@ async function loadOrders() {
 
                     const items = Array.isArray(o.items) ? o.items : [];
                     const itemsCount = items.reduce((s, it) => s + Number(it.quantity || 1), 0);
-                    const receiptUrl = safeUrl(o.payment_receipt_url || o.receipt_url);
+                    const receiptUrl = [o.payment_receipt_url, o.receipt_url]
+                        .find(ref => receiptPath(ref))?.trim();
                     const isNew = o.order_status === 'pending_review';
 
                     return `
@@ -217,7 +263,6 @@ async function loadOrders() {
             }
         }
 
-        renderBottomReceiptsNotificationBar(rows);
         return true;
     } catch (err) {
         if (version === orderVersion) {

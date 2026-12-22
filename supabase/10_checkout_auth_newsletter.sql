@@ -28,31 +28,37 @@ $$;
 revoke all on function public.ofra_subscribe(text) from public;
 grant execute on function public.ofra_subscribe(text) to anon, authenticated;
 
--- Only use the confirmed phone of the caller. Never accept a customer ID or
--- a phone number from the request body.
+-- Use confirmed contacts from Auth only, never values from the request.
 create or replace function public.ofra_my_account()
 returns jsonb language plpgsql stable security definer set search_path = '' as $$
 declare
+  buyer uuid := auth.uid();
   verified text;
-  phones text[];
+  mail text;
+  phones text[] := '{}';
   customer uuid;
 begin
-  select ltrim(u.phone, '+') into verified from auth.users u
-    where u.id = auth.uid() and u.phone_confirmed_at is not null;
-  if coalesce(verified,'') = '' then
-    raise exception 'يلزم تأكيد الهاتف' using errcode='42501';
+  if buyer is null then raise insufficient_privilege; end if;
+  -- Account ownership comes from auth.uid(), including OAuth sessions.
+  -- Confirmed contacts are optional and only expand legacy matches.
+  select case when u.phone_confirmed_at is not null then ltrim(u.phone,'+') end,
+         case when u.email_confirmed_at is not null then nullif(lower(btrim(u.email)),'') end
+    into verified, mail from auth.users u where u.id=buyer;
+  if coalesce(verified,'') <> '' then
+    phones := array[verified,'+' || verified];
+    if verified ~ '^9677[0-9]{8}$' then
+      phones := phones || array[substr(verified,4), '0' || substr(verified,4)];
+    end if;
+    select c.id into customer from public.customers c where c.phone=any(phones)
+      order by c.updated_at desc nulls last limit 1;
   end if;
-  phones := array[verified, '+' || verified];
-  if verified ~ '^9677[0-9]{8}$' then
-    phones := phones || array[substr(verified,4), '0' || substr(verified,4)];
-  end if;
-  select c.id into customer from public.customers c where c.phone = any(phones)
-    order by c.updated_at desc nulls last limit 1;
   return jsonb_build_object('ok', true,
-    'email', (select c.email from public.customers c where c.id=customer),
+    'email', mail,
     'orders', coalesce((select jsonb_agg(jsonb_build_object('order_number',o.order_number,
         'order_status',o.order_status) order by o.created_at desc)
-        from public.orders o where o.customer_phone = any(phones)), '[]'::jsonb),
+        from public.orders o where (to_jsonb(o)->>'buyer_id') = buyer::text
+          or ((to_jsonb(o)->>'buyer_id') is null and
+              (o.customer_phone = any(phones) or lower(o.customer_email) = mail))), '[]'::jsonb),
     'addresses', coalesce((select jsonb_agg(jsonb_build_object('full_address',a.full_address,
         'governorate',a.governorate,'city',a.city,'street',a.street))
         from public.customer_addresses a where a.customer_id=customer),'[]'::jsonb));

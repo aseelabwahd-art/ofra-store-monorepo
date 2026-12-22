@@ -140,11 +140,20 @@ extension _Header on _StorefrontHomeScreenState {
         'home',
         english ? 'Home' : 'الرئيسية',
         Icons.home_outlined,
-        () => scroll.animateTo(
-          0,
-          duration: const Duration(milliseconds: 300),
-          curve: Curves.easeOut,
-        ),
+        () {
+          final home = ModalRoute.of(context);
+          if (home != null && !home.isCurrent) {
+            Navigator.of(context)
+                .popUntil((route) => route == home || route.isFirst);
+          }
+          if (scroll.hasClients) {
+            scroll.animateTo(
+              0,
+              duration: const Duration(milliseconds: 300),
+              curve: Curves.easeOut,
+            );
+          }
+        },
       ),
       'account': button(
         'account',
@@ -168,7 +177,16 @@ extension _Header on _StorefrontHomeScreenState {
         'search',
         english ? 'Search' : 'البحث',
         Icons.search,
-        () => _search(box),
+        () => _search(
+          bundle,
+          box,
+          button(
+            'search',
+            english ? 'Search' : 'البحث',
+            Icons.search,
+            () => FocusManager.instance.primaryFocus?.unfocus(),
+          ),
+        ),
       ),
     };
     final desktop = actions.values.toList();
@@ -202,10 +220,10 @@ extension _Header on _StorefrontHomeScreenState {
             textDirection: TextDirection.rtl,
             children: [
               actions['menu']!,
-              actions['home']!,
+              actions['search']!,
               Expanded(child: logo),
-              actions['language']!,
               actions['currency']!,
+              actions['language']!,
             ],
           ),
         );
@@ -229,6 +247,7 @@ extension _Header on _StorefrontHomeScreenState {
                 textDirection: TextDirection.rtl,
                 mainAxisAlignment: MainAxisAlignment.spaceEvenly,
                 children: [
+                  actions['home']!,
                   button(
                     'back',
                     english ? 'Back' : 'رجوع',
@@ -250,7 +269,6 @@ extension _Header on _StorefrontHomeScreenState {
                       }
                     },
                   ),
-                  actions['search']!,
                   IgnorePointer(
                     ignoring: route?.settings.name == 'cart',
                     child: actions['cart']!,

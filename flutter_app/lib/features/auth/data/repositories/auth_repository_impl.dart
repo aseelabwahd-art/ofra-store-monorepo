@@ -55,6 +55,9 @@ class AuthRepositoryImpl implements AuthRepository {
   @override
   void cancelRecovery() => _remote.cancelRecovery();
   @override
+  Future<void> signInWithApple() => _remote.signInWithApple();
+
+  @override
   Future<void> signInWithGoogle() => _remote.signInWithGoogle();
 
   AuthRepositoryImpl(

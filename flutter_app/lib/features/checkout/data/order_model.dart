@@ -27,6 +27,8 @@ class OrderItemInput {
 }
 
 class CreateOrderRequest {
+  final String? accountTicket;
+  final String? customerEmail;
   final String customerName;
   final String phone;
   final String governorate;
@@ -42,6 +44,8 @@ class CreateOrderRequest {
   final List<OrderItemInput> items;
 
   const CreateOrderRequest({
+    this.accountTicket,
+    this.customerEmail,
     required this.customerName,
     required this.phone,
     required this.governorate,
@@ -55,9 +59,14 @@ class CreateOrderRequest {
 
   Map<String, dynamic> toJson() => {
     'customer_name': customerName.trim(),
+    if (customerEmail?.trim().isNotEmpty == true) ...{
+      'customer_email': customerEmail!.trim(),
+      'email': customerEmail!.trim(),
+    },
     'phone': phone.trim(),
     'customer_phone': phone.trim(),
     'shipping_address': {
+      if (accountTicket != null) 'account_ticket': accountTicket,
       'governorate': governorate.trim(),
       'full_address': addressDetails.trim(),
     },

@@ -35,110 +35,75 @@ String? whatsappLink(String value) {
 
 extension _StoreInfo on _StorefrontHomeScreenState {
   void _menu(StorefrontBundle bundle) {
-    final path = <_Row>[];
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, update) {
-          void close(VoidCallback action) {
-            Navigator.pop(ctx);
-            action();
-          }
+      builder: (ctx) {
+        void close(VoidCallback action) {
+          Navigator.pop(ctx);
+          action();
+        }
 
-          return FractionallySizedBox(
-            heightFactor: .85,
-            child: SafeArea(
-              child: ListView(
-                padding: const EdgeInsets.all(16),
-                children: [
-                  Row(
-                    children: [
-                      IconButton(
-                        tooltip: 'رجوع',
-                        icon: const Icon(Icons.arrow_back),
-                        onPressed: () {
-                          if (path.isEmpty) {
-                            Navigator.pop(ctx);
-                          } else {
-                            update(() {
-                              path.removeLast();
-                            });
-                          }
-                        },
-                      ),
-                      IconButton(
-                        tooltip: 'الرئيسية',
-                        icon: const Icon(Icons.home_outlined),
-                        onPressed: () {
-                          Navigator.of(ctx).popUntil((route) => route.isFirst);
-                          if (scroll.hasClients) scroll.jumpTo(0);
-                        },
-                      ),
-                    ],
-                  ),
-                  if (path.isNotEmpty) ...[
-                    Text(
-                      _name(path.last),
-                      style: Theme.of(ctx).textTheme.titleLarge,
+        return FractionallySizedBox(
+          heightFactor: .85,
+          child: SafeArea(
+            child: ListView(
+              padding: const EdgeInsets.all(16),
+              children: [
+                Row(
+                  children: [
+                    IconButton(
+                      tooltip: 'رجوع',
+                      icon: const Icon(Icons.arrow_back),
+                      onPressed: () => Navigator.pop(ctx),
                     ),
-                    for (final c in bundle.children(rowId(path.last)))
-                      ListTile(
-                        title: Text(_name(c)),
-                        trailing: const Icon(Icons.chevron_left),
-                        onTap: () {
-                          if (bundle.children(rowId(c)).isEmpty) {
-                            close(() => _collection(bundle, 'category', c));
-                          } else {
-                            update(() => path.add(c));
-                          }
-                        },
-                      ),
-                  ] else ...[
-                    ListTile(
-                      leading: const Icon(Icons.category_outlined),
-                      title: const Text('فئات المنتجات'),
-                      onTap: () =>
-                          update(() => path.add({'title_ar': 'فئات المنتجات'})),
-                    ),
-                    for (final sec in bundle.sections)
-                      ListTile(
-                        leading: const Icon(Icons.grid_view),
-                        title: Text(_name(sec)),
-                        onTap: () =>
-                            close(() => _collection(bundle, 'section', sec)),
-                      ),
-                    ExpansionTile(
-                      leading: const Icon(Icons.info_outline),
-                      title: const Text('عن المتجر'),
-                      children: _about(bundle),
-                    ),
-                    ExpansionTile(
-                      leading: const Icon(Icons.support_agent),
-                      title: const Text('تواصل معنا'),
-                      children: [
-                        _channels(bundle.settings) ??
-                            const Text("لم تُضف روابط بعد"),
-                      ],
-                    ),
-                    ListTile(
-                      leading: const Icon(Icons.person_outline),
-                      title: const Text('حسابي'),
-                      onTap: () => close(_account),
+                    IconButton(
+                      tooltip: 'الرئيسية',
+                      icon: const Icon(Icons.home_outlined),
+                      onPressed: () {
+                        Navigator.of(ctx).popUntil((route) => route.isFirst);
+                        if (scroll.hasClients) scroll.jumpTo(0);
+                      },
                     ),
                   ],
-                ],
-              ),
+                ),
+                for (final sec in bundle.sections.where(
+                  (s) => parentOf(s).isEmpty,
+                ))
+                  ListTile(
+                    leading: const Icon(Icons.grid_view),
+                    title: Text(_name(sec)),
+                    onTap: () =>
+                        close(() => _collection(bundle, 'section', sec)),
+                  ),
+                ExpansionTile(
+                  leading: const Icon(Icons.info_outline),
+                  title: const Text('عن المتجر'),
+                  children: _about(bundle),
+                ),
+                ExpansionTile(
+                  leading: const Icon(Icons.support_agent),
+                  title: const Text('تواصل معنا'),
+                  children: [
+                    _channels(bundle.settings) ??
+                        const Text("لم تُضف روابط بعد"),
+                  ],
+                ),
+                ListTile(
+                  leading: const Icon(Icons.person_outline),
+                  title: const Text('حسابي'),
+                  onTap: () => close(_account),
+                ),
+              ],
             ),
-          );
-        },
-      ),
+          ),
+        );
+      },
     );
   }
 
   void _account() {
-    Future<_Row>? profile;
     Navigator.push(
       context,
       _storeRoute(
@@ -147,7 +112,6 @@ extension _StoreInfo on _StorefrontHomeScreenState {
           builder: (_, ref, _) {
             final auth = ref.watch(authViewModelProvider);
             if (auth.step != AuthStep.authenticated) {
-              profile = null;
               return PhoneOtpScreen(
                 onAuthenticatedOrGuest: () {
                   if (ref.read(authViewModelProvider).step == AuthStep.guest) {
@@ -162,7 +126,6 @@ extension _StoreInfo on _StorefrontHomeScreenState {
                 actions: [
                   TextButton(
                     onPressed: () {
-                      profile = null;
                       ref.read(authViewModelProvider.notifier).signOut();
                     },
                     child: const Text(
@@ -172,95 +135,26 @@ extension _StoreInfo on _StorefrontHomeScreenState {
                   ),
                 ],
               ),
-              body: (auth.user?.phone ?? '').isEmpty
-                  ? ListView(
-                      padding: const EdgeInsets.all(20),
-                      children: [
-                        ListTile(
-                          leading: const Icon(Icons.account_circle_outlined),
-                          title: const Text('البريد الإلكتروني'),
-                          subtitle: Text(auth.user?.email ?? ''),
-                        ),
-                        if (auth.user?.name case final String name
-                            when name.isNotEmpty)
-                          ListTile(
-                            title: const Text('الاسم الكامل'),
-                            subtitle: Text(name),
-                          ),
-                        if (auth.user?.contactPhone case final String number
-                            when number.isNotEmpty)
-                          ListTile(
-                            title: const Text('رقم التواصل'),
-                            subtitle: Text(
-                              number,
-                              textDirection: TextDirection.ltr,
-                            ),
-                          ),
-                        const Divider(),
-                        const Text(
-                          'للاطلاع على طلباتك وعناوينك، سجّل الدخول برقم الهاتف المستخدم عند الطلب.',
-                        ),
-                      ],
-                    )
-                  : FutureBuilder<_Row>(
-                      future: profile ??= loadAccount(
-                        ref.read(dioProvider),
-                        ref.read(authRepositoryProvider),
-                      ),
-                      builder: (_, snap) {
-                        if (snap.hasError) {
-                          return const Center(
-                            child: Text(
-                              'تعذّر تحميل الحساب، يرجى تسجيل الدخول مجدداً.',
-                            ),
-                          );
-                        }
-                        if (!snap.hasData) {
-                          return const Center(
-                            child: CircularProgressIndicator(),
-                          );
-                        }
-                        final data = snap.requireData;
-                        final orders = (data['orders'] as List).cast<_Row>();
-                        final addresses = (data['addresses'] as List)
-                            .cast<_Row>();
-                        return ListView(
-                          padding: const EdgeInsets.all(16),
-                          children: [
-                            Text(data['email'] ?? 'البريد غير مسجل'),
-                            const Divider(),
-                            const Text('جميع الطلبات'),
-                            if (orders.isEmpty) const Text('لا توجد طلبات'),
-                            for (final order in orders)
-                              ListTile(
-                                title: Text(
-                                  _text(order, ['order_number', 'id']),
-                                ),
-                                subtitle: Text(
-                                  _text(order, ['order_status', 'status']),
-                                ),
-                              ),
-                            const Divider(),
-                            const Text('عناويني'),
-                            if (addresses.isEmpty) const Text('لا توجد عناوين'),
-                            for (final address in addresses)
-                              ListTile(
-                                title: Text(
-                                  _text(
-                                    address,
-                                    ['full_address'],
-                                    [
-                                      address['governorate'],
-                                      address['city'],
-                                      address['street'],
-                                    ].whereType<String>().join('، '),
-                                  ),
-                                ),
-                              ),
-                          ],
-                        );
-                      },
-                    ),
+              body: AccountOrders(
+                key: ValueKey(
+                  auth.user?.id ?? auth.user?.phone ?? auth.user?.email,
+                ),
+                name: auth.user?.name,
+                contact:
+                    [
+                          auth.user?.email,
+                          auth.user?.phone,
+                          auth.user?.contactPhone,
+                        ]
+                        .whereType<String>()
+                        .where((s) => s.isNotEmpty)
+                        .toSet()
+                        .join(' · '),
+                load: () => loadAccount(
+                  ref.read(dioProvider),
+                  ref.read(authRepositoryProvider),
+                ),
+              ),
             );
           },
         ),
@@ -767,4 +661,199 @@ class _SubscribeState extends State<_Subscribe> {
       if (message != null) Text(message!),
     ],
   );
+}
+
+class AccountOrders extends StatefulWidget {
+  const AccountOrders({
+    super.key,
+    required this.load,
+    required this.contact,
+    this.name,
+    this.live = true,
+  });
+  final Future<Map<String, dynamic>> Function() load;
+  final String contact;
+  final String? name;
+  final bool live;
+  @override
+  State<AccountOrders> createState() => _AccountOrdersState();
+}
+
+class _AccountOrdersState extends State<AccountOrders> {
+  static const labels = {
+    'pending_review': 'قيد المراجعة',
+    'pending': 'قيد المراجعة',
+    'confirmed': 'مؤكد',
+    'preparing': 'قيد التجهيز',
+    'shipped': 'تم الشحن',
+    'delivered': 'تم التسليم',
+    'cancelled': 'ملغي',
+  };
+  _Row? profile;
+  bool failed = false, busy = false, again = false;
+  bool denied = false;
+  void autoRefresh() {
+    if (!denied) unawaited(refresh());
+  }
+
+  StoreSignals? signals;
+  late final Timer timer;
+  late final AppLifecycleListener lifecycle;
+
+  @override
+  void initState() {
+    super.initState();
+    lifecycle = AppLifecycleListener(onResume: refresh);
+    timer = Timer.periodic(const Duration(seconds: 30), (_) => autoRefresh());
+    if (widget.live) {
+      signals = StoreSignals(autoRefresh, topic: 'realtime:ofra-order-updates');
+      unawaited(signals!.start());
+    }
+    refresh();
+  }
+
+  Future<void> refresh() async {
+    if (!mounted) return;
+    if (busy) {
+      again = true;
+      return;
+    }
+    busy = true;
+    try {
+      final data = await widget.load();
+      if (mounted) {
+        setState(() {
+          profile = data;
+          failed = false;
+          denied = false;
+        });
+      }
+    } catch (error) {
+      if (mounted) {
+        setState(() {
+          failed = true;
+          denied =
+              error is DioException &&
+              const [401, 403].contains(error.response?.statusCode);
+          if (denied) {
+            profile = null;
+            again = false;
+          }
+        });
+      }
+    } finally {
+      busy = false;
+      if (again && mounted) {
+        again = false;
+        unawaited(refresh());
+      }
+    }
+  }
+
+  @override
+  void dispose() {
+    lifecycle.dispose();
+    timer.cancel();
+    signals?.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final data = profile;
+    final orders = (data?['orders'] as List? ?? []).whereType<_Row>().toList();
+    final addresses = (data?['addresses'] as List? ?? []).whereType<_Row>();
+    final name =
+        [widget.name, data?['full_name']?.toString()]
+            .whereType<String>()
+            .map((s) => s.trim())
+            .where((s) => s.isNotEmpty)
+            .firstOrNull ??
+        '';
+    final contact = {
+      if (data?['email'] is String) data!['email'] as String,
+      ...widget.contact.split(' · '),
+    }.where((s) => s.trim().isNotEmpty).join(' · ');
+    return RefreshIndicator(
+      onRefresh: refresh,
+      child: ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.all(16),
+        children: [
+          ListTile(
+            leading: const Icon(Icons.account_circle_outlined),
+            title: Text(name.isEmpty ? 'حسابي' : name),
+            subtitle: Text(contact, textDirection: TextDirection.ltr),
+          ),
+          const Divider(),
+          ListTile(
+            title: const Text('طلباتي'),
+            trailing: IconButton(
+              tooltip: 'تحديث الطلبات',
+              icon: const Icon(Icons.refresh),
+              onPressed: refresh,
+            ),
+          ),
+          if (failed)
+            TextButton(
+              onPressed: refresh,
+              child: Text(
+                denied
+                    ? 'تعذّر الوصول إلى طلباتك وعناوينك. تواصل مع المتجر أو اضغط لإعادة المحاولة.'
+                    : 'تعذّر تحديث الطلبات، اضغط لإعادة المحاولة',
+              ),
+            ),
+          if (data == null && !failed) const LinearProgressIndicator(),
+          if (data != null && orders.isEmpty) const Text('لا توجد طلبات'),
+          for (final previous in [false, true]) ...[
+            if (orders.any((o) => past(o) == previous))
+              Text(
+                previous ? 'الطلبات السابقة' : 'الطلبات الحالية',
+                style: Theme.of(context).textTheme.titleMedium,
+              ),
+            for (final order in orders.where((o) => past(o) == previous))
+              ListTile(
+                leading: Icon(
+                  previous ? Icons.history : Icons.local_shipping_outlined,
+                ),
+                title: Text(_text(order, ['order_number', 'id'])),
+                subtitle: Text(_text(order, ['created_at']).split('T').first),
+                trailing: Text(
+                  labels[order['order_status']] ??
+                      _text(order, ['order_status', 'status']),
+                ),
+              ),
+          ],
+          const Divider(),
+          const Text('عناويني'),
+          if (data != null && addresses.isEmpty) const Text('لا توجد عناوين'),
+          for (final a in addresses)
+            ListTile(
+              title: Text(
+                [
+                      a['governorate'],
+                      a['city'],
+                      _text(a, ['full_address', 'street']),
+                    ]
+                    .whereType<String>()
+                    .where((part) => part.trim().isNotEmpty)
+                    .toSet()
+                    .join('، '),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  String _text(_Row row, List<String> keys, [String fallback = '']) {
+    for (final key in keys) {
+      final value = row[key]?.toString().trim();
+      if (value != null && value.isNotEmpty) return value;
+    }
+    return fallback;
+  }
+
+  bool past(_Row order) =>
+      const {'delivered', 'cancelled'}.contains(order['order_status']);
 }

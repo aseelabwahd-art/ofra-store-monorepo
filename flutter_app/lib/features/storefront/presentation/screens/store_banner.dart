@@ -34,6 +34,7 @@ extension _Banners on _StorefrontHomeScreenState {
       }
     }
     final title = _text(b, ['title_ar', 'title_en', 'title', 'name_ar']);
+    if (urls.isEmpty && title.isEmpty) return const SizedBox.shrink();
     final target = _text(b, ['target_type']);
     final value = _text(b, ['target_value', if (target == 'url') 'link_url']);
     final link = _text(b, ['link_url']);
@@ -47,7 +48,7 @@ extension _Banners on _StorefrontHomeScreenState {
               .clamp(250, 86400000),
     );
     final swipe = b['slide_mode'] == 'swipe';
-    final general = _section(b).isEmpty && urls.isNotEmpty;
+    final general = _section(b).isEmpty;
     return Padding(
       padding: general ? EdgeInsets.zero : const EdgeInsets.only(bottom: 14),
       child: ClipRRect(
@@ -58,58 +59,62 @@ extension _Banners on _StorefrontHomeScreenState {
               : link.isEmpty
               ? null
               : () => _external(link),
-          child: SizedBox(
-            width: double.infinity,
-            height: general ? null : (mobile ? 190 : 300),
-            child: Stack(
-              fit: general ? StackFit.passthrough : StackFit.expand,
-              children: [
-                if (urls.isEmpty)
-                  const Center(child: Text('لا توجد صورة للبانر'))
-                else
-                  BannerSlides(
-                    key: ValueKey((b['id'], interval, swipe, urls.join('|'))),
-                    urls: urls.toList(),
-                    interval: interval,
-                    swipe: swipe,
-                    fit: general ? BoxFit.contain : BoxFit.cover,
-                  ),
-                if (title.isNotEmpty)
-                  Positioned.fill(
-                    bottom: 12,
-                    left: 14,
-                    right: 14,
-                    child: IgnorePointer(
-                      child: FittedBox(
-                        alignment: AlignmentDirectional.bottomStart,
-                        fit: BoxFit.scaleDown,
-                        child: SizedBox(
-                          width: (width - 28).clamp(0.0, width),
-                          child: Text(
-                            title,
-                            style: TextStyle(
-                              fontSize:
-                                  double.tryParse('${b['title_font_size']}') ??
-                                  20,
-                              fontFamily: _text(b, [
-                                'title_font_family',
-                                'font_family',
-                              ], font),
-                              fontWeight: FontWeight.bold,
-                              color: _parseColor(
-                                b['title_color'] ?? b['text_color'],
-                                Colors.white,
+          child: urls.isEmpty
+              ? Text(title, textAlign: TextAlign.center)
+              : SizedBox(
+                  width: double.infinity,
+                  child: Stack(
+                    fit: StackFit.passthrough,
+                    children: [
+                      BannerSlides(
+                        key: ValueKey((
+                          b['id'],
+                          interval,
+                          swipe,
+                          urls.join('|'),
+                        )),
+                        urls: urls.toList(),
+                        interval: interval,
+                        swipe: swipe,
+                      ),
+                      if (title.isNotEmpty)
+                        Positioned.fill(
+                          bottom: 12,
+                          left: 14,
+                          right: 14,
+                          child: IgnorePointer(
+                            child: FittedBox(
+                              alignment: AlignmentDirectional.bottomStart,
+                              fit: BoxFit.scaleDown,
+                              child: SizedBox(
+                                width: (width - 28).clamp(0.0, width),
+                                child: Text(
+                                  title,
+                                  style: TextStyle(
+                                    fontSize:
+                                        double.tryParse(
+                                          '${b['title_font_size']}',
+                                        ) ??
+                                        20,
+                                    fontFamily: _text(b, [
+                                      'title_font_family',
+                                      'font_family',
+                                    ], font),
+                                    fontWeight: FontWeight.bold,
+                                    color: _parseColor(
+                                      b['title_color'] ?? b['text_color'],
+                                      Colors.white,
+                                    ),
+                                    shadows: const [Shadow(blurRadius: 5)],
+                                  ),
+                                ),
                               ),
-                              shadows: const [Shadow(blurRadius: 5)],
                             ),
                           ),
                         ),
-                      ),
-                    ),
+                    ],
                   ),
-              ],
-            ),
-          ),
+                ),
         ),
       ),
     );
@@ -123,7 +128,7 @@ class BannerSlides extends StatefulWidget {
   final Duration interval;
   const BannerSlides({
     super.key,
-    this.fit = BoxFit.cover,
+    this.fit = BoxFit.contain,
     required this.urls,
     required this.swipe,
     required this.interval,

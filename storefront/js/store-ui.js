@@ -17,7 +17,7 @@ let announcementTimer = null;
 let drawerStack = ['main'];
 
 const CUSTOMER_PROFILE_KEY = 'ofra_customer_profile_v1';
-const CUSTOMER_ORDERS_KEY = 'ofra_customer_orders_v1';
+let customerSessionClient;
 
 const ORDER_STATUS_LABELS = {
     pending_review: 'قيد المراجعة',
@@ -84,103 +84,15 @@ function saveCustomerProfile(profile) {
     if (profile.phone) localStorage.setItem('ofra_customer_phone', profile.phone);
 }
 
-function getSavedOrders() {
-    try {
-        const raw = localStorage.getItem(CUSTOMER_ORDERS_KEY);
-        const arr = raw ? JSON.parse(raw) : [];
-        return Array.isArray(arr) ? arr : [];
-    } catch (_) {
-        return [];
-    }
-}
-
-function recordCustomerOrder(orderObj) {
-    const list = getSavedOrders();
-    list.unshift({
-        ...orderObj,
-        status: normalizeOrderStatusLabel(orderObj.status || 'قيد المراجعة'),
-        created_at: orderObj.created_at || new Date().toLocaleString('ar-YE'),
-    });
-    localStorage.setItem(CUSTOMER_ORDERS_KEY, JSON.stringify(list));
-}
-
-async function fetchCustomerOrdersFromSupabase(profile) {
-    const localOrders = getSavedOrders();
-    const { sbUrl, sbKey } = getSafeStoreSbConfig();
-    if (!sbUrl || !sbKey) {
-        return localOrders.map(o => ({ ...o, status: normalizeOrderStatusLabel(o.status) }));
-    }
-
-    const activeProfile = profile || getSavedCustomer() || {};
-    const email = String(activeProfile.email || '').trim();
-    const phone = String(activeProfile.phone || '').trim();
-    const orderNumbers = localOrders.map(o => String(o.order_number || '').trim()).filter(Boolean);
-
-    const conditions = [];
-    if (email) conditions.push(`customer_email.ilike.${encodeURIComponent(email)}`);
-    if (phone) conditions.push(`customer_phone.eq.${encodeURIComponent(phone)}`);
-    if (orderNumbers.length) {
-        const cleanNums = orderNumbers.map(n => `"${n.replace(/"/g, '')}"`).join(',');
-        conditions.push(`order_number.in.(${cleanNums})`);
-    }
-
-    if (!conditions.length) {
-        return localOrders.map(o => ({ ...o, status: normalizeOrderStatusLabel(o.status) }));
-    }
-
-    try {
-        const queryOr = conditions.length > 1 ? `or=(${conditions.join(',')})` : conditions[0];
-        const url = `${sbUrl}/rest/v1/orders?select=*&${queryOr}&order=created_at.desc`;
-        const res = await fetch(url, {
-            headers: {
-                apikey: sbKey,
-                Authorization: `Bearer ${sbKey}`,
-            },
-        });
-
-        if (!res.ok) {
-            return localOrders.map(o => ({ ...o, status: normalizeOrderStatusLabel(o.status) }));
-        }
-
-        const remoteRows = await res.json();
-        if (!Array.isArray(remoteRows)) {
-            return localOrders.map(o => ({ ...o, status: normalizeOrderStatusLabel(o.status) }));
-        }
-
-        const localByNum = new Map(localOrders.map(o => [String(o.order_number || '').trim(), o]));
-        const remoteByNum = new Map(remoteRows.map(r => [String(r.order_number || '').trim(), r]));
-
-        const merged = remoteRows.map(r => {
-            const num = String(r.order_number || '').trim();
-            const prev = localByNum.get(num) || {};
-            const rawStatus = r.order_status || r.status || prev.raw_status || prev.status || 'pending_review';
-            return {
-                id: r.id,
-                order_number: num || prev.order_number || '',
-                status: normalizeOrderStatusLabel(rawStatus),
-                raw_status: rawStatus,
-                total: formatOrderTotalDisplay(r, prev.total),
-                created_at: r.created_at
-                    ? new Date(r.created_at).toLocaleString('ar-YE')
-                    : (prev.created_at || ''),
-            };
-        });
-
-        localOrders.forEach(lo => {
-            const num = String(lo.order_number || '').trim();
-            if (num && !remoteByNum.has(num)) {
-                merged.push({
-                    ...lo,
-                    status: normalizeOrderStatusLabel(lo.status),
-                });
-            }
-        });
-
-        localStorage.setItem(CUSTOMER_ORDERS_KEY, JSON.stringify(merged));
-        return merged;
-    } catch (_) {
-        return localOrders.map(o => ({ ...o, status: normalizeOrderStatusLabel(o.status) }));
-    }
+// Never query orders by browser-supplied contacts or shared local history.
+async function fetchCustomerOrdersFromSupabase() {
+    if (!customerSessionClient) return [];
+    const {data, error} = await customerSessionClient.rpc('ofra_my_account');
+    if (error || !Array.isArray(data?.orders)) return [];
+    return data.orders.map(row => ({
+        order_number: row.order_number, created_at: row.created_at,
+        status: normalizeOrderStatusLabel(row.order_status), raw_status: row.order_status,
+    }));
 }
 
 function resolveStoreNameText(s = {}) {
@@ -629,7 +541,7 @@ function renderCustomerSignupForm(existing = null) {
         </div>
         <form onsubmit="handleCustomerSignupSubmit(event)" style="display:grid;gap:10px">
             <input id="cust_name" type="text" required value="${storeSync.escapeHtml(c.name || '')}" placeholder="الاسم الكامل *" style="padding:9px;border:1px solid #ccc;border-radius:8px;font-family:inherit" />
-            <input id="cust_phone" type="tel" required value="${storeSync.escapeHtml(c.phone || '')}" placeholder="رقم الهاتف *" style="padding:9px;border:1px solid #ccc;border-radius:8px;font-family:inherit" />
+            <input id="cust_phone" type="tel" value="${storeSync.escapeHtml(c.phone || '')}" placeholder="رقم الهاتف (اختياري)" style="padding:9px;border:1px solid #ccc;border-radius:8px;font-family:inherit" />
             <input id="cust_email" type="email" required value="${storeSync.escapeHtml(c.email || '')}" placeholder="البريد الإلكتروني *" style="padding:9px;border:1px solid #ccc;border-radius:8px;font-family:inherit" />
             <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
                 <input id="cust_gov" type="text" value="${storeSync.escapeHtml(c.governorate || '')}" placeholder="المحافظة" style="padding:9px;border:1px solid #ccc;border-radius:8px;font-family:inherit" />
@@ -659,7 +571,7 @@ async function renderCustomerDashboard(profile) {
     const box = document.getElementById('accountModalContent');
     if (!box) return;
     const activeProfile = profile || getSavedCustomer() || {};
-    const orders = await fetchCustomerOrdersFromSupabase(activeProfile);
+    const orders = await fetchCustomerOrdersFromSupabase();
 
     box.innerHTML = `
         <div class="modal-top">
@@ -830,11 +742,8 @@ function getSelectedShippingFee() {
     const gov = String(govEl?.value || '').trim();
     if (!gov) return 0;
     const s = storeData.settings || {};
-    const zones = Array.isArray(s.shipping_zones)
-        ? s.shipping_zones
-        : (s.social_links && Array.isArray(s.social_links.__shipping_zones) ? s.social_links.__shipping_zones : []);
-    const matched = zones.find(z => String(z.governorate || z.name || '').trim() === gov);
-    return matched ? Number(matched.fee_yer || matched.price || 0) : 0;
+    return Number(['أمانة العاصمة','صنعاء'].includes(gov)
+        ? s.sanaa_shipping_yer ?? 1500 : s.governorates_shipping_yer ?? 3500);
 }
 
 function openCartModal() {
@@ -924,8 +833,8 @@ async function handleCheckoutSubmit(e) {
 
         const fileInp = document.getElementById('co_receipt');
         const receiptFile = fileInp?.files?.[0] || null;
-        const calculatedTotalFormatted = formatPrice(storeCheckout.getTotals(shippingFee).total);
         const order = await storeCheckout.submitOrder({
+            sessionClient: customerSessionClient,
             customerName: cName,
             customerPhone: cPhone,
             customerEmail: cEmail,
@@ -937,13 +846,6 @@ async function handleCheckoutSubmit(e) {
             shippingFee,
             currencyCode: currentCurrency,
             customerNote: document.getElementById('co_note')?.value || '',
-        });
-
-        recordCustomerOrder({
-            order_number: order.order_number || `ORD-${Date.now().toString().slice(-6)}`,
-            total: calculatedTotalFormatted,
-            status: normalizeOrderStatusLabel(order.order_status || 'pending_review'),
-            raw_status: order.order_status || 'pending_review',
         });
 
         updateCartBadge();
@@ -1140,22 +1042,14 @@ function goHomeStorefront() {
     const { sbUrl, sbKey } = getSafeStoreSbConfig();
     if (!sbUrl || !sbKey) return;
     if (typeof window.supabase === 'undefined' || typeof window.supabase.createClient !== 'function') return;
-    const client = window.supabase.createClient(sbUrl, sbKey);
-    client
-        .channel('storefront-customer-orders-realtime')
-        .on(
-            'postgres_changes',
-            { event: 'UPDATE', schema: 'public', table: 'orders' },
-            async () => {
-                const profile = getSavedCustomer();
-                const modalOpen = document.getElementById('accountModal')?.classList.contains('open');
-                if (profile && modalOpen) {
-                    await renderCustomerDashboard(profile);
-                } else if (profile) {
-                    await fetchCustomerOrdersFromSupabase(profile);
-                }
+    customerSessionClient = window.supabase.createClient(sbUrl, sbKey);
+    customerSessionClient
+        .channel('ofra-order-updates')
+        .on('broadcast', {event:'changed'}, async () => {
+            if (document.getElementById('accountModal')?.classList.contains('open')) {
+                await renderCustomerDashboard(getSavedCustomer());
             }
-        )
+        })
         .subscribe();
 })();
 

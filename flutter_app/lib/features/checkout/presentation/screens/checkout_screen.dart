@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../../../../core/constants/api_constants.dart';
+import '../../../../core/sync/ofra_order_submit_service.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../products/presentation/viewmodels/products_viewmodel.dart';
 import '../../data/order_model.dart';
@@ -49,9 +50,16 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
     try {
       final XFile? picked = await _picker.pickImage(
         source: ImageSource.gallery,
-        imageQuality: 80,
       );
       if (picked == null) return;
+      if (await picked.length() > OfraOrderSubmitService.maxBytes) {
+        if (!mounted) return;
+        vm.clearReceiptImage();
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text(OfraOrderSubmitService.invalidImage)),
+        );
+        return;
+      }
       final bytes = await picked.readAsBytes();
       if (!mounted) return;
       vm.setReceiptImage(
@@ -345,34 +353,37 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
                           fontSize: 14,
                         ),
                       ),
-                      RadioGroup<String>(
-                        groupValue: checkoutState.paymentMethod,
-                        onChanged: (v) {
-                          if (v == null) return;
-                          if (v == 'cod' && !checkoutState.isCodAllowed) {
-                            return;
-                          }
-                          vm.setPaymentMethod(v);
-                        },
-                        child: Column(
-                          children: [
-                            RadioListTile<String>(
-                              contentPadding: EdgeInsets.zero,
-                              title: const Text(
-                                'الدفع عند الاستلام (صنعاء وأمانة العاصمة فقط)',
+                      Material(
+                        type: MaterialType.transparency,
+                        child: RadioGroup<String>(
+                          groupValue: checkoutState.paymentMethod,
+                          onChanged: (v) {
+                            if (v == null) return;
+                            if (v == 'cod' && !checkoutState.isCodAllowed) {
+                              return;
+                            }
+                            vm.setPaymentMethod(v);
+                          },
+                          child: Column(
+                            children: [
+                              RadioListTile<String>(
+                                contentPadding: EdgeInsets.zero,
+                                title: const Text(
+                                  'الدفع عند الاستلام (صنعاء وأمانة العاصمة فقط)',
+                                ),
+                                value: 'cod',
+                                activeColor: AppColors.metallicGold,
                               ),
-                              value: 'cod',
-                              activeColor: AppColors.metallicGold,
-                            ),
-                            RadioListTile<String>(
-                              contentPadding: EdgeInsets.zero,
-                              title: const Text(
-                                'تحويل بنكي / محفظة إلكترونية (كريمي، جيب، حاسب)',
+                              RadioListTile<String>(
+                                contentPadding: EdgeInsets.zero,
+                                title: const Text(
+                                  'تحويل بنكي / محفظة إلكترونية (كريمي، جيب، حاسب)',
+                                ),
+                                value: 'transfer_wallet',
+                                activeColor: AppColors.metallicGold,
                               ),
-                              value: 'transfer_wallet',
-                              activeColor: AppColors.metallicGold,
-                            ),
-                          ],
+                            ],
+                          ),
                         ),
                       ),
                       if (checkoutState.paymentMethod != 'cod') ...[

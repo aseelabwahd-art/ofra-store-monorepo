@@ -107,19 +107,19 @@ class _PaymentCarouselState extends ConsumerState<PaymentCarousel> {
     }
   }
 
-  Widget card(PaymentCard item) {
+  Widget card(PaymentCard item, bool compact) {
     const fallback = Icon(Icons.account_balance_wallet_outlined, size: 32);
     return Card(
       margin: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
       child: Padding(
-        padding: const EdgeInsets.all(12),
+        padding: EdgeInsets.all(compact ? 6 : 12),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             Row(
               children: [
                 SizedBox.square(
-                  dimension: 48,
+                  dimension: compact ? 30 : 48,
                   child: item.logo.isEmpty
                       ? fallback
                       : Image.network(
@@ -128,16 +128,16 @@ class _PaymentCarouselState extends ConsumerState<PaymentCarousel> {
                           errorBuilder: (_, _, _) => fallback,
                         ),
                 ),
-                const SizedBox(width: 10),
+                SizedBox(width: compact ? 4 : 10),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
                         item.title,
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontWeight: FontWeight.bold,
-                          fontSize: 16,
+                          fontSize: compact ? 13 : 16,
                         ),
                       ),
                       if (item.holder.isNotEmpty) Text(item.holder),
@@ -161,18 +161,24 @@ class _PaymentCarouselState extends ConsumerState<PaymentCarousel> {
                               row.currency,
                             ].where((s) => s.isNotEmpty).join(' · '),
                           ),
-                        SelectableText(
-                          row.number,
-                          textDirection: TextDirection.ltr,
-                          style: const TextStyle(
-                            fontWeight: FontWeight.bold,
-                            fontSize: 17,
+                        FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: SelectableText(
+                            row.number,
+                            textDirection: TextDirection.ltr,
+                            style: TextStyle(
+                              fontWeight: FontWeight.bold,
+                              fontSize: compact ? 15 : 17,
+                            ),
                           ),
                         ),
                       ],
                     ),
                   ),
                   IconButton(
+                    visualDensity: compact
+                        ? VisualDensity.compact
+                        : VisualDensity.standard,
                     tooltip: 'نسخ رقم الحساب',
                     onPressed: () => copy(row.number),
                     icon: const Icon(Icons.copy),
@@ -201,12 +207,19 @@ class _PaymentCarouselState extends ConsumerState<PaymentCarousel> {
           }
           return LayoutBuilder(
             builder: (context, constraints) {
-              final width = constraints.maxWidth.clamp(1.0, 420.0);
+              final visible = cards.length == 1
+                  ? 1
+                  : constraints.maxWidth < 760
+                  ? 2
+                  : 3;
+              final width = (constraints.maxWidth / visible).clamp(1.0, 420.0);
               final max = (cards.length * width - constraints.maxWidth).clamp(
                 0.0,
                 double.infinity,
               );
-              final pages = (max / width).ceil() + 1;
+              final pages = width < 420
+                  ? cards.length - visible + 1
+                  : (max / width).ceil() + 1;
               return Column(
                 children: [
                   ScrollConfiguration(
@@ -234,7 +247,10 @@ class _PaymentCarouselState extends ConsumerState<PaymentCarousel> {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             for (final item in cards)
-                              SizedBox(width: width, child: card(item)),
+                              SizedBox(
+                                width: width,
+                                child: card(item, width < 230),
+                              ),
                           ],
                         ),
                       ),

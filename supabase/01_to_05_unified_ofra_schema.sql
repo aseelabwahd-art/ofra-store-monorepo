@@ -20,46 +20,18 @@ begin
 end;
 $$;
 
+-- Installed before 12 on a fresh database. No staff resolver means no admin.
 create or replace function public.is_ofra_admin()
-returns boolean
-language plpgsql
-stable
-security definer
-set search_path = public
-as $$
-declare
-  email_val text;
-  role_val text;
-  jwt_role text;
-  user_role text;
-  is_prof_admin boolean := false;
+returns boolean language plpgsql stable security invoker set search_path = '' as $$
 begin
-  if auth.role() is distinct from 'authenticated' then
+  if auth.uid() is null or to_regprocedure('public.ofra_my_permissions()') is null then
     return false;
   end if;
-
-  email_val := lower(coalesce(auth.jwt() ->> 'email', ''));
-  role_val := lower(coalesce(auth.jwt() -> 'app_metadata' ->> 'role', ''));
-  jwt_role := lower(coalesce(auth.jwt() ->> 'role', ''));
-  user_role := lower(coalesce(auth.jwt() -> 'user_metadata' ->> 'role', ''));
-
-  if role_val in ('admin', 'ofra_admin', 'service_role')
-     or jwt_role in ('admin', 'ofra_admin', 'service_role')
-     or user_role in ('admin', 'ofra_admin')
-     or email_val = 'admin@ofrastore.com' then
-    return true;
-  end if;
-
-  if to_regclass('public.profiles') is not null and auth.uid() is not null then
-    execute
-      'select exists(select 1 from public.profiles p where p.id = $1 and lower(coalesce(p.role, '''')) in (''admin'', ''ofra_admin''))'
-      into is_prof_admin
-      using auth.uid();
-  end if;
-
-  return coalesce(is_prof_admin, false);
+  return coalesce((public.ofra_my_permissions()->>'role') in ('owner','manager'), false);
 end;
 $$;
+revoke all on function public.is_ofra_admin() from public, anon;
+grant execute on function public.is_ofra_admin() to authenticated;
 
 -- ----------------------------------------------------------------------------
 -- 2. جدول إعدادات المتجر (store_settings) - موحد مع id = 1 (integer)
@@ -779,20 +751,14 @@ create policy "public_read_coupons" on public.coupons for select to anon, authen
 drop policy if exists "public_read_policies" on public.policies;
 create policy "public_read_policies" on public.policies for select to anon, authenticated using (is_active = true);
 
--- إنشاء الطلبات وتحديث عداد استخدام الكوبون من المتجر
+-- Checkout goes through the Worker and the atomic RPC in 19.
 drop policy if exists "public_insert_orders" on public.orders;
-create policy "public_insert_orders" on public.orders for insert to anon, authenticated with check (true);
-
 drop policy if exists "public_insert_order_items" on public.order_items;
-create policy "public_insert_order_items" on public.order_items for insert to anon, authenticated with check (true);
-
 drop policy if exists "public_update_coupon_usage" on public.coupons;
-create policy "public_update_coupon_usage" on public.coupons for update to anon, authenticated using (is_active = true) with check (true);
+revoke insert on public.orders, public.order_items from public, anon, authenticated;
 
--- صلاحيات الإدارة الكاملة للمستخدمين المعتمدين كأدمن
+-- 13 grants UPDATE to the owner. Do not restore a broader permissive policy.
 drop policy if exists "admin_all_store_settings" on public.store_settings;
-create policy "admin_all_store_settings" on public.store_settings
-for all to authenticated using (public.is_ofra_admin()) with check (public.is_ofra_admin());
 
 drop policy if exists "admin_all_home_sections" on public.home_sections;
 create policy "admin_all_home_sections" on public.home_sections
@@ -822,13 +788,9 @@ drop policy if exists "admin_all_policies" on public.policies;
 create policy "admin_all_policies" on public.policies
 for all to authenticated using (public.is_ofra_admin()) with check (public.is_ofra_admin());
 
+-- Staff order access is mediated by the permission-checked RPCs in 12.
 drop policy if exists "admin_all_orders" on public.orders;
-create policy "admin_all_orders" on public.orders
-for all to authenticated using (public.is_ofra_admin()) with check (public.is_ofra_admin());
-
 drop policy if exists "admin_all_order_items" on public.order_items;
-create policy "admin_all_order_items" on public.order_items
-for all to authenticated using (public.is_ofra_admin()) with check (public.is_ofra_admin());
 
 drop policy if exists "admin_all_customers" on public.customers;
 create policy "admin_all_customers" on public.customers
@@ -843,28 +805,37 @@ insert into storage.buckets (id, name, public)
 values ('store-media', 'store-media', true)
 on conflict (id) do update set public = true;
 
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values ('payment-receipts', 'payment-receipts', false, 5242880,
+        array['image/jpeg','image/png','image/webp'])
+on conflict (id) do update set public = false,
+  file_size_limit = excluded.file_size_limit, allowed_mime_types = excluded.allowed_mime_types;
+
 drop policy if exists "public_read_store_media" on storage.objects;
 create policy "public_read_store_media" on storage.objects
-for select to anon, authenticated using (bucket_id = 'store-media');
+for select to anon, authenticated using (bucket_id = 'store-media' and name not like 'receipts/%');
 
 drop policy if exists "public_upload_receipts_only" on storage.objects;
 drop policy if exists "public_upload_store_media" on storage.objects;
+drop policy if exists "admin_upload_store_media" on storage.objects;
+create policy "admin_upload_store_media" on storage.objects
+for insert to authenticated with check (
+  bucket_id = 'store-media' and name not like 'receipts/%' and public.is_ofra_admin()
+);
+
+-- Storage enforces MIME and size at bucket level, including raw REST uploads.
+-- INSERT preflight can run before object metadata is populated.
 create policy "public_upload_receipts_only" on storage.objects
-for insert to anon, authenticated
-with check (
-  bucket_id = 'store-media'
-  and (
-    name like 'receipts/%'
-    or (storage.foldername(name))[1] = 'receipts'
-    or public.is_ofra_admin()
-  )
+for insert to anon, authenticated with check (
+  bucket_id = 'payment-receipts'
+  and name ~ '^receipts/[A-Za-z0-9_-]{24}[.](jpe?g|png|webp)$'
 );
 
 drop policy if exists "admin_update_store_media" on storage.objects;
 create policy "admin_update_store_media" on storage.objects
 for update to authenticated
-using (bucket_id = 'store-media' and public.is_ofra_admin())
-with check (bucket_id = 'store-media' and public.is_ofra_admin());
+using (bucket_id = 'store-media' and name not like 'receipts/%' and public.is_ofra_admin())
+with check (bucket_id = 'store-media' and name not like 'receipts/%' and public.is_ofra_admin());
 
 drop policy if exists "admin_delete_store_media" on storage.objects;
 create policy "admin_delete_store_media" on storage.objects

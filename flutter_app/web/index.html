@@ -45,6 +45,11 @@
   <link rel="manifest" href="manifest.json">
 </head>
 <body>
+  <div id="store-start" dir="rtl" role="status"
+       style="position:fixed;inset:0;display:grid;place-content:center;text-align:center;background:#f8f7f4;color:#181616;font:16px sans-serif">
+    <strong style="letter-spacing:3px;font: bold 24px serif;color:#936b27">OFRA STORE</strong>
+    <p>جارٍ فتح المتجر…</p>
+  </div>
   <!--
     You can customize the "flutter_bootstrap.js" script.
     This is useful to provide a custom configuration to the Flutter loader
@@ -68,9 +73,26 @@
     }
   </script>
   <script>
-    const boot = document.createElement('script');
-    boot.src = 'flutter_bootstrap.js?v=' + Date.now();
-    document.body.append(boot);
+    const start = document.getElementById('store-start');
+    window.addEventListener('flutter-first-frame', () => start.remove(), {once: true});
+    function bootStore() {
+      const script = document.createElement('script');
+      script.src = 'flutter_bootstrap.js';
+      script.onerror = () => {
+        start.querySelector('p').textContent = 'تعذّر تحميل المتجر. تحقق من الاتصال.';
+        const retry = document.createElement('button');
+        retry.textContent = 'إعادة المحاولة';
+        retry.onclick = () => location.reload();
+        start.append(retry);
+      };
+      document.body.append(script);
+    }
+    if ('serviceWorker' in navigator && window.isSecureContext) {
+      const sw = navigator.serviceWorker;
+      const ready = sw.register('store-cache.js').then(() => sw.ready).catch(() => null);
+      if (sw.controller) bootStore();
+      else Promise.race([ready, new Promise(resolve => setTimeout(resolve, 450))]).then(bootStore);
+    } else bootStore();
   </script>
 </body>
 </html>

@@ -1,3 +1,7 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -5,6 +9,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../products/presentation/viewmodels/products_viewmodel.dart';
 import 'store_catalog.dart';
 import 'store_listing.dart';
+import 'store_read.dart';
 import 'storefront_repository.dart';
 
 final storeSessionProvider =
@@ -37,6 +42,94 @@ class StoreSession extends ChangeNotifier {
   void _publish(List<StoreRow> next) {
     index = ProductIndex();
     _rows = next;
+  }
+
+  static const _key = 'ofra.public.home.v1.$storeReadUrl';
+  bool _started = false;
+  bool _savedPreview = false;
+
+  // Only cache public storefront data. A preview is never a complete listing.
+  Future<void> warm() async {
+    if (_started || !repository.direct) return;
+    _started = true;
+    startListing();
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      if (_token.isCancelled) return;
+      final raw = prefs.getString(_key);
+      if (raw == null) return;
+      final data = jsonDecode(raw) as StoreRow;
+      final age = DateTime.now().difference(
+        DateTime.parse(data['at'] as String),
+      );
+      if (age.isNegative || age > const Duration(days: 2)) return;
+      List<StoreRow> list(String key) =>
+          (data[key] as List).cast<StoreRow>().toList();
+      final cached = StorefrontBundle(
+        settings: data['settings'] as StoreRow,
+        sections: list('sections'),
+        categories: list('categories'),
+        brands: list('brands'),
+        banners: list('banners'),
+        policies: list('policies'),
+      );
+      final products = list('rows');
+      if (rows == null && products.isNotEmpty) {
+        _savedPreview = true;
+        _publish(products);
+        notifyListeners();
+      }
+      if (bundle.value == null && !cached.isEmpty) bundle.value = cached;
+    } catch (_) {
+      // Private browsing, storage quotas and old snapshots must not block startup.
+    }
+  }
+
+  Future<void> _savePreview() async {
+    if (!repository.direct || _bundleAt == null || _savedPreview) return;
+    final current = bundle.value;
+    final products = rows;
+    if (current == null || products == null || products.isEmpty) return;
+    try {
+      final sample = <String, StoreRow>{};
+      for (final row in products.take(48)) {
+        sample[rowId(row)] = row;
+      }
+      // Include items for sections that do not occur on the newest page.
+      if (products.length > 48) {
+        for (final section in current.sections.take(16)) {
+          final matches = current.selectProducts(
+            products,
+            'section',
+            section,
+            index: index,
+          );
+          for (final row in matches.take(8)) {
+            sample[rowId(row)] = row;
+          }
+        }
+      }
+      final raw = jsonEncode({
+        'at': DateTime.now().toIso8601String(),
+        'settings': current.settings,
+        'sections': current.sections,
+        'categories': current.categories,
+        'brands': current.brands,
+        'banners': current.banners,
+        'policies': current.policies,
+        'rows': [
+          for (final row in sample.values.take(144))
+            {...row}
+              ..remove('description_ar')
+              ..remove('short_description_ar'),
+        ],
+      });
+      if (raw.length > 450000) return;
+      final prefs = await SharedPreferences.getInstance();
+      if (!_token.isCancelled) await prefs.setString(_key, raw);
+    } catch (_) {
+      // A failed disk write must not invalidate a successful network response.
+    }
   }
 
   Object? listingError;
@@ -74,6 +167,7 @@ class StoreSession extends ChangeNotifier {
       bundleError = null;
       _bundleAt = DateTime.now();
       bundle.value = next;
+      if (_rowsAt != null || rows?.length == 48) unawaited(_savePreview());
     } catch (error) {
       bundleError = error;
     } finally {
@@ -107,7 +201,10 @@ class StoreSession extends ChangeNotifier {
             ? null
             : (items) {
                 if (_token.isCancelled || items.isEmpty) return;
+                if (_savedPreview && items.length < rows!.length) return;
+                _savedPreview = false;
                 _publish(items);
+                if (items.length == 48) unawaited(_savePreview());
                 notifyListeners();
               },
       );
@@ -115,9 +212,11 @@ class StoreSession extends ChangeNotifier {
       if (replacing && result.isEmpty) {
         throw StateError('لم تصل بيانات المنتجات');
       }
+      _savedPreview = false;
       _publish(result);
       _rowsAt = DateTime.now();
       listingError = null;
+      unawaited(_savePreview());
     } catch (error) {
       listingError = error;
     } finally {

@@ -21,7 +21,9 @@ enum AuthStep {
 
 class AuthState {
   final AuthStep step;
-  final bool phoneMode, busy, googlePending;
+  final bool phoneMode, busy;
+  final String? pendingProvider;
+  bool get googlePending => pendingProvider == 'جوجل';
   final String channel, phone, email;
   final int resendSeconds;
   final AuthUser? user;
@@ -31,7 +33,7 @@ class AuthState {
     this.step = AuthStep.idle,
     this.phoneMode = false,
     this.busy = false,
-    this.googlePending = false,
+    this.pendingProvider,
     this.channel = 'whatsapp',
     this.phone = '',
     this.email = '',
@@ -45,7 +47,7 @@ class AuthState {
     AuthStep? step,
     bool? phoneMode,
     bool? busy,
-    bool? googlePending,
+    String? pendingProvider,
     String? channel,
     String? phone,
     String? email,
@@ -57,7 +59,9 @@ class AuthState {
     step: step ?? this.step,
     phoneMode: phoneMode ?? this.phoneMode,
     busy: busy ?? this.busy,
-    googlePending: googlePending ?? this.googlePending,
+    pendingProvider: (busy ?? this.busy)
+        ? pendingProvider ?? this.pendingProvider
+        : null,
     channel: channel ?? this.channel,
     phone: phone ?? this.phone,
     email: email ?? this.email,
@@ -132,20 +136,13 @@ class AuthViewModel extends Notifier<AuthState> {
 
   void _failure(Object error) {
     final failure = authFailure(error);
-    state = state.change(
-      busy: false,
-      googlePending: false,
-      error: failure.message,
-    );
+    state = state.change(busy: false, error: failure.message);
     if (failure.retryAfter > 0) _startCooldown(failure.retryAfter);
   }
 
-  Future<void> _run(
-    Future<void> Function() action, {
-    bool google = false,
-  }) async {
+  Future<void> _run(Future<void> Function() action, {String? provider}) async {
     if (state.busy) return;
-    state = state.change(busy: true, googlePending: google);
+    state = state.change(busy: true, pendingProvider: provider);
     try {
       await action();
     } catch (e) {
@@ -156,11 +153,7 @@ class AuthViewModel extends Notifier<AuthState> {
   void switchMode(bool phone) {
     if (state.busy) return;
     _repo.cancelRecovery();
-    state = state.change(
-      step: AuthStep.idle,
-      phoneMode: phone,
-      googlePending: false,
-    );
+    state = state.change(step: AuthStep.idle, phoneMode: phone);
   }
 
   void setChannel(String channel) {
@@ -211,7 +204,9 @@ class AuthViewModel extends Notifier<AuthState> {
     String password,
   ) => _run(() async {
     if (name.trim().isEmpty) throw const OtpFailure('أدخل الاسم الكامل.');
-    final number = AuthRemoteDataSource.normalizePhone(phone);
+    final number = phone.trim().isEmpty
+        ? ''
+        : AuthRemoteDataSource.normalizePhone(phone);
     final address = _email(email);
     if (password.length < 8) {
       throw const OtpFailure('استخدم ثمانية أحرف على الأقل.');
@@ -324,16 +319,19 @@ class AuthViewModel extends Notifier<AuthState> {
     if (ref.mounted) _authenticated(user);
   });
 
-  Future<void> signInWithGoogle() => _run(() async {
-    await _repo.signInWithGoogle();
-    if (ref.mounted && state.step != AuthStep.authenticated) {
-      state = state.change(
-        busy: false,
-        googlePending: false,
-        notice: 'أكمل تسجيل الدخول في صفحة جوجل.',
-      );
-    }
-  }, google: true);
+  Future<void> signInWithGoogle() => _oauth('جوجل', _repo.signInWithGoogle);
+  Future<void> signInWithApple() => _oauth('Apple', _repo.signInWithApple);
+
+  Future<void> _oauth(String label, Future<void> Function() launch) =>
+      _run(() async {
+        await launch();
+        if (ref.mounted && state.step != AuthStep.authenticated) {
+          state = state.change(
+            busy: false,
+            notice: 'أكمل تسجيل الدخول في صفحة $label.',
+          );
+        }
+      }, provider: label);
 
   Future<void> continueAsGuest() => _run(() async {
     final guest = await _repo.continueAsGuest();

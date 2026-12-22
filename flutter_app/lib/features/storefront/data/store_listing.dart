@@ -12,6 +12,14 @@ Future<List<StoreRow>> loadStoreRows(
   bool replacing = false,
   bool syncLinks = false,
 }) async {
+  if (syncLinks && search.isEmpty) {
+    try {
+      return await _directRows(dio, token, preview);
+    } on DioException catch (error) {
+      if (token.isCancelled || error.response?.statusCode == 429) rethrow;
+      // Keep the Worker path for deployments with different column grants.
+    }
+  }
   const limit = 50;
   final items = <StoreRow>[];
   final seen = <String>{};
@@ -132,7 +140,7 @@ Future<bool> _attachSectionFields(
             },
           ),
           queryParameters: {
-            'select': 'id,category_id,brand_id,variants,badge_text,tags,home_section_ids,sales_count,views_count,created_at,manage_stock,tag_slug',
+            'select': 'id,category_id,brand_id,variants,badge_text,tags,home_section_ids,sales_count,views_count,created_at,manage_stock,tag_slug,short_description_ar,description_ar',
             'is_active': 'not.is.false',
             'id': 'in.($ids)',
           },
@@ -170,4 +178,64 @@ Future<bool> _attachSectionFields(
 
   await Future.wait([worker(), worker(), worker()]);
   return !stopped && received.length == byId.length;
+}
+
+// Read the listing and its section links together, including the searchable text.
+Future<List<StoreRow>> _directRows(
+  Dio dio,
+  CancelToken token,
+  void Function(List<StoreRow>)? preview,
+) async {
+  const fields =
+      'id,slug,sku,name_ar,name_en,base_price,sale_price,stock_quantity,'
+      'main_image_url,gallery_images,has_variants,variants,is_featured,category_id,'
+      'brand_id,badge_text,tags,home_section_ids,sales_count,views_count,created_at,'
+      'manage_stock,tag_slug,short_description_ar,description_ar';
+  final rows = <StoreRow>[];
+  final ids = <String>{};
+  int? total;
+  var offset = 0;
+  var nextPreview = 48;
+  while (true) {
+    final limit = offset == 0 ? 48 : 192;
+    final result = await dio.get<List<dynamic>>(
+      '$storeReadUrl/rest/v1/products',
+      cancelToken: token,
+      options: storeReadOptions(
+        headers: {
+          'apikey': storeReadKey,
+          if (offset == 0) 'Prefer': 'count=exact',
+        },
+      ),
+      queryParameters: {
+        'select': fields,
+        'is_active': 'eq.true',
+        'order': 'created_at.desc,id.asc',
+        'offset': offset,
+        'limit': limit,
+      },
+    );
+    final page = result.data;
+    if (page == null) throw StateError('لم تصل بيانات المنتجات');
+    total ??= int.tryParse(
+      result.headers.value('content-range')?.split('/').last ?? '',
+    );
+    for (final row in page.cast<StoreRow>()) {
+      if (rowId(row).isEmpty || !ids.add(rowId(row))) {
+        throw StateError('تغيّر ترتيب المنتجات أثناء التحديث');
+      }
+      rows.add(row);
+    }
+    offset += page.length;
+    if (total != null && offset >= total) return rows;
+    if (page.isEmpty) {
+      if (total != null) throw StateError('لم يكتمل تحميل المنتجات');
+      return rows;
+    }
+    if (total == null && page.length < limit) return rows;
+    if (rows.length >= nextPreview) {
+      preview?.call(List.unmodifiable(rows));
+      nextPreview = rows.length * 3;
+    }
+  }
 }

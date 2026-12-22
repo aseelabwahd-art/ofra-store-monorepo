@@ -48,14 +48,13 @@ class OfraStoreCheckout {
     }
 
     addToCart(product, variant = null, quantity = 1) {
-        const unitPrice = variant && variant.price != null && variant.price !== ''
-            ? Number(variant.price)
-            : Number(product.sale_price ?? product.base_price ?? 0);
-
-        const variantKey = variant
-            ? (variant.name || variant.option_name || variant.option_value || '')
-            : '';
-        const itemKey = `${product.id}::${variantKey}`;
+        const base = Number(variant?.price === '' ? product.base_price : variant?.price ?? product.base_price);
+        const sale = Number(variant ? variant.sale_price : product.sale_price);
+        const unitPrice = sale > 0 && sale < base ? sale : base;
+        const variantKey = variant && (variant.option_value_ar || variant.option_name_ar ||
+            variant.option_value || variant.option_name || variant.name_ar || variant.label_ar ||
+            variant.title || variant.name || variant.id || 'خيار');
+        const itemKey = `${product.id}::${variant?.id ?? variant?.variant_id ?? variantKey ?? ''}`;
         const existing = this.cart.find(it => it.key === itemKey);
 
         if (existing) {
@@ -66,6 +65,7 @@ class OfraStoreCheckout {
                 product_id: product.id,
                 product_name: product.name_ar || product.name_en || 'منتج',
                 sku: product.sku || null,
+                variant_id: variant?.id ?? variant?.variant_id ?? null,
                 variant_name: variantKey || null,
                 image_url: (variant && (variant.image_url || variant.image)) || this.getProductPrimaryImage(product),
                 unit_price: unitPrice,
@@ -409,17 +409,26 @@ class OfraStoreCheckout {
 
     async uploadReceipt(file) {
         if (!file) return null;
-        const ext = (file.name.split('.').pop() || 'jpg').toLowerCase().replace(/[^a-z0-9]/g, '') || 'jpg';
-        const filePath = `receipts/${Date.now()}_${Math.random().toString(36).slice(2, 8)}.${ext}`;
-        const bucket = encodeURIComponent(this.sync.bucket || 'store-media');
+        const ext = file.name.match(/\.(jpe?g|png|webp)$/i)?.[1].toLowerCase();
+        const mime = {jpg:'image/jpeg', jpeg:'image/jpeg', png:'image/png', webp:'image/webp'}[ext];
+        const invalid = new Error('اختر صورة JPEG أو PNG أو WebP بحجم لا يتجاوز 5 ميغابايت.');
+        if (!mime || file.type !== mime || !file.size || file.size > 5242880) throw invalid;
+        const header = new Uint8Array(await file.slice(0, 12).arrayBuffer());
+        const matches = (bytes, offset = 0) => bytes.every((b, i) => header[offset + i] === b);
+        if (mime === 'image/png' ? !matches([137,80,78,71,13,10,26,10])
+            : mime === 'image/jpeg' ? !matches([255,216,255])
+            : !matches([82,73,70,70]) || !matches([87,69,66,80], 8)) throw invalid;
+        const id = crypto.randomUUID().replaceAll('-', '').slice(0, 24);
+        const filePath = `receipts/${id}.${ext}`;
+        const bucket = 'payment-receipts';
 
         const res = await fetch(`${this.sync.url}/storage/v1/object/${bucket}/${filePath}`, {
             method: 'POST',
             headers: {
                 apikey: this.sync.anonKey,
-                Authorization: `Bearer ${this.sync.anonKey}`,
-                'Content-Type': file.type || 'application/octet-stream',
-                'x-upsert': 'true',
+                ...(!this.sync.anonKey.startsWith('sb_publishable_') &&
+                    {Authorization: `Bearer ${this.sync.anonKey}`}),
+                'Content-Type': mime,
             },
             body: file,
         });
@@ -429,10 +438,11 @@ class OfraStoreCheckout {
             throw new Error(`فشل رفع إيصال الدفع: ${errText}`);
         }
 
-        return `${this.sync.url}/storage/v1/object/public/${bucket}/${filePath}`;
+        return `${this.sync.url}/storage/v1/object/authenticated/${bucket}/${filePath}`;
     }
 
     async submitOrder({
+        sessionClient,
         customerName,
         customerPhone,
         customerEmail = '',
@@ -452,99 +462,43 @@ class OfraStoreCheckout {
 
         const receiptUrl = receiptFile ? await this.uploadReceipt(receiptFile) : null;
         const totals = this.getTotals(shippingFee);
-        const orderNumber = `OFRA-${new Date().getFullYear()}-${Math.floor(100000 + Math.random() * 900000)}`;
-
-        const addressObj = {
-            governorate: String(governorate || '').trim(),
-            city: String(city || '').trim(),
-            full_address: String(fullAddress || '').trim(),
-        };
-
-        const orderPayload = {
-            order_number: orderNumber,
-            customer_name: String(customerName).trim(),
-            customer_phone: String(customerPhone).trim(),
-            customer_email: String(customerEmail || '').trim() || null,
-            shipping_address: addressObj,
-            payment_method: paymentMethod,
-            payment_receipt_url: receiptUrl,
-            subtotal_amount: totals.subtotal,
-            discount_amount: totals.discount,
-            shipping_amount: totals.shipping,
-            total_amount: totals.total,
-            currency_code: currencyCode,
-            coupon_code: this.appliedCoupon ? this.appliedCoupon.code : null,
-            items: this.cart,
-            customer_note: String(customerNote || '').trim() || null,
-            order_status: 'pending_review',
-        };
-
-        const orderRes = await fetch(`${this.sync.url}/rest/v1/orders`, {
+        const session = await sessionClient?.auth.getSession();
+        if (session?.error) throw new Error('تعذّر التحقق من الحساب.');
+        const token = session?.data?.session?.access_token;
+        let ticket;
+        if (token) {
+            const result = await sessionClient.rpc('ofra_checkout_ticket');
+            if (result.error || !result.data) throw new Error('تعذّر ربط الطلب بالحساب.');
+            ticket = result.data;
+        }
+        const response = await fetch('https://ofra-store-api.aseelabwahd.workers.dev/api/orders', {
             method: 'POST',
-            headers: this.sync.headers({
-                'Content-Type': 'application/json',
-                Prefer: 'return=representation',
+            redirect: 'error',
+            headers: {'Content-Type':'application/json', ...(token && {Authorization:'Bearer ' + token})},
+            body: JSON.stringify({
+                customer_name: customerName.trim(),
+                customer_phone: customerPhone.trim(),
+                customer_email: customerEmail.trim() || null,
+                customer_note: customerNote.trim(),
+                shipping_address: {governorate, city, full_address: fullAddress, account_ticket:ticket},
+                payment_method: paymentMethod === 'bank_transfer' ? 'transfer_wallet' : paymentMethod,
+                payment_receipt_url: receiptUrl,
+                currency_code: currencyCode,
+                coupon_code: this.appliedCoupon?.code,
+                subtotal_yer: totals.subtotal, discount_yer: totals.discount,
+                shipping_yer: totals.shipping, total_yer: totals.total,
+                items: this.cart.map(it => ({
+                    product_id: it.product_id, variant_id: it.variant_id,
+                    variant_name: it.variant_name, quantity: it.quantity,
+                    unit_price_yer: it.unit_price, total_price_yer: it.quantity * it.unit_price,
+                })),
             }),
-            body: JSON.stringify(orderPayload),
         });
-
-        if (!orderRes.ok) {
-            const err = await orderRes.text();
-            throw new Error(`تعذر إنشاء الطلب: ${err}`);
+        const result = await response.json();
+        if (!response.ok || result.ok !== true || result.persisted !== true || !result.order?.order_number) {
+            throw new Error('لم يتأكد حفظ الطلب. راجع السلة والأسعار وبيانات الدفع.');
         }
-
-        const createdRows = await orderRes.json();
-        const createdOrder = Array.isArray(createdRows) ? createdRows[0] : createdRows;
-
-        if (createdOrder && createdOrder.id) {
-            const itemsRows = this.cart.map(it => {
-                const qty = Math.max(1, Number(it.quantity || 1));
-                const unitPrice = Number(it.unit_price || 0);
-                const lineTotal = unitPrice * qty;
-                return {
-                    order_id: createdOrder.id,
-                    product_id: it.product_id || null,
-                    variant_id: it.variant_id || null,
-                    product_name_ar: String(it.product_name || 'منتج').trim(),
-                    variant_label_ar: it.variant_name || null,
-                    sku: it.sku || null,
-                    image_url: it.image_url || null,
-                    unit_price: unitPrice,
-                    quantity: qty,
-                    line_total: lineTotal,
-                    variant_name: it.variant_name || null,
-                    total_price: lineTotal,
-                };
-            });
-
-            const itemsRes = await fetch(`${this.sync.url}/rest/v1/order_items`, {
-                method: 'POST',
-                headers: this.sync.headers({
-                    'Content-Type': 'application/json',
-                    Prefer: 'return=minimal',
-                }),
-                body: JSON.stringify(itemsRows),
-            });
-
-            if (!itemsRes.ok) {
-                const itemsErr = await itemsRes.text();
-                throw new Error(`تعذر حفظ عناصر الطلب: ${itemsErr}`);
-            }
-        }
-
-        if (this.appliedCoupon && this.appliedCoupon.id) {
-            const nextCount = Number(this.appliedCoupon.used_count || 0) + 1;
-            await fetch(`${this.sync.url}/rest/v1/coupons?id=eq.${encodeURIComponent(String(this.appliedCoupon.id))}`, {
-                method: 'PATCH',
-                headers: this.sync.headers({
-                    'Content-Type': 'application/json',
-                    Prefer: 'return=minimal',
-                }),
-                body: JSON.stringify({ used_count: nextCount }),
-            }).catch(() => { });
-        }
-
         this.clearCart();
-        return createdOrder || orderPayload;
+        return result.order;
     }
 }

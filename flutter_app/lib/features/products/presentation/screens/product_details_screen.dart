@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../../../core/constants/api_constants.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../data/product_model.dart';
+import '../../data/product_suggestions.dart';
 import '../viewmodels/products_viewmodel.dart';
 
 class ProductDetailsScreen extends ConsumerStatefulWidget {
@@ -68,12 +69,12 @@ class _ProductDetailsScreenState extends ConsumerState<ProductDetailsScreen> {
 
     final suggestedProducts =
         widget.suggestions ??
-        ref
-            .watch(catalogViewModelProvider)
-            .items
-            .where((p) => p.id != widget.initialProduct.id && p.isInStock)
-            .take(6)
-            .toList();
+        productSuggestions<ProductModel>(
+          widget.initialProduct.id,
+          ref.watch(catalogViewModelProvider).items,
+          idOf: (p) => p.id,
+          toProduct: (p) => p,
+        );
 
     final detailsAsync = widget.initialProduct.slug.isNotEmpty
         ? ref.watch(productDetailsProvider(widget.initialProduct.slug))

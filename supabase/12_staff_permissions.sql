@@ -59,6 +59,16 @@ returns jsonb language sql stable security definer set search_path = '' as $$
   ), '{"role":null,"permissions":[]}'::jsonb)
 $$;
 
+-- ofra_my_permissions checks the confirmed Auth user and current membership.
+drop policy if exists "staff_read_payment_receipts" on storage.objects;
+create policy "staff_read_payment_receipts" on storage.objects
+for select to authenticated using (
+  -- Allow staff to sign legacy receipts while the Storage move is in progress.
+  bucket_id in ('payment-receipts','store-media')
+  and name ~ '^receipts/[A-Za-z0-9_-]{1,128}[.](jpe?g|png|webp)$'
+  and ((select public.ofra_my_permissions())->'permissions') ? 'orders.read'
+);
+
 create or replace function ofra_staff.require_permission(p text)
 returns void language plpgsql security definer set search_path = '' as $$
 begin
@@ -143,8 +153,7 @@ begin
   return jsonb_build_object('ok',true);
 end $$;
 
--- Supersede the older all-or-nothing staff paths. Public checkout INSERT
--- policies and customer history RPCs are independent of admin operations.
+-- Dashboard operations use this permission-checked RPC independently of checkout.
 drop policy if exists admin_all_orders on public.orders;
 drop policy if exists admin_all_order_items on public.order_items;
 alter table public.orders enable row level security;

@@ -167,6 +167,7 @@ class StorefrontRepository {
     final normalized = _settings(
       (settings is List ? settings.firstOrNull ?? {} : settings ?? {}) as Map,
     );
+    ApiConstants.updateShipping(normalized);
     final sections = _rows(
       mergeSections(Map<String, dynamic>.from(payload), normalized),
     );

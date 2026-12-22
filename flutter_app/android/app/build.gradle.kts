@@ -1,7 +1,39 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
     id("dev.flutter.flutter-gradle-plugin")
+}
+
+val signingPropertiesPath = System.getenv("OFRA_KEY_PROPERTIES")
+    ?.trim()
+    ?.takeIf { it.isNotEmpty() }
+val signingPropertiesFile = signingPropertiesPath?.let { file(it) }
+val signingProperties = Properties()
+if (signingPropertiesFile?.isFile == true) {
+    signingPropertiesFile.inputStream().use { signingProperties.load(it) }
+}
+
+val storeFilePath = signingProperties.getProperty("storeFile")
+    ?.trim()
+    ?.takeIf { it.isNotEmpty() }
+val releaseStoreFile = storeFilePath?.let { file(it) }
+val requiredSigningProperties = listOf("storePassword", "keyAlias", "keyPassword")
+val releaseSigningReady =
+    signingPropertiesFile?.isFile == true &&
+        requiredSigningProperties.all {
+            !signingProperties.getProperty(it).isNullOrBlank()
+        } &&
+        releaseStoreFile?.isFile == true
+val releaseTaskRequested = gradle.startParameter.taskNames.any {
+    it.contains("release", ignoreCase = true)
+}
+
+if (releaseTaskRequested && !releaseSigningReady) {
+    throw GradleException(
+        "Release signing requires OFRA_KEY_PROPERTIES with valid signing properties and keystore."
+    )
 }
 
 android {
@@ -29,11 +61,25 @@ android {
         versionName = flutter.versionName
     }
 
+    signingConfigs {
+        create("release") {
+            if (releaseSigningReady) {
+                keyAlias = checkNotNull(signingProperties.getProperty("keyAlias"))
+                keyPassword = checkNotNull(signingProperties.getProperty("keyPassword"))
+                storeFile = releaseStoreFile
+                storePassword = checkNotNull(signingProperties.getProperty("storePassword"))
+            }
+        }
+    }
+
     buildTypes {
-        release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+        getByName("release") {
+            signingConfig = signingConfigs.getByName("release")
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt")
+            )
         }
     }
 }

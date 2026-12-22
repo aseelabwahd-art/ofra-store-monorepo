@@ -8,6 +8,9 @@ import 'package:flutter_svg/flutter_svg.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:ofra_store_app/features/storefront/data/storefront_repository.dart';
+import 'package:ofra_store_app/features/products/data/product_model.dart';
+import 'package:ofra_store_app/features/products/data/product_suggestions.dart';
+import 'package:ofra_store_app/features/storefront/data/store_catalog.dart';
 import 'package:ofra_store_app/features/products/presentation/viewmodels/products_viewmodel.dart';
 import 'package:ofra_store_app/features/storefront/presentation/screens/storefront_home_screen.dart';
 
@@ -519,7 +522,300 @@ void main() {
       expect(find.byType(AppBar), findsOneWidget);
       await switchTo(2);
       await switchTo(1);
+      await t.pageBack();
+      await t.pumpAndSettle();
+      await t.tap(find.byKey(const ValueKey('store-menu')));
+      await t.pumpAndSettle();
+      final menu = find.byType(BottomSheet);
+      for (final title in titles) {
+        expect(
+          find.descendant(of: menu, matching: find.text(title)),
+          findsNothing,
+        );
+      }
+      await t.tap(find.descendant(of: menu, matching: find.text('العناية')));
+      await t.pumpAndSettle();
+      expect(
+        t.widget<ChoiceChip>(find.widgetWithText(ChoiceChip, 'الكل')).selected,
+        isTrue,
+      );
+      expect(find.text('Product 0'), findsOneWidget);
+      expect(find.text('Product 1'), findsOneWidget);
+      await switchTo(2);
+      await switchTo(1);
       expect(calls, 1);
+    },
+  );
+
+  test('search normalizes Arabic, matches anywhere and includes all active matches', () {
+    final index = ProductIndex();
+    final rows = <StoreRow>[
+      {'id': 'a', 'name_ar': 'عِطر الورد'},
+      {'id': 'b', 'name_ar': 'زيت عطر'},
+      {
+        'id': 'c',
+        'tags': [
+          {'name_ar': 'عطري'},
+        ],
+      },
+      {'id': 'd', 'description_ar': '<p>برائحة العطر</p>'},
+      {'id': 'e', 'brand_id': 'b1'},
+      {'id': 'f', 'name_ar': 'عطر', 'is_active': false},
+    ];
+    final brands = <StoreRow>[
+      {'id': 'b1', 'name_ar': 'دار العطر', 'name_en': 'Perfume House'},
+    ];
+    expect(index.search(rows, brands, 'عطر').map(rowId), [
+      'a',
+      'b',
+      'c',
+      'd',
+      'e',
+    ]);
+    expect(index.search(rows, brands, 'FUME').map(rowId), ['e']);
+    expect(index.search(rows, brands, '  '), isEmpty);
+  });
+
+  test(
+    'suggestions vary by product, exclude duplicates and unavailable items',
+    () {
+      final items = [
+        for (var i = 0; i < 24; i++)
+          ProductModel.fromJson({
+            'id': 'p$i',
+            'name_ar': 'Product $i',
+            'stock_quantity': i == 0 ? 0 : 5,
+          }),
+      ];
+      List<String> related(String id) => productSuggestions<ProductModel>(
+        id,
+        [...items, ...items],
+        idOf: (p) => p.id,
+        toProduct: (p) => p,
+        relevance: (p) => p.id == 'p5' ? 1 : 0,
+      ).map((p) => p.id).toList();
+      final first = related('p1');
+      expect(first, related('p1'));
+      expect(first.first, 'p5');
+      expect(first.toSet(), hasLength(6));
+      expect(first, isNot(contains('p0')));
+      expect(first, isNot(contains('p1')));
+      expect(first.toSet(), isNot(equals(related('p2').toSet())));
+    },
+  );
+
+  test('product similarity considers description, tags and usage', () {
+    final index = ProductIndex();
+    final current = <String, dynamic>{
+      'name_ar': 'Rose moisturizer',
+      'description_ar': '<p>Daily cream for sensitive skin</p>',
+      'tags': ['dry-skin'],
+      'usage_ar': 'Apply to face at night',
+      'brand_id': 'brand-a',
+      'category_id': 'category-a',
+    };
+    final related = <String, dynamic>{
+      'name_ar': 'Night face cream',
+      'description_ar': 'For sensitive skin',
+      'tags': ['dry-skin'],
+      'usage_ar': 'Apply every night',
+      'brand_id': 'brand-b',
+      'category_id': 'category-b',
+    };
+    final sameBrand = <String, dynamic>{
+      'name_ar': 'Silk scarf',
+      'description_ar': 'Woven fabric accessory',
+      'tags': ['clothing'],
+      'usage_ar': 'Wear with formal clothes',
+      'brand_id': 'brand-a',
+      'category_id': 'category-c',
+    };
+
+    expect(
+      index.similarity(current, related),
+      greaterThan(index.similarity(current, sameBrand)),
+    );
+  });
+
+  testWidgets(
+    'mobile search shows live results without submitting or reloading',
+    (t) async {
+      await t.binding.setSurfaceSize(const Size(375, 700));
+      addTearDown(() => t.binding.setSurfaceSize(null));
+      final repository = fixture({
+        'settings': {
+          'search_box': {'bg_color': '#123456', 'text_color': '#abcdef'},
+          'header_icons': {
+            'search': {'color': '#fedcba', 'bg_color': '#654321'},
+          },
+        },
+        'brands': [
+          {'id': 'brand', 'name_ar': 'Lumina'},
+        ],
+      });
+      var calls = 0;
+      final dio = Dio();
+      dio.interceptors.add(
+        InterceptorsWrapper(
+          onRequest: (req, handler) {
+            calls++;
+            handler.resolve(
+              Response(
+                requestOptions: req,
+                data: {
+                  'ok': true,
+                  'total': 2,
+                  'items': [
+                    {
+                      'id': 'a',
+                      'name_ar': 'Rose Oil',
+                      'tags': ['morning'],
+                      'home_section_ids': [],
+                      'stock_quantity': 3,
+                    },
+                    {
+                      'id': 'b',
+                      'name_ar': 'Mist',
+                      'brand_id': 'brand',
+                      'description_ar': 'night cream',
+                      'tags': [],
+                      'home_section_ids': [],
+                      'stock_quantity': 2,
+                    },
+                  ],
+                },
+              ),
+            );
+          },
+        ),
+      );
+      await t.pumpWidget(
+        ProviderScope(
+          overrides: [dioProvider.overrideWithValue(dio)],
+          child: MaterialApp(
+            home: StorefrontHomeScreen(repository: repository),
+          ),
+        ),
+      );
+      await t.pumpAndSettle();
+      await t.tap(find.byKey(const ValueKey('store-search')));
+      await t.pumpAndSettle();
+      final field = find.byKey(const ValueKey('store-search-field'));
+      final input = t.widget<TextField>(field);
+      expect(t.getTopLeft(field).dy, lessThan(80));
+      expect(input.style?.color, const Color(0xffabcdef));
+      expect(input.decoration?.fillColor, const Color(0xff123456));
+      final searchIcon = t.widget<IconButton>(
+        find.descendant(
+          of: field,
+          matching: find.byKey(const ValueKey('store-search')),
+        ),
+      );
+      expect((searchIcon.icon as Icon).color, const Color(0xfffedcba));
+      expect(
+        searchIcon.style!.backgroundColor!.resolve({}),
+        const Color(0xff654321),
+      );
+      for (final query in ['oil', 'morning', 'night', 'lumi', 'absent']) {
+        await t.enterText(field, query);
+        await t.pumpAndSettle();
+        expect(
+          find.text('Rose Oil'),
+          ['oil', 'morning'].contains(query) ? findsOneWidget : findsNothing,
+        );
+        expect(
+          find.text('Mist'),
+          ['night', 'lumi'].contains(query) ? findsOneWidget : findsNothing,
+        );
+      }
+      expect(find.text('لا توجد نتائج'), findsOneWidget);
+      expect(calls, 1);
+      await t.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets(
+    'menu shows root sections and section filters isolate subcategory products',
+    (t) async {
+      final repository = fixture({
+        'home_sections': [
+          {'id': 'main', 'title_ar': 'العناية', 'filter_rule': 'by_branch'},
+          {
+            'id': 'dry',
+            'title_ar': 'الجافة',
+            'parent_section_id': 'main',
+            'filter_rule': 'by_tag',
+            'tag_slug': 'dry',
+          },
+        ],
+      });
+      final dio = Dio();
+      dio.interceptors.add(
+        InterceptorsWrapper(
+          onRequest: (request, handler) {
+            handler.resolve(
+              Response(
+                requestOptions: request,
+                data: {
+                  'ok': true,
+                  'total': 2,
+                  'items': [
+                    {
+                      'id': 'all-product',
+                      'name_ar': 'مرطب عام',
+                      'stock_quantity': 2,
+                      'home_section_ids': ['main'],
+                      'tags': [],
+                    },
+                    {
+                      'id': 'dry-product',
+                      'name_ar': 'مرطب للبشرة الجافة',
+                      'stock_quantity': 2,
+                      'home_section_ids': ['dry'],
+                      'tags': ['dry'],
+                    },
+                  ],
+                },
+              ),
+            );
+          },
+        ),
+      );
+      await t.pumpWidget(
+        ProviderScope(
+          overrides: [dioProvider.overrideWithValue(dio)],
+          child: MaterialApp(
+            home: StorefrontHomeScreen(repository: repository),
+          ),
+        ),
+      );
+      await t.pumpAndSettle();
+      await t.tap(find.byKey(const ValueKey('store-menu')));
+      await t.pumpAndSettle();
+
+      final menu = find.byType(BottomSheet);
+      expect(
+        find.descendant(of: menu, matching: find.text('العناية')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: menu, matching: find.text('الجافة')),
+        findsNothing,
+      );
+      await t.tap(find.descendant(of: menu, matching: find.text('العناية')));
+      await t.pumpAndSettle();
+
+      expect(find.text('مرطب عام'), findsOneWidget);
+      expect(find.text('مرطب للبشرة الجافة'), findsOneWidget);
+      await t.tap(find.widgetWithText(ChoiceChip, 'الجافة'));
+      await t.pumpAndSettle();
+      expect(find.text('مرطب عام'), findsNothing);
+      expect(find.text('مرطب للبشرة الجافة'), findsOneWidget);
+
+      await t.tap(find.widgetWithText(ChoiceChip, 'الكل'));
+      await t.pumpAndSettle();
+      expect(find.text('مرطب عام'), findsOneWidget);
+      expect(find.text('مرطب للبشرة الجافة'), findsOneWidget);
     },
   );
 
@@ -597,18 +893,20 @@ void main() {
           Offset position(String id) =>
               t.getCenter(find.byKey(ValueKey('store-$id')));
           final center = t.getCenter(find.text('OFRA STORE'));
-          for (final id in ['menu', 'home', 'language', 'currency']) {
+          for (final id in ['menu', 'search', 'currency', 'language']) {
             expect(position(id).dy, closeTo(center.dy, 1));
             expect(
               position(id).dx,
-              ['menu', 'home'].contains(id)
+              ['menu', 'search'].contains(id)
                   ? greaterThan(center.dx)
                   : lessThan(center.dx),
             );
           }
+          expect(position('menu').dx, greaterThan(position('search').dx));
+          expect(position('currency').dx, greaterThan(position('language').dx));
           final xs = [
+            'home',
             'back',
-            'search',
             'cart',
             'account',
           ].map((id) => position(id).dx).toList();
@@ -616,7 +914,9 @@ void main() {
             xs,
             orderedEquals(xs.toList()..sort((a, b) => b.compareTo(a))),
           );
-          expect(position('back').dy, greaterThan(580));
+          for (final id in ['home', 'back', 'cart', 'account']) {
+            expect(position(id).dy, greaterThan(580));
+          }
         }
         expect(t.getCenter(find.text('OFRA STORE')).dx, closeTo(width / 2, 1));
         expect(
@@ -644,7 +944,7 @@ void main() {
     },
   );
   testWidgets(
-    'Mobile back uses saved colors, pops account and safely handles root',
+    'Mobile controls retain their settings and navigate from both bars',
     (t) async {
       FlutterSecureStorage.setMockInitialValues({});
       addTearDown(() => t.binding.setSurfaceSize(null));
@@ -653,6 +953,8 @@ void main() {
         'settings': {
           'header_icons': {
             'back': {'color': '#112233', 'bg_color': '#ffeecc'},
+            'home': {'color': '#123456', 'bg_color': '#abcdef'},
+            'search': {'color': '#654321', 'bg_color': '#fedcba'},
           },
         },
         'banners': [],
@@ -669,6 +971,22 @@ void main() {
       );
       await t.pumpAndSettle();
       final back = find.byKey(const ValueKey('store-back'));
+      final home = find.byKey(const ValueKey('store-home'));
+      final search = find.byKey(const ValueKey('store-search'));
+      for (final (finder, icon, fg, bg) in [
+        (home, Icons.home_outlined, 0xff123456, 0xffabcdef),
+        (search, Icons.search, 0xff654321, 0xfffedcba),
+      ]) {
+        final control = t.widget<IconButton>(finder);
+        expect((control.icon as Icon).icon, icon);
+        expect((control.icon as Icon).color, Color(fg));
+        expect(control.style!.backgroundColor!.resolve({}), Color(bg));
+      }
+      await t.tap(search);
+      await t.pumpAndSettle();
+      expect(find.byKey(const ValueKey('store-search-field')), findsOneWidget);
+      await t.tap(find.byTooltip('إغلاق'));
+      await t.pumpAndSettle();
       final button = t.widget<IconButton>(back);
       expect((button.icon as Icon).color, const Color(0xff112233));
       expect(
@@ -680,6 +998,11 @@ void main() {
       expect(find.byKey(const ValueKey('كلمة المرور')), findsOneWidget);
       expect(find.text('OFRA STORE'), findsNothing);
       await t.tap(back);
+      await t.pumpAndSettle();
+      expect(find.text('OFRA STORE'), findsOneWidget);
+      await t.tap(find.byKey(const ValueKey('store-account')));
+      await t.pumpAndSettle();
+      await t.tap(home);
       await t.pumpAndSettle();
       expect(find.text('OFRA STORE'), findsOneWidget);
       await t.tap(back);

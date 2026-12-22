@@ -80,7 +80,7 @@
                 ? {}
                 : { Prefer: 'return=representation' };
             const res = await window.sbReq(path, method, parsedBody, extraHeaders);
-            if (path.startsWith('banners') && ['PATCH','POST'].includes(method) && !res?.data?.length) {
+            if (path.startsWith('banners') && ['PATCH', 'POST'].includes(method) && !res?.data?.length) {
                 throw new Error('لم يتم حفظ البانر، تحقق من الصلاحيات ومعرّف البانر');
             }
             return Array.isArray(res?.data) ? res.data : (res?.data ?? res);
@@ -462,7 +462,7 @@
             updated_at: new Date().toISOString(),
         };
         // A partial form must never clear fields maintained by another editor.
-        for (const key of ['title_en','subtitle_ar','subtitle_en','title_font_size','text_position','cta_text_ar','cta_text_en','cta_bg_color','cta_text_color','show_cta']) {
+        for (const key of ['title_en', 'subtitle_ar', 'subtitle_en', 'title_font_size', 'text_position', 'cta_text_ar', 'cta_text_en', 'cta_bg_color', 'cta_text_color', 'show_cta']) {
             if (!document.getElementById('b_' + key)) delete payload[key];
         }
         return payload;
@@ -579,6 +579,7 @@
             const el = document.getElementById(id);
             if (el) el.value = '';
         });
+        if (document.getElementById('br_bg_color')) document.getElementById('br_bg_color').value = '#FFFFFF';
         if (document.getElementById('br_title_color')) document.getElementById('br_title_color').value = '#111111';
         if (document.getElementById('br_font_family')) document.getElementById('br_font_family').value = 'Cairo';
         if (document.getElementById('br_sort_order')) document.getElementById('br_sort_order').value = 1;
@@ -632,6 +633,8 @@
             || `brand-${Date.now()}`;
         const multi = document.getElementById('br_home_sections');
         const selectedSecs = multi ? Array.from(multi.selectedOptions || []).map(o => o.value) : [];
+        const rawBgColor = (document.getElementById('br_bg_color')?.value || '').trim();
+        const safeBgColor = isSafeColor(rawBgColor) ? normalizeHexColor(rawBgColor, '#FFFFFF') : '#FFFFFF';
         const rawColor = (document.getElementById('br_title_color')?.value || '').trim();
         const safeColor = isSafeColor(rawColor) ? normalizeHexColor(rawColor, '#111111') : '#111111';
         const existingItem = id
@@ -652,7 +655,9 @@
             is_active: document.getElementById('br_is_active')?.value !== 'false',
             home_section_ids: selectedSecs,
             ...(existingItem?.logo_fit || document.getElementById('br_fit').value === 'cover'
-              ? {logo_fit: document.getElementById('br_fit').value} : {}),
+                ? { logo_fit: document.getElementById('br_fit').value } : {}),
+            bg_color: safeBgColor,
+            logo_bg_color: safeBgColor,
             text_color: safeColor,
             title_color: safeColor,
             font_family: (document.getElementById('br_font_family')?.value || '').trim() || 'Cairo',
@@ -725,13 +730,14 @@
             const rawLogo = br.logo_url || br.icon_url || br.image_url || '';
             const cleanLogo = typeof safeUrl === 'function' ? safeUrl(rawLogo) : rawLogo;
             const fontLabel = br.font_family ? ` • ${br.font_family}` : '';
+            const bgVal = br.logo_bg_color || br.bg_color || '#FFFFFF';
             const colorVal = br.title_color || br.text_color || '#111111';
             return `
               <tr>
-                <td>${cleanLogo ? `<img src="${esc(cleanLogo)}" alt="" style="width:40px;height:40px;object-fit:cover;border-radius:50%;border:1px solid #eee" />` : '—'}</td>
+                <td>${cleanLogo ? `<img src="${esc(cleanLogo)}" alt="" style="width:40px;height:40px;object-fit:cover;border-radius:50%;border:1px solid #eee;background:${esc(bgVal)}" />` : '—'}</td>
                 <td>
                   <strong>${esc(br.name_ar)}</strong>
-                  <div style="font-size:11.5px;color:#666;margin-top:2px">لون: ${esc(colorVal)}${esc(fontLabel)}</div>
+                  <div style="font-size:11.5px;color:#666;margin-top:2px">خلفية: ${esc(bgVal)} • نص: ${esc(colorVal)}${esc(fontLabel)}</div>
                 </td>
                 <td>${esc(br.sort_order ?? 1)}</td>
                 <td>${br.is_active !== false ? 'نشط' : 'غير نشط'}</td>
@@ -751,7 +757,7 @@
         const brand = encodeURIComponent(brandId);
         const guard = link ? 'is.null' : 'eq.' + brand;
         const result = await window.sbReq('products?id=eq.' + encodeURIComponent(productId) +
-            '&brand_id=' + guard, 'PATCH', {brand_id: link ? brandId : null}, {Prefer: 'return=representation'});
+            '&brand_id=' + guard, 'PATCH', { brand_id: link ? brandId : null }, { Prefer: 'return=representation' });
         if (result.data?.length !== 1) throw new Error('تغيّر ارتباط المنتج، حدّث القائمة');
     }
 
@@ -770,7 +776,7 @@
             list.textContent = 'جارٍ التحميل…';
             try {
                 const filter = link ? 'is.null' : 'eq.' + encodeURIComponent(brandId);
-                const {data} = await window.sbReq('products?select=id,name_ar,sku&brand_id=' + filter +
+                const { data } = await window.sbReq('products?select=id,name_ar,sku&brand_id=' + filter +
                     '&order=name_ar.asc,id.asc&offset=' + offset + '&limit=' + (size + 1));
                 if (!dialog.open) return;
                 list.textContent = data.length ? '' : 'لا توجد منتجات';
@@ -792,7 +798,7 @@
                             line.append(document.createTextNode(error.message));
                         }
                     };
-                    line.append(action, document.createTextNode([item.name_ar,item.sku].filter(Boolean).join(' · ')));
+                    line.append(action, document.createTextNode([item.name_ar, item.sku].filter(Boolean).join(' · ')));
                     list.append(line);
                 }
                 next.disabled = data.length <= size;

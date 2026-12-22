@@ -12,12 +12,16 @@ import 'package:ofra_store_app/features/checkout/presentation/viewmodels/checkou
 import 'package:ofra_store_app/features/auth/data/datasources/auth_remote_datasource.dart';
 import 'package:ofra_store_app/features/products/presentation/viewmodels/products_viewmodel.dart';
 import 'package:ofra_store_app/features/products/data/product_model.dart';
+import 'package:ofra_store_app/features/products/data/product_repository.dart';
 import 'package:ofra_store_app/features/storefront/presentation/screens/storefront_home_screen.dart';
 
 import 'package:ofra_store_app/features/auth/domain/models/auth_user.dart';
 import 'package:ofra_store_app/features/auth/domain/repositories/auth_repository.dart';
 import 'package:ofra_store_app/features/auth/presentation/viewmodels/auth_viewmodel.dart';
 import 'package:ofra_store_app/features/checkout/presentation/screens/checkout_screen.dart';
+import 'package:ofra_store_app/features/checkout/data/order_repository.dart';
+import 'package:ofra_store_app/core/constants/api_constants.dart';
+import 'package:ofra_store_app/core/network/dio_client.dart';
 
 import 'storefront_test.dart' show fixture;
 
@@ -30,14 +34,16 @@ class _Uploader extends OfraOrderSubmitService {
     required String fileExtension,
     String mimeType = 'image/jpeg',
   }) async {
-    expect(bytes, [1, 2]);
+    expect(bytes, [137, 80, 78, 71, 13, 10, 26, 10]);
     expect(mimeType, 'image/png');
-    return ++attempts == 1 ? null : 'https://test.invalid/receipts/test.png';
+    return ++attempts == 1
+        ? null
+        : 'https://test.invalid/storage/v1/object/authenticated/payment-receipts/receipts/abcdefghijklmnopqrstuvwx.png';
   }
 }
 
-Dio client(dynamic Function(RequestOptions) response) {
-  final dio = Dio();
+Dio client(dynamic Function(RequestOptions) response, {String baseUrl = ''}) {
+  final dio = Dio(BaseOptions(baseUrl: baseUrl));
   dio.interceptors.add(
     InterceptorsWrapper(
       onRequest: (options, handler) {
@@ -69,6 +75,158 @@ class _Account extends Fake implements AuthRepository {
 }
 
 void main() {
+  test('a failed products request does not block the orders POST', () async {
+    final dio = DioClient.create()..options.baseUrl = 'https://checkout.test';
+    final sent = <String>[];
+    dio.interceptors.add(
+      InterceptorsWrapper(
+        onRequest: (options, handler) {
+          sent.add(options.path);
+          if (options.method == 'GET') {
+            handler.reject(DioException(requestOptions: options), true);
+          } else {
+            handler.resolve(Response(requestOptions: options, statusCode: 201));
+          }
+        },
+      ),
+    );
+    await expectLater(dio.get('/api/products'), throwsA(isA<DioException>()));
+    expect((await dio.post('/api/orders')).statusCode, 201);
+    expect(sent, ['/api/products', '/api/orders']);
+  });
+
+  test('Worker API origin is build-configurable and shared by its routes', () {
+    final configured = Uri.parse(
+      const String.fromEnvironment(
+        'OFRA_API_BASE_URL',
+        defaultValue: 'https://ofra-store-api.aseelabwahd.workers.dev',
+      ),
+    );
+    expect(ApiConstants.baseUrl, configured.origin);
+    expect(ApiConstants.productsEndpoint, '/api/products');
+    expect(ApiConstants.ordersEndpoint, '/api/orders');
+  });
+
+  test(
+    'product detail GET uses the shared API origin and encoded slug route',
+    () async {
+      const slug = 'ladore-bakhoor-classic-lafareen-200ml';
+      final repository = ProductRepository(
+        client((request) {
+          expect(request.method, 'GET');
+          expect(
+            request.uri.toString(),
+            '${ApiConstants.baseUrl}/api/products/${Uri.encodeComponent(slug)}',
+          );
+          return {
+            'ok': true,
+            'product': {
+              'id': '00000000-0000-4000-8000-000000000001',
+              'slug': slug,
+              'name_ar': 'بخور',
+              'base_price': 100,
+              'stock_quantity': 2,
+            },
+          };
+        }, baseUrl: ApiConstants.baseUrl),
+      );
+
+      expect((await repository.getProductBySlug(slug)).slug, slug);
+    },
+  );
+
+  test('order connection failures warn before retrying', () {
+    expect(
+      orderError(null, null, noResponse: true),
+      contains('قد يكون الطلب وصل دون تأكيد'),
+    );
+    expect(
+      orderError({'error': 'Payment receipt is required'}, 400),
+      contains('إيصال'),
+    );
+  });
+
+  testWidgets('403 pauses polling and retry restores orders and addresses', (
+    t,
+  ) async {
+    int calls = 0;
+    await t.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: AccountOrders(
+            live: false,
+            contact: 'buyer@example.org',
+            load: () async {
+              if (++calls == 1) {
+                final req = RequestOptions(path: '/ofra_my_account');
+                throw DioException(
+                  requestOptions: req,
+                  response: Response(requestOptions: req, statusCode: 403),
+                );
+              }
+              return {
+                'orders': [
+                  <String, dynamic>{
+                    'order_number': 'ORD-1',
+                    'order_status': 'preparing',
+                  },
+                ],
+                'addresses': [
+                  <String, dynamic>{
+                    'governorate': 'صنعاء',
+                    'full_address': 'الزبيري',
+                  },
+                ],
+              };
+            },
+          ),
+        ),
+      ),
+    );
+    await t.pumpAndSettle();
+    await t.pump(const Duration(seconds: 60));
+    expect(calls, 1);
+    await t.tap(find.textContaining('تعذّر الوصول'));
+    await t.pumpAndSettle();
+    expect(find.text('قيد التجهيز'), findsOneWidget);
+    expect(find.text('صنعاء، الزبيري'), findsOneWidget);
+    await t.pumpWidget(const SizedBox());
+  });
+  testWidgets('account refresh moves delivered orders to history', (t) async {
+    var status = 'preparing';
+    await t.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: AccountOrders(
+            live: false,
+            contact: '',
+            load: () async => {
+              'email': 'account@example.org',
+              'full_name': 'Account Owner',
+              'orders': [
+                <String, dynamic>{
+                  'order_number': 'ORD-1',
+                  'order_status': status,
+                },
+              ],
+            },
+          ),
+        ),
+      ),
+    );
+    await t.pumpAndSettle();
+    expect(find.text('Account Owner'), findsOneWidget);
+    expect(find.text('account@example.org'), findsOneWidget);
+    expect(find.text('قيد التجهيز'), findsOneWidget);
+    expect(find.text('الطلبات الحالية'), findsOneWidget);
+    status = 'delivered';
+    await t.pump(const Duration(seconds: 30));
+    await t.pumpAndSettle();
+    expect(find.text('تم التسليم'), findsOneWidget);
+    expect(find.text('الطلبات السابقة'), findsOneWidget);
+    expect(find.text('الطلبات الحالية'), findsNothing);
+    await t.pumpWidget(const SizedBox());
+  });
   testWidgets(
     'checkout prefills restored contact and submits the edited values',
     (t) async {
@@ -77,15 +235,26 @@ void main() {
       final account = _Account();
       addTearDown(account.changes.close);
       Map? submitted;
+      String? authorization;
       final dio = client((r) {
         if (r.uri.path == '/api/orders') {
+          authorization = r.headers['Authorization'];
           submitted = r.data;
           return {
             'ok': true,
+            'persisted': true,
             'order': {'order_number': 'ORD-1', 'total_amount': 1600},
           };
         }
-        expect(r.uri.path, isNot(contains('ofra_my_account')));
+        if (r.uri.path.endsWith('/ofra_my_account')) {
+          return {
+            'ok': true,
+            'addresses': [
+              {'full_address': 'Home'},
+            ],
+          };
+        }
+        if (r.uri.path.endsWith('/ofra_checkout_ticket')) return 'ticket';
         return [];
       });
       final scope = ProviderContainer(
@@ -116,11 +285,13 @@ void main() {
         const AuthUser(
           id: 'a',
           name: 'Customer',
+          email: 'buyer@example.org',
           contactPhone: '+967777000000',
         ),
       );
       await t.pumpAndSettle();
       expect(value(0), 'Customer');
+      expect(value(2), 'Home');
       expect(value(1), '+967777000000');
       await t.enterText(fields.first, 'Recipient');
       await t.enterText(fields.at(1), '777000001');
@@ -128,10 +299,19 @@ void main() {
       await t.pumpAndSettle();
       expect(value(0), 'Recipient');
       expect(value(1), '777000001');
+      final request = scope
+          .read(checkoutViewModelProvider.notifier)
+          .submitOrder();
+      await t.pumpAndSettle();
       expect(
-        await scope.read(checkoutViewModelProvider.notifier).submitOrder(),
+        await request,
         isTrue,
+        reason: scope.read(checkoutViewModelProvider).errorMessage,
       );
+      expect(authorization, 'Bearer test-token');
+      expect(submitted!['shipping_address']['account_ticket'], 'ticket');
+      expect(submitted!['customer_email'], 'buyer@example.org');
+      expect(submitted!['email'], 'buyer@example.org');
       expect(submitted!['customer_name'], 'Recipient');
       expect(submitted!['customer_phone'], '777000001');
       expect(scope.read(authViewModelProvider).user!.name, 'Customer');
@@ -210,6 +390,7 @@ void main() {
         }
         return {
           'ok': true,
+          'persisted': true,
           'order': {'order_number': 'ORD-1', 'total_amount': 1700},
         };
       });
@@ -224,7 +405,7 @@ void main() {
           .read(cartProvider.notifier)
           .addItem(
             ProductModel.fromJson({
-              'id': 'p',
+              'id': '00000000-0000-4000-8000-000000000001',
               'stock_quantity': 3,
               'base_price': 100,
             }),
@@ -238,7 +419,7 @@ void main() {
         ..setPaymentMethod('transfer_wallet');
       expect(await vm.submitOrder(), isFalse);
       vm.setReceiptImage(
-        bytes: Uint8List.fromList([1, 2]),
+        bytes: Uint8List.fromList([137, 80, 78, 71, 13, 10, 26, 10]),
         fileName: 'test.png',
       );
       expect(scope.read(checkoutViewModelProvider).errorMessage, isNull);
@@ -254,10 +435,22 @@ void main() {
       expect(uploads.attempts, 2);
       expect(scope.read(cartProvider), isEmpty);
       final body = requests.last;
-      expect(body['receipt_url'], 'https://test.invalid/receipts/test.png');
+      expect(
+        body['receipt_url'],
+        'https://test.invalid/storage/v1/object/authenticated/payment-receipts/receipts/abcdefghijklmnopqrstuvwx.png',
+      );
       expect(body['payment_receipt_url'], body['receipt_url']);
+      expect(body['currency_code'], 'YER');
+      expect(body['subtotal_yer'], 200);
+      expect(body['shipping_yer'], 1500);
       expect(body['total_yer'], 1700);
+      expect(
+        body['items'].single['product_id'],
+        '00000000-0000-4000-8000-000000000001',
+      );
       expect(body['items'].single['quantity'], 2);
+      expect(body['items'].single['unit_price_yer'], 100);
+      expect(body['items'].single['total_price_yer'], 200);
       expect(body['currency'], 'YER');
     },
   );
@@ -344,6 +537,7 @@ void main() {
                 ],
               },
               {'name': 'Wallet', 'account_number': '011'},
+              {'name': 'Third', 'account_number': '012'},
             ],
           },
         ],
@@ -359,8 +553,11 @@ void main() {
         ),
       );
       await t.pumpAndSettle();
+      expect(find.text('Bank').hitTestable(), findsOneWidget);
+      expect(find.text('Wallet').hitTestable(), findsOneWidget);
+      expect(find.text('Third').hitTestable(), findsNothing);
       expect(find.text('SAR'), findsOneWidget);
-      expect(find.byIcon(Icons.copy), findsNWidgets(4));
+      expect(find.byIcon(Icons.copy), findsNWidgets(5));
       await t.tap(find.byIcon(Icons.copy).at(1));
       await t.pumpAndSettle();
       expect(copied, '002');
@@ -371,7 +568,7 @@ void main() {
         kind: PointerDeviceKind.mouse,
       );
       await t.pumpAndSettle();
-      expect(find.text('Wallet').hitTestable(), findsOneWidget);
+      expect(find.text('Third').hitTestable(), findsOneWidget);
       await t.drag(
         find.byType(SingleChildScrollView).first,
         const Offset(380, 0),

@@ -56,7 +56,7 @@ test('account pagination stops on repeated pages and counts raw offsets', async 
   const {storefrontRoute}=await import('./storefront-routes.mjs');
   const offsets=[];
   const db={from:table=>({
-    select(){return this},eq(){return this},order(){return this},
+    select(){return this},eq(){return this},is(){return this},order(){return this},
     maybeSingle(){return {data:{id:'a',phone:'p'}}},
     range(offset){
       if(table!=='orders') return {data:[]};
@@ -78,11 +78,20 @@ test('customer identity comes only from verified account', async () => {
   const filters=[];
   const db={from:table=>({
     select(){return this},eq(field,val){filters.push([table,field,val]);return this},
+    is(field,val){return this.eq(field,val)},
     maybeSingle(){return {data:{id:'a',phone:'p',email:'user@example.test'}}},
     order(){return this},range(){return {data:[]}}
   })};
   const res=await storefrontRoute(req,{db,authenticate:async()=>({customerId:'a',phone:'p'})});
   assert.equal(res.status,200);
-  assert.deepEqual(filters,[['customers','id','a'],['customers','phone','p'],['orders','customer_phone','p'],['customer_addresses','customer_id','a']]);
+  assert.deepEqual(filters,[['customers','id','a'],['customers','phone','p'],['orders','buyer_id',null],['orders','customer_phone','p'],['customer_addresses','customer_id','a']]);
   assert.match(res.headers.get('cache-control'),/no-store/);
+  filters.length=0;
+  const email=await storefrontRoute(req,{db,authenticate:async()=>({verifiedEmail:'User@Example.test'})});
+  assert.equal(email.status,200);
+  assert.deepEqual(filters,[['orders','buyer_id',null],['orders','customer_email','user@example.test']]);
+  const sessionDb={rpc(name){assert.equal(name,'ofra_my_account');return {data:{ok:true}}}};
+  const account=await storefrontRoute(req,{authenticate:async()=>({sessionDb})});
+  assert.deepEqual(await account.json(),{ok:true});
+  assert.equal((await storefrontRoute(req,{authenticate:async()=>({email:'unverified@example.test'})})).status,401);
 });

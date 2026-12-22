@@ -31,7 +31,8 @@ class AuthRemoteDataSource {
   AuthUser _user(User user) => AuthUser(
     id: user.id,
     email: user.email,
-    name: user.userMetadata?['full_name']?.toString(),
+    name: (user.userMetadata?['full_name'] ?? user.userMetadata?['name'])
+        ?.toString(),
     contactPhone: user.userMetadata?['phone']?.toString(),
     phone: user.phone,
     channel: user.appMetadata['provider']?.toString(),
@@ -62,7 +63,7 @@ class AuthRemoteDataSource {
         throw OtpFailure(
           uri.queryParameters['ofra_auth'] == 'signup'
               ? 'تعذّر تأكيد البريد الإلكتروني. حاول تسجيل الدخول.'
-              : 'أُلغي تسجيل الدخول عبر جوجل أو تعذّر إكماله.',
+              : 'أُلغي تسجيل الدخول أو تعذّر إكماله.',
         );
       }
       await _auth.exchangeCodeForSession(code);
@@ -80,7 +81,7 @@ class AuthRemoteDataSource {
     final result = await _auth.signUp(
       email: email,
       password: password,
-      data: {'full_name': name, 'phone': phone},
+      data: {'full_name': name, if (phone.isNotEmpty) 'phone': phone},
       emailRedirectTo: kIsWeb ? signupRedirect(Uri.base).toString() : null,
     );
     final session = result.session;
@@ -111,25 +112,28 @@ class AuthRemoteDataSource {
     queryParameters: {'ofra_auth': flow},
   );
 
-  Future<void> signInWithGoogle() async {
+  Future<void> signInWithGoogle() => _oauth(OAuthProvider.google, 'جوجل');
+  Future<void> signInWithApple() => _oauth(OAuthProvider.apple, 'Apple');
+
+  Future<void> _oauth(OAuthProvider provider, String label) async {
     // Avoid leaving the storefront for an unconfigured provider's error page.
     final settings = await _dio.get(
       '$storeReadUrl/auth/v1/settings',
       options: Options(headers: {'apikey': storeReadKey}),
     );
-    if (settings.data['external']?['google'] != true) {
-      throw const OtpFailure(
-        'تسجيل الدخول عبر جوجل غير مفعّل حالياً. استخدم البريد الإلكتروني.',
+    if (settings.data['external']?[provider.name] != true) {
+      throw OtpFailure(
+        'تسجيل الدخول عبر $label غير مفعّل حالياً. استخدم البريد الإلكتروني.',
       );
     }
     final launched = await _auth.signInWithOAuth(
-      OAuthProvider.google,
+      provider,
       redirectTo: kIsWeb
-          ? googleRedirect(Uri.base).toString()
+          ? _redirect(Uri.base, provider.name).toString()
           : 'ofrastore://account',
     );
     if (!launched) {
-      throw const OtpFailure('تعذّر فتح صفحة تسجيل الدخول عبر جوجل.');
+      throw OtpFailure('تعذّر فتح صفحة تسجيل الدخول عبر $label.');
     }
   }
 

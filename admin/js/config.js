@@ -147,6 +147,7 @@ async function deleteRow(table, id, reloadFn) {
 }
 
 async function refreshTabData(tabName) {
+    if (!window.OfraAccess?.canOpen(tabName)) return;
     if (!SB_URL || !SB_KEY) return;
     try {
         if (tabName === 'settings') {
@@ -183,29 +184,14 @@ async function refreshTabData(tabName) {
 }
 
 async function loadAllData() {
-    try {
-        const tasks = [
-            typeof loadStoreSettings === 'function' ? loadStoreSettings() : Promise.resolve(),
-            typeof loadPolicies === 'function' ? loadPolicies() : Promise.resolve(),
-            typeof loadHomeSections === 'function' ? loadHomeSections(true) : Promise.resolve(),
-            typeof loadBanners === 'function' ? loadBanners() : Promise.resolve(),
-            typeof loadCategories === 'function' ? loadCategories() : Promise.resolve(),
-            typeof loadBrands === 'function' ? loadBrands() : Promise.resolve(),
-            typeof loadProducts === 'function' ? loadProducts(1) : Promise.resolve(),
-            typeof loadCoupons === 'function' ? loadCoupons() : Promise.resolve(),
-            typeof loadOrders === 'function' ? loadOrders() : Promise.resolve(),
-            typeof loadCustomers === 'function' ? loadCustomers() : Promise.resolve(),
-        ];
-        await Promise.allSettled(tasks);
-        window.refreshSectionBrandFilter?.();
-        if (typeof syncProductSelectors === 'function') syncProductSelectors();
-        if (typeof populateBannerSectionSelect === 'function') populateBannerSectionSelect();
-        if (typeof refreshBrandSectionMultiSelect === 'function') refreshBrandSectionMultiSelect();
-        if (typeof renderPaymentAccounts === 'function') renderPaymentAccounts();
-        if (typeof renderCustomerChannels === 'function') renderCustomerChannels();
-        if (typeof renderAnnouncementItems === 'function') renderAnnouncementItems();
-        if (typeof renderFooterPreview === 'function') renderFooterPreview();
-    } catch (_) { }
+    if (!await window.OfraAccess?.enter()) return;
+    // Open orders by default. Team administration always needs an explicit click.
+    if (window.OfraAccess.canOpen('settings')) {
+        // The category and brand layout controls also use this row.
+        window.loadStoreSettings?.();
+    }
+    handleTabSelect('orders', document.querySelector('[data-tab="orders"]'));
+    if (typeof openStoreTab === 'function') openStoreTab();
 }
 
 async function sbFetch(path) {

@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
+
 import 'store_read.dart';
 import 'store_socket_io.dart'
     if (dart.library.js_interop) 'store_socket_web.dart';
@@ -9,9 +10,9 @@ import 'store_socket_io.dart'
 // Public broadcasts only invalidate cached data. All catalog values are fetched
 // from the store again, never accepted from the broadcast payload.
 class StoreSignals {
-  StoreSignals(this.refresh);
+  StoreSignals(this.refresh, {this.topic = 'realtime:ofra-store-updates'});
   final VoidCallback refresh;
-  static const topic = 'realtime:ofra-store-updates';
+  final String topic;
   Timer? _retry, _heartbeat, _deadline;
   VoidCallback? _close;
   int _generation = 0, _failures = 0;
@@ -100,7 +101,10 @@ class StoreSignals {
           if (frame['topic'] != topic) return;
           if (frame['event'] == 'phx_reply' && frame['ref'] == '1') {
             _failures = 0;
-            if (_connectedBefore) refresh();
+            // Close the gap between the initial profile fetch and subscription.
+            if (_connectedBefore || topic == 'realtime:ofra-order-updates') {
+              refresh();
+            }
             _connectedBefore = true;
           }
           if (frame['event'] == 'broadcast' && payload['event'] == 'changed') {

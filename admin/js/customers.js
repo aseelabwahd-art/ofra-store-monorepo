@@ -1,4 +1,5 @@
 async function loadCustomers() {
+    if (!window.OfraAccess?.canOpen('customers')) return;
     try {
         const [{ data: custs }, { data: addrs }] = await Promise.all([
             sbReq('customers?select=*&order=created_at.desc.nullslast&limit=200'),
@@ -6,7 +7,7 @@ async function loadCustomers() {
         ]);
 
         const tb = document.getElementById('customersTable');
-        if (!tb) return;
+        if (!tb || !window.OfraAccess?.canOpen('customers')) return;
 
         const addrByCust = new Map();
         (addrs || []).forEach(a => {

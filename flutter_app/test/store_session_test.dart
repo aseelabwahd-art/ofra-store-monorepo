@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:ui' show PointerDeviceKind;
 
 import 'package:dio/dio.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -40,6 +41,70 @@ Dio fake(FutureOr<Object> Function(RequestOptions) respond) {
 }
 
 void main() {
+  test('card thumbnails resize Shopify images only', () {
+    expect(
+      cardImageUrl('https://cdn.shopify.com/a.jpg?v=1'),
+      'https://cdn.shopify.com/a.jpg?v=1&width=360',
+    );
+    for (final url in [
+      'https://cdn.shopify.com/a.jpg?signature=abc',
+      'https://other.example/a.jpg',
+    ]) {
+      expect(cardImageUrl(url), url);
+    }
+  });
+
+  test('direct listing shows linked products before a slow page and restores offline', () async {
+    SharedPreferences.setMockInitialValues({});
+    final started = Completer<void>();
+    final gate = Completer<void>();
+    final offsets = <int>[];
+    final dio = fake((request) async {
+      final table = request.uri.pathSegments.last;
+      if (table == 'home_sections') return layout['home_sections']!;
+      if (table != 'products') return [];
+      final offset = request.queryParameters['offset'] as int;
+      offsets.add(offset);
+      expect(request.queryParameters['select'], contains('home_section_ids'));
+      if (offset == 0) return [for (var i = 0; i < 48; i++) item('id-$i')];
+      started.complete();
+      await gate.future;
+      return [item('last')];
+    });
+    final session = StoreSession(StorefrontRepository(dio, direct: true), dio);
+    addTearDown(session.dispose);
+    final fresh = session.refresh();
+    await session.warm();
+    await started.future;
+    await fresh;
+    expect(session.loadingRows, isTrue);
+    expect(session.rows!.length, 48);
+    expect(session.rows!.first['home_section_ids'], ['s']);
+    gate.complete();
+    await session.ensureRows();
+    await pumpEventQueue();
+    expect(offsets, [0, 48]);
+    expect(session.rows!.last['id'], 'last');
+    final offline = Dio();
+    offline.interceptors.add(
+      InterceptorsWrapper(
+        onRequest: (r, h) => h.reject(DioException(requestOptions: r)),
+      ),
+    );
+    final reopened = StoreSession(
+      StorefrontRepository(offline, direct: true),
+      offline,
+    );
+    addTearDown(reopened.dispose);
+    final retry = reopened.refresh();
+    await reopened.warm();
+    await retry;
+    await pumpEventQueue();
+    expect(reopened.bundle.value!.sections.single['id'], 's');
+    expect(reopened.rows!.first['id'], 'id-0');
+    expect(reopened.listingError, isNotNull);
+    expect(reopened.bundleError, isNotNull);
+  });
   for (final mode in ['grid', 'horizontal']) {
     testWidgets('full width banner and balanced products in $mode', (t) async {
       await t.binding.setSurfaceSize(const Size(397, 509));
@@ -57,6 +122,10 @@ void main() {
           return {
             'banners': [
               {'image_url': url},
+              {'id': 'section-banner', 'section_id': 's', 'image_url': url},
+            ],
+            'brands': [
+              {'id': 'brand', 'name_ar': 'Brand'},
             ],
             'home_sections': [
               {'id': 's', 'title_ar': 'Section', 'display_mode': mode},
@@ -76,11 +145,13 @@ void main() {
           ),
         ),
       );
-      final banner = find.byType(BannerSlides);
-      for (var i = 0; i < 10 && banner.evaluate().isEmpty; i++) {
+      final banners = find.byType(BannerSlides);
+      final banner = banners.first;
+      final brands = find.byKey(const ValueKey('group-brand'));
+      for (var i = 0; i < 10 && banners.evaluate().isEmpty; i++) {
         await t.pump(const Duration(milliseconds: 50));
       }
-      expect(banner, findsOneWidget);
+      expect(banners, findsNWidgets(2));
       expect(
         find.descendant(
           of: banner,
@@ -97,7 +168,17 @@ void main() {
         ),
       );
       await t.pumpAndSettle();
-      expect(t.getSize(banner), const Size(397, 99.25));
+      void checkBannerSizes(double width) {
+        for (final slide in [banner, banners.last]) {
+          final size = t.getSize(slide);
+          expect(size.width, width);
+          expect(size.height, closeTo(width / 4, 0.01));
+          expect(t.widget<BannerSlides>(slide).fit, BoxFit.contain);
+        }
+        expect(t.getRect(brands).top, closeTo(t.getRect(banner).bottom, 0.01));
+      }
+
+      checkBannerSizes(397);
       expect(
         t.getTopLeft(banner).dy,
         t.getTopLeft(find.byType(SingleChildScrollView).first).dy,
@@ -121,7 +202,7 @@ void main() {
       }
       await t.binding.setSurfaceSize(const Size(1280, 800));
       await t.pumpAndSettle();
-      expect(t.getSize(banner), const Size(1280, 320));
+      checkBannerSizes(1280);
       expect(t.takeException(), isNull);
     });
   }

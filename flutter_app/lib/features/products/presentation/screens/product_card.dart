@@ -6,6 +6,19 @@ import '../../../../core/theme/app_theme.dart';
 import '../../data/product_model.dart';
 import '../viewmodels/products_viewmodel.dart';
 
+String cardImageUrl(String original) {
+  final uri = Uri.tryParse(original);
+  if (uri == null ||
+      uri.host != 'cdn.shopify.com' ||
+      uri.scheme != 'https' ||
+      uri.queryParameters.keys.any((key) => key != 'v')) {
+    return original;
+  }
+  return uri
+      .replace(queryParameters: {...uri.queryParameters, 'width': '360'})
+      .toString();
+}
+
 typedef _Selection = (Object, String);
 
 class _QuickCart extends Notifier<_Selection?> {
@@ -176,11 +189,21 @@ class _CardState extends ConsumerState<StoreProductCard> {
                                         size: 40,
                                       )
                                     : Image.network(
-                                        image,
-                                        cacheWidth: 512,
+                                        cardImageUrl(image),
+                                        cacheWidth: 360,
                                         fit: BoxFit.contain,
                                         errorBuilder: (_, error, _) {
-                                          debugPrint('Product image: $error');
+                                          if (cardImageUrl(image) != image) {
+                                            return Image.network(
+                                              image,
+                                              fit: BoxFit.contain,
+                                              cacheWidth: 360,
+                                              errorBuilder: (_, _, _) =>
+                                                  const Icon(
+                                                    Icons.broken_image_outlined,
+                                                  ),
+                                            );
+                                          }
                                           return const Icon(
                                             Icons.broken_image_outlined,
                                           );

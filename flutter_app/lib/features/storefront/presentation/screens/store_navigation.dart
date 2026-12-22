@@ -131,27 +131,100 @@ extension _Navigation on _StorefrontHomeScreenState {
     );
   }
 
-  void _search(_Row box) {
+  void _search(StorefrontBundle initial, _Row box, Widget searchIcon) {
     final color = _parseColor(box['text_color'], Colors.white);
-    showDialog(
+    final session = _session;
+    var query = '';
+    showDialog<void>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        content: TextField(
-          autofocus: true,
-          textInputAction: TextInputAction.search,
-          style: TextStyle(color: color, fontFamily: box['font_family']),
-          cursorColor: color,
-          decoration: InputDecoration(
-            filled: true,
-            fillColor: _parseColor(box['bg_color'], Colors.black87),
-            hintText: english ? 'Search' : 'بحث',
-            hintStyle: TextStyle(color: color),
-            prefixIcon: Icon(Icons.search, color: color),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, update) => Dialog(
+          key: const ValueKey('store-search-dialog'),
+          alignment: Alignment.topCenter,
+          insetPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+          clipBehavior: Clip.antiAlias,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 720),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(
+                  key: const ValueKey('store-search-field'),
+                  autofocus: true,
+                  textInputAction: TextInputAction.search,
+                  style: TextStyle(
+                    color: color,
+                    fontFamily: box['font_family'],
+                  ),
+                  cursorColor: color,
+                  decoration: InputDecoration(
+                    filled: true,
+                    border: InputBorder.none,
+                    fillColor: _parseColor(box['bg_color'], Colors.black87),
+                    hintText: english
+                        ? 'Search products'
+                        : 'ابحث عن منتج أو علامة تجارية',
+                    hintStyle: TextStyle(
+                      color: color.withValues(alpha: .75),
+                      fontSize: 13,
+                    ),
+                    prefixIcon: searchIcon,
+                    suffixIcon: IconButton(
+                      tooltip: english ? 'Close' : 'إغلاق',
+                      icon: Icon(Icons.close, color: color),
+                      onPressed: () => Navigator.pop(ctx),
+                    ),
+                  ),
+                  onChanged: (value) {
+                    if (query.isEmpty && value.trim().isNotEmpty) {
+                      unawaited(session.ensureRows(refresh: session.stale));
+                    }
+                    update(() => query = value.trim());
+                  },
+                ),
+                if (query.isNotEmpty)
+                  Flexible(
+                    child: ListenableBuilder(
+                      listenable: session,
+                      builder: (_, _) {
+                        final rows = session.rows ?? const <_Row>[];
+                        final results = session.index.search(
+                          rows,
+                          (session.bundle.value ?? initial).brands,
+                          query,
+                        );
+                        if (results.isEmpty) {
+                          return Padding(
+                            padding: const EdgeInsets.all(20),
+                            child: session.loadingRows
+                                ? const LinearProgressIndicator()
+                                : session.listingError != null
+                                ? TextButton(
+                                    onPressed: () =>
+                                        session.ensureRows(refresh: true),
+                                    child: const Text('إعادة المحاولة'),
+                                  )
+                                : Text(
+                                    english ? 'No results' : 'لا توجد نتائج',
+                                  ),
+                          );
+                        }
+                        return GridView.builder(
+                          key: ValueKey(query),
+                          keyboardDismissBehavior:
+                              ScrollViewKeyboardDismissBehavior.onDrag,
+                          padding: const EdgeInsets.all(6),
+                          gridDelegate: StoreProductCard.grid,
+                          itemCount: results.length,
+                          itemBuilder: (_, i) =>
+                              _card(ProductModel.fromJson(results[i])),
+                        );
+                      },
+                    ),
+                  ),
+              ],
+            ),
           ),
-          onSubmitted: (value) {
-            Navigator.pop(ctx);
-            _results(value.trim(), _products('search', value.trim()));
-          },
         ),
       ),
     );
@@ -211,15 +284,12 @@ extension _Navigation on _StorefrontHomeScreenState {
 
   // The public listing includes category_id and brand_id on each page.
   Future<List<ProductModel>> _products(String type, String value) async {
-    final rows = type == 'search'
-        ? await loadStoreRows(ref.read(dioProvider), _requests, search: value)
-        : await _session.products();
+    final rows = await _session.products();
     return rows
         .where(
           (r) =>
               r['is_active'] != false &&
               (switch (type) {
-                'search' => true,
                 'category' =>
                   r['category_id']?.toString().trim() == value.trim(),
                 'brand' => r['brand_id']?.toString().trim() == value.trim(),
@@ -231,53 +301,37 @@ extension _Navigation on _StorefrontHomeScreenState {
         .toList();
   }
 
-  void _product(ProductModel product) => Navigator.push(
-    context,
-    _storeRoute(
-      'product',
-      builder: (_) => ProductDetailsScreen(
-        initialProduct: product,
-        suggestions: _session.rows
-            ?.where((r) => rowId(r) != product.id)
-            .map(ProductModel.fromJson)
-            .where((p) => p.isInStock)
-            .take(6)
-            .toList(),
-        onOpenCart: _openCart,
-        onSelectSuggestedProduct: _product,
-      ),
-    ),
-  );
-  void _results(String title, Future<List<ProductModel>> products) {
+  void _product(ProductModel product) {
+    final session = _session;
+    session.startListing();
     Navigator.push(
       context,
       _storeRoute(
-        'results',
-        builder: (_) => Scaffold(
-          appBar: AppBar(title: Text(title)),
-          body: FutureBuilder<List<ProductModel>>(
-            future: products,
-            builder: (context, snapshot) {
-              if (snapshot.hasError) {
-                return Center(child: Text(_requestMessage(snapshot.error)));
-              }
-              final list = snapshot.data;
-              if (list == null) {
-                return const Center(child: CircularProgressIndicator());
-              }
-              if (list.isEmpty) {
-                return Center(
-                  child: Text(english ? 'No results' : 'لا توجد نتائج'),
-                );
-              }
-              return GridView.builder(
-                padding: const EdgeInsets.all(12),
-                gridDelegate: StoreProductCard.grid,
-                itemCount: list.length,
-                itemBuilder: (_, i) => _card(list[i]),
-              );
-            },
-          ),
+        'product',
+        builder: (_) => ListenableBuilder(
+          listenable: session,
+          builder: (_, _) {
+            final rows = session.rows;
+            final current = rows
+                ?.where((r) => rowId(r) == product.id)
+                .firstOrNull;
+            return ProductDetailsScreen(
+              initialProduct: product,
+              suggestions: rows == null
+                  ? null
+                  : productSuggestions<_Row>(
+                      product.id,
+                      rows.where((r) => r['is_active'] != false),
+                      idOf: rowId,
+                      toProduct: ProductModel.fromJson,
+                      relevance: current == null
+                          ? null
+                          : (r) => session.index.similarity(current, r),
+                    ),
+              onOpenCart: _openCart,
+              onSelectSuggestedProduct: _product,
+            );
+          },
         ),
       ),
     );

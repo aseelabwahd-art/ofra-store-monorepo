@@ -89,6 +89,11 @@ class _Repo extends Fake implements AuthRepository {
     required String code,
   }) async => AuthUser(phone: phone);
   @override
+  Future<void> signInWithApple() async {
+    calls.add('apple');
+  }
+
+  @override
   Future<void> signInWithGoogle() => google.future;
   @override
   Future<AuthUser> continueAsGuest() async => AuthUser.guest();
@@ -345,10 +350,10 @@ void main() {
       await tap(t, 'إنشاء الحساب');
       expect(find.text('أدخل الاسم الكامل.'), findsOneWidget);
       await enter(t, 'الاسم الكامل', ' Customer ');
-      await enter(t, 'رقم الهاتف', '777000000');
+      if (confirm) await enter(t, 'رقم الهاتف (اختياري)', '777000000');
       await enter(t, 'كلمة المرور', 'example-password');
       await tap(t, 'إنشاء الحساب');
-      expect(repo.calls, ['Customer', '+967777000000', address]);
+      expect(repo.calls, ['Customer', confirm ? '+967777000000' : '', address]);
       expect(state().step, confirm ? AuthStep.idle : AuthStep.authenticated);
       if (confirm) expect(find.textContaining('لتأكيد الحساب'), findsOneWidget);
     });
@@ -403,7 +408,7 @@ void main() {
   for (final method in ['sms', 'whatsapp']) {
     testWidgets('Switch to phone and verify $method', (t) async {
       await open(t);
-      await tap(t, 'رقم الهاتف');
+      await tap(t, 'الدخول برقم الهاتف');
       if (method == 'sms') await tap(t, 'رسالة SMS');
       await enter(t, 'رقم الهاتف', '777000000');
       await tap(t, 'إرسال رمز التحقق');
@@ -413,6 +418,21 @@ void main() {
       expect(state().step, AuthStep.authenticated);
     });
   }
+
+  testWidgets('Apple registration accepts a session without a phone', (
+    t,
+  ) async {
+    await open(t);
+    await tap(t, 'التسجيل الآن');
+    await tap(t, 'تسجيل الدخول عبر Apple');
+    expect(repo.calls, ['apple']);
+    repo.sessions.add(
+      const AuthUser(email: 'example@icloud.com', channel: 'apple'),
+    );
+    await t.pumpAndSettle();
+    expect(state().step, AuthStep.authenticated);
+    expect(state().user?.channel, 'apple');
+  });
 
   testWidgets('Google shows progress then consumes the returned session', (
     t,

@@ -9,6 +9,7 @@ import '../../../../core/constants/api_constants.dart';
 import '../../../auth/data/account_profile.dart';
 import '../../../auth/presentation/screens/phone_otp_screen.dart';
 import '../../../products/data/product_model.dart';
+import '../../../products/data/product_suggestions.dart';
 import '../../../products/presentation/screens/catalog_screen.dart';
 import '../../../checkout/presentation/screens/checkout_screen.dart';
 import '../../../products/presentation/screens/product_details_screen.dart';
@@ -20,7 +21,6 @@ import '../../data/store_catalog.dart';
 import '../../../../core/sync/store_layout.dart';
 import '../../data/store_read.dart';
 import '../../data/store_session.dart';
-import '../../data/store_listing.dart';
 import '../../data/store_signals.dart';
 import '../../../products/presentation/screens/product_card.dart';
 import '../../data/updates.dart'
@@ -63,7 +63,6 @@ class _StorefrontHomeScreenState extends ConsumerState<StorefrontHomeScreen> {
   StoreSession get _session =>
       ref.read(storeSessionProvider(widget.repository));
   VoidCallback? _stopUpdates;
-  final _requests = CancelToken(); // Route-local searches only.
   StoreSignals? _signals;
   Timer? _pendingChange;
   bool _signalsStarted = false;
@@ -146,7 +145,6 @@ class _StorefrontHomeScreenState extends ConsumerState<StorefrontHomeScreen> {
   final sectionKeys = <String, GlobalKey>{};
   @override
   void dispose() {
-    _requests.cancel();
     _stopUpdates?.call();
     _signals?.dispose();
     _pendingChange?.cancel();
@@ -163,6 +161,11 @@ class _StorefrontHomeScreenState extends ConsumerState<StorefrontHomeScreen> {
       if (_session.stale) _changed();
     });
     unawaited(_refresh());
+    unawaited(
+      _session.warm().then((_) {
+        if (mounted && _bundle != null) setState(() {});
+      }),
+    );
     if (widget.openAccount) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) _account();
@@ -241,7 +244,9 @@ class _StorefrontHomeScreenState extends ConsumerState<StorefrontHomeScreen> {
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Text('تعذّر تحميل الواجهة\n${_session.bundleError}'),
+                    const Text(
+                      'تعذّر الاتصال بالمتجر. تحقق من الإنترنت وحاول مجددًا.',
+                    ),
                     ElevatedButton(
                       onPressed: _reload,
                       child: const Text('إعادة المحاولة'),
@@ -395,25 +400,6 @@ class _StorefrontHomeScreenState extends ConsumerState<StorefrontHomeScreen> {
                               (b) => _section(b).isEmpty,
                             ))
                               banner(b),
-                            Align(
-                              alignment: AlignmentDirectional.centerEnd,
-                              child: TextButton.icon(
-                                onPressed: _refreshing ? null : _reload,
-                                icon: _refreshing
-                                    ? const SizedBox.square(
-                                        dimension: 18,
-                                        child: CircularProgressIndicator(
-                                          strokeWidth: 2,
-                                        ),
-                                      )
-                                    : const Icon(Icons.refresh, size: 18),
-                                label: Text(english ? 'Refresh' : 'تحديث'),
-                              ),
-                            ),
-                            for (final b in orphan)
-                              Text(
-                                'تعذّر ربط البانر ${b['id']} بالقسم ${_section(b)}',
-                              ),
                             if (bundle.brands.isNotEmpty &&
                                 appearance['brand_visible'] != false)
                               _group(
@@ -453,6 +439,25 @@ class _StorefrontHomeScreenState extends ConsumerState<StorefrontHomeScreen> {
                                 ),
                               ),
                             ),
+                            Align(
+                              alignment: AlignmentDirectional.centerEnd,
+                              child: TextButton.icon(
+                                onPressed: _refreshing ? null : _reload,
+                                icon: _refreshing
+                                    ? const SizedBox.square(
+                                        dimension: 18,
+                                        child: CircularProgressIndicator(
+                                          strokeWidth: 2,
+                                        ),
+                                      )
+                                    : const Icon(Icons.refresh, size: 18),
+                                label: Text(english ? 'Refresh' : 'تحديث'),
+                              ),
+                            ),
+                            for (final b in orphan)
+                              Text(
+                                'تعذّر ربط البانر ${b['id']} بالقسم ${_section(b)}',
+                              ),
                             _footer(bundle),
                           ],
                         ),

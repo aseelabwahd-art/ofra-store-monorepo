@@ -143,10 +143,18 @@ extension _Collections on _StorefrontHomeScreenState {
               child: Container(
                 width: 76,
                 height: 76,
-                color: _parseColor(
-                  bundle.settings['surface_color'],
-                  Colors.white,
-                ),
+                color: brand
+                    ? _parseColor(
+                        r['logo_bg_color'] ?? r['bg_color'],
+                        _parseColor(
+                          bundle.settings['surface_color'],
+                          Colors.white,
+                        ),
+                      )
+                    : _parseColor(
+                        bundle.settings['surface_color'],
+                        Colors.white,
+                      ),
                 child: _picture(
                   image,
                   brand ? Icons.storefront_outlined : Icons.category_outlined,
@@ -388,26 +396,24 @@ extension _Collections on _StorefrontHomeScreenState {
           Row(
             children: [
               Expanded(
-                child: Text(
-                  _name(sec),
-                  style: TextStyle(
-                    fontSize: 18,
-                    fontWeight: FontWeight.bold,
-                    fontFamily: sec['font_family'],
-                    color: _parseColor(
-                      sec['title_color'] ?? sec['text_color'],
-                      Colors.black87,
+                child: InkWell(
+                  onTap: () => _collection(bundle, 'section', sec),
+                  child: Text(
+                    _name(sec),
+                    style: TextStyle(
+                      fontSize: 18,
+                      fontWeight: FontWeight.bold,
+                      fontFamily: sec['font_family'],
+                      color: _parseColor(
+                        sec['title_color'] ?? sec['text_color'],
+                        Colors.black87,
+                      ),
                     ),
                   ),
                 ),
               ),
               TextButton(
-                onPressed: () => _collection(
-                  bundle,
-                  'section',
-                  sec,
-                  initialBranch: _branches[id],
-                ),
+                onPressed: () => _collection(bundle, 'section', sec),
                 child: Text(english ? 'View all' : 'عرض الكل'),
               ),
             ],
@@ -447,6 +453,12 @@ extension _Collections on _StorefrontHomeScreenState {
         );
         if (items.isEmpty) {
           if (_session.loadingRows) return const LinearProgressIndicator();
+          if (error != null) {
+            return TextButton(
+              onPressed: _reload,
+              child: Text(_requestMessage(error)),
+            );
+          }
           return Center(
             child: Text(english ? 'No results' : 'لا توجد منتجات متاحة حالياً'),
           );
@@ -523,16 +535,9 @@ extension _Collections on _StorefrontHomeScreenState {
     controls: _controls,
   );
 
-  void _collection(
-    StorefrontBundle initial,
-    String type,
-    _Row original, {
-    _Row? initialBranch,
-  }) {
+  void _collection(StorefrontBundle initial, String type, _Row original) {
     final id = rowId(original);
-    final selectedIds = <String>[
-      if (initialBranch != null) rowId(initialBranch),
-    ];
+    final selectedIds = <String>[];
     Navigator.push(
       context,
       _storeRoute(
@@ -571,6 +576,11 @@ extension _Collections on _StorefrontHomeScreenState {
                         : null;
                     bars.add(
                       _Strip([
+                        _pill(
+                          {'title_ar': 'الكل', 'title_en': 'All'},
+                          selected == null,
+                          (_) => update(() => selectedIds.length = depth),
+                        ),
                         for (final child in choices)
                           _pill(
                             child,

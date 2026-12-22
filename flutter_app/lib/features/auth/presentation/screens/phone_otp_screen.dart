@@ -198,27 +198,6 @@ class _PhoneOtpScreenState extends ConsumerState<PhoneOtpScreen> {
                             ],
                           ),
                         ),
-                      if (!registering) ...[
-                        SegmentedButton<bool>(
-                          showSelectedIcon: false,
-                          expandedInsets: EdgeInsets.zero,
-                          segments: const [
-                            ButtonSegment(
-                              value: false,
-                              label: Text('البريد الإلكتروني'),
-                            ),
-                            ButtonSegment(
-                              value: true,
-                              label: Text('رقم الهاتف'),
-                            ),
-                          ],
-                          selected: {mobile},
-                          onSelectionChanged: busy
-                              ? null
-                              : (s) => mode(s.first),
-                        ),
-                        const SizedBox(height: 22),
-                      ],
                       if (busy)
                         const LinearProgressIndicator(
                           color: AppColors.metallicGold,
@@ -233,7 +212,7 @@ class _PhoneOtpScreenState extends ConsumerState<PhoneOtpScreen> {
                         ),
                         field(
                           phone,
-                          'رقم الهاتف',
+                          'رقم الهاتف (اختياري)',
                           Icons.phone_outlined,
                           TextInputType.phone,
                           AutofillHints.telephoneNumber,
@@ -383,7 +362,7 @@ class _PhoneOtpScreenState extends ConsumerState<PhoneOtpScreen> {
                             ),
                           ),
                         ),
-                      if (!registering && !recovery && !sent) ...[
+                      if (!mobile && !recovery && !sent) ...[
                         const Row(
                           children: [
                             Expanded(child: Divider()),
@@ -413,7 +392,34 @@ class _PhoneOtpScreenState extends ConsumerState<PhoneOtpScreen> {
                                 : 'تسجيل الدخول عبر جوجل',
                           ),
                         ),
+                        const SizedBox(height: 8),
+                        OutlinedButton.icon(
+                          onPressed: busy ? null : vm.signInWithApple,
+                          style: OutlinedButton.styleFrom(
+                            minimumSize: const Size(0, 48),
+                          ),
+                          icon: const Icon(Icons.apple),
+                          label: Text(
+                            state.pendingProvider == 'Apple'
+                                ? 'جارٍ فتح Apple…'
+                                : 'تسجيل الدخول عبر Apple',
+                          ),
+                        ),
                       ],
+                      if (!registering && !recovery && !sent)
+                        TextButton.icon(
+                          onPressed: busy ? null : () => mode(!mobile),
+                          icon: Icon(
+                            mobile
+                                ? Icons.email_outlined
+                                : Icons.phone_outlined,
+                          ),
+                          label: Text(
+                            mobile
+                                ? 'العودة للبريد الإلكتروني'
+                                : 'الدخول برقم الهاتف',
+                          ),
+                        ),
                       const SizedBox(height: 12),
                       TextButton.icon(
                         onPressed: busy ? null : vm.continueAsGuest,

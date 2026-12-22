@@ -20,17 +20,46 @@ enum AppCurrency {
 class ApiConstants {
   ApiConstants._();
 
-  static const String baseUrl =
-      'https://ofra-store-api.aseelabwahd.workers.dev';
+  static const String _configuredBaseUrl = String.fromEnvironment(
+    'OFRA_API_BASE_URL',
+    defaultValue: 'https://ofra-store-api.aseelabwahd.workers.dev',
+  );
+  static final String baseUrl = _apiOrigin(_configuredBaseUrl);
   static const String productsEndpoint = '/api/products';
   static const String ordersEndpoint = '/api/orders';
+
+  static String _apiOrigin(String value) {
+    final uri = Uri.tryParse(value.trim());
+    if (uri == null ||
+        uri.scheme != 'https' ||
+        uri.host.isEmpty ||
+        uri.userInfo.isNotEmpty ||
+        (uri.path.isNotEmpty && uri.path != '/') ||
+        uri.hasQuery ||
+        uri.hasFragment) {
+      throw StateError(
+        'OFRA_API_BASE_URL must be an HTTPS origin without a path.',
+      );
+    }
+    return uri.origin;
+  }
 
   // أسعار صرف احتياطية (Fallback) مطابقة لافتراضات الـ Worker
   static const double sarRate = 140.0;
   static const double usdRate = 530.0;
 
-  static const double sanaaShippingYer = 1500.0;
-  static const double governoratesShippingYer = 3500.0;
+  static double sanaaShippingYer = 1500.0;
+  static double governoratesShippingYer = 3500.0;
+
+  static void updateShipping(Map settings) {
+    double fee(String key, double fallback) {
+      final value = double.tryParse(settings[key].toString());
+      return value != null && value.isFinite && value >= 0 ? value : fallback;
+    }
+
+    sanaaShippingYer = fee('sanaa_shipping_yer', 1500);
+    governoratesShippingYer = fee('governorates_shipping_yer', 3500);
+  }
 
   // أسعار صرف ديناميكية يتم تحديثها من /api/storefront أو /api/settings
   static double? _runtimeSarRate;
@@ -85,7 +114,7 @@ class ApiConstants {
 
   static bool isSanaaOrCapital(String governorate) {
     final g = governorate.trim();
-    return g.contains('صنعاء') || g.contains('أمانة العاصمة');
+    return g == 'صنعاء' || g == 'أمانة العاصمة';
   }
 
   static double convertFromYer(

@@ -21,3 +21,19 @@ Future<Map<String, dynamic>> loadAccount(
   }
   return data;
 }
+
+Future<String> checkoutTicket(Dio dio, String token) async {
+  if (token.trim().isEmpty) throw StateError('Missing checkout session');
+  final result = await dio.post(
+    '$storeReadUrl/rest/v1/rpc/ofra_checkout_ticket',
+    data: const {},
+    options: Options(
+      headers: {'apikey': storeReadKey, 'Authorization': 'Bearer $token'},
+    ),
+  );
+  final ticket = result.data;
+  if (ticket is! String || ticket.isEmpty) {
+    throw StateError('Missing checkout ticket');
+  }
+  return ticket;
+}
