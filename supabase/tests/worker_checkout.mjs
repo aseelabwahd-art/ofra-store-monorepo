@@ -53,7 +53,7 @@ await db.exec(`
   insert into public.products(id,name_ar,base_price,sale_price,stock_quantity)
     values ('${product}','Catalog',100,80,5);
   insert into public.products(id,base_price,has_variants,variants)
-    values ('${variant}',100,true,'[{"id":"red","price":85,"stock_quantity":2,"name":"Red"}]');
+    values ('${variant}',100,true,'[{"id":"red","price":85,"stock_quantity":4,"name":"Red"}]');
   insert into storage.objects values('payment-receipts','${receipt}','{"size":5242880,"mimetype":"image/jpeg"}');
   insert into public.coupons(code,discount_type,discount_value,usage_limit) values('SAVE','percent',10,1);
 `);
@@ -83,7 +83,11 @@ await assert.rejects(send({items:[{...line,product_id:variant}]}), /invalid_vari
 for (const changes of [{shipping_yer:0},{discount_yer:25},{subtotal_yer:null},{total_yer:1},{coupon_code:'SAVE'}]) {
   await assert.rejects(send(changes),/total_changed/);
 }
-await assert.rejects(send({shipping_address:{...addr,governorate:'عدن'}}),/invalid_order/);
+await assert.rejects(send({shipping_address:{...addr,governorate:'محافظة غير معتمدة'}}),/invalid_order/);
+await assert.rejects(send({
+  governorate:'عدن',
+  shipping_address:{...addr,governorate:'عدن'},
+}),/cod_unavailable/);
 await assert.rejects(send({payment_method:'transfer_wallet'}),/invalid_receipt/);
 for (const [size,mimetype] of [[0,'image/jpeg'],[5242881,'image/jpeg'],[80,'image/png']]) {
   const bad = `receipts/${String(size).padStart(24,'0')}.jpg`;
@@ -116,6 +120,9 @@ const option = {items:[{...line,product_id:variant,variant_id:'red',unit_price_y
 const transfer = {...option,payment_method:'transfer_wallet',payment_receipt_url:receipt};
 assert.equal((await send(transfer)).total_yer,1670);
 await assert.rejects(send(transfer),/invalid_receipt/);
+const unicodeReceipt = 'receipts/إيصال-١٢٣_2026.photo.jpg';
+await db.exec(`reset role; insert into storage.objects values ('payment-receipts','${unicodeReceipt}','{"size":5242880,"mimetype":"image/jpeg"}'); set role service_role`);
+assert.equal((await send({...option,payment_method:'transfer_wallet',payment_receipt_url:unicodeReceipt})).total_yer,1670);
 await assert.rejects(send(option),/insufficient_stock/);
 await db.exec('reset role');
 await db.exec(sql('20_tighten_admin_orders_rls.sql'));
@@ -131,7 +138,7 @@ for (const role of ['owner','manager','operator','viewer','custom']) {
      'select * from ofra_staff.members',"update public.orders set order_status='delivered'"]) {
     await assert.rejects(db.query(q),/permission denied/);
   }
-  assert.equal(await value("jsonb_array_length(public.ofra_admin_orders('list'))"),2);
+  assert.equal(await value("jsonb_array_length(public.ofra_admin_orders('list'))"),3);
   if (['owner','manager'].includes(role)) {
     assert.equal(await value('jsonb_array_length(public.ofra_staff_list())'),1);
   } else {

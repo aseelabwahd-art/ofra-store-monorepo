@@ -239,9 +239,7 @@ class CheckoutViewModel extends Notifier<CheckoutState> {
 
   void _applyGovernorate(String gov) {
     final codAllowed = ApiConstants.isSanaaOrCapital(gov);
-    final nextPayment = (!codAllowed && state.paymentMethod == 'cod')
-        ? 'transfer_wallet'
-        : state.paymentMethod;
+    final nextPayment = codAllowed ? state.paymentMethod : 'transfer_wallet';
     state = state.copyWith(
       governorate: gov,
       paymentMethod: nextPayment,
@@ -253,6 +251,10 @@ class CheckoutViewModel extends Notifier<CheckoutState> {
   }
 
   void setPaymentMethod(String method) {
+    if (method != 'cod' && method != 'transfer_wallet') {
+      state = state.copyWith(errorMessage: 'اختر طريقة دفع صالحة.');
+      return;
+    }
     if (method == 'cod' && !state.isCodAllowed) {
       state = state.copyWith(
         paymentMethod: 'transfer_wallet',
@@ -281,13 +283,31 @@ class CheckoutViewModel extends Notifier<CheckoutState> {
       return false;
     }
 
+    if (state.customerName.trim().runes.length > 150) {
+      state = state.copyWith(
+        errorMessage: 'يجب ألا يتجاوز الاسم الكامل 150 حرفاً.',
+      );
+      return false;
+    }
+
     if (!RegExp(r'^[+]?[0-9]{7,15}$').hasMatch(state.phone.trim())) {
       state = state.copyWith(errorMessage: 'يرجى إدخال رقم هاتف صحيح.');
       return false;
     }
 
+    if (!ApiConstants.governorates.contains(state.governorate.trim())) {
+      state = state.copyWith(errorMessage: 'اختر محافظة صحيحة من القائمة.');
+      return false;
+    }
+
     if (state.addressDetails.trim().isEmpty) {
       state = state.copyWith(errorMessage: 'أدخل عنوان التوصيل.');
+      return false;
+    }
+    if (state.addressDetails.trim().runes.length > 1000) {
+      state = state.copyWith(
+        errorMessage: 'يجب ألا يتجاوز عنوان التوصيل 1000 حرف.',
+      );
       return false;
     }
     if (state.paymentMethod == 'cod' && !state.isCodAllowed) {

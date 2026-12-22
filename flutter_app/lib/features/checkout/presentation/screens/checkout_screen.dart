@@ -366,14 +366,15 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
                           },
                           child: Column(
                             children: [
-                              RadioListTile<String>(
-                                contentPadding: EdgeInsets.zero,
-                                title: const Text(
-                                  'الدفع عند الاستلام (صنعاء وأمانة العاصمة فقط)',
+                              if (checkoutState.isCodAllowed)
+                                RadioListTile<String>(
+                                  contentPadding: EdgeInsets.zero,
+                                  title: const Text(
+                                    'الدفع عند الاستلام (صنعاء وأمانة العاصمة فقط)',
+                                  ),
+                                  value: 'cod',
+                                  activeColor: AppColors.metallicGold,
                                 ),
-                                value: 'cod',
-                                activeColor: AppColors.metallicGold,
-                              ),
                               RadioListTile<String>(
                                 contentPadding: EdgeInsets.zero,
                                 title: const Text(

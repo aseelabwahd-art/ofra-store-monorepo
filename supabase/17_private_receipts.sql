@@ -23,7 +23,7 @@ for insert to authenticated with check (
 create policy "public_upload_receipts_only" on storage.objects
 for insert to anon, authenticated with check (
   bucket_id = 'payment-receipts'
-  and name ~ '^receipts/[A-Za-z0-9_-]{24}[.](jpe?g|png|webp)$'
+  and name ~* '^receipts/[^/[:cntrl:]]{1,128}[.](jpe?g|png|webp)$'
 );
 
 drop policy if exists "admin_update_store_media" on storage.objects;
@@ -38,7 +38,7 @@ create policy "staff_read_payment_receipts" on storage.objects
 for select to authenticated using (
   -- Allow staff to sign legacy receipts while the Storage move is in progress.
   bucket_id in ('payment-receipts','store-media')
-  and name ~ '^receipts/[A-Za-z0-9_-]{1,128}[.](jpe?g|png|webp)$'
+  and name ~* '^receipts/[^/[:cntrl:]]{1,128}[.](jpe?g|png|webp)$'
   and ((select public.ofra_my_permissions())->'permissions') ? 'orders.read'
 );
 

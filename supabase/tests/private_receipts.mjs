@@ -32,7 +32,7 @@ await db.exec(sql('12_staff_permissions.sql'));
 const upgrade = sql('17_private_receipts.sql');
 await db.exec(upgrade);
 await db.exec(upgrade);
-const path = 'receipts/abcdefghijklmnopqrstuvwx.jpg';
+const path = 'receipts/إيصال-١٢٣_2026.jpg';
 await db.exec("insert into storage.objects values ('store-media','receipts/old.jpg'),('store-media','products/item.jpg')");
 const media = async () => (await db.query("select name from storage.objects where bucket_id='store-media' order by name")).rows.map(r => r.name);
 const count = async () => (await db.query("select * from storage.objects where bucket_id='payment-receipts'")).rows.length;

@@ -58,9 +58,11 @@ begin
       and gov in ('أمانة العاصمة','صنعاء','عدن','تعز','إب','الحديدة','حضرموت','ذمار','مأرب',
         'عمران','صعدة','الضالع','لحج','أبين','شبوة','المهرة','الجوف','ريمة','المحويت','حجة')
       and method in ('cod','transfer_wallet')
-      and (method <> 'cod' or gov in ('صنعاء','أمانة العاصمة'))
       and payload->>'currency_code' in ('YER','USD','SAR'),false) then
     raise exception 'invalid_order';
+  end if;
+  if method='cod' and gov not in ('صنعاء','أمانة العاصمة') then
+    raise exception 'cod_unavailable';
   end if;
 
   if verified_buyer is null then
@@ -73,14 +75,14 @@ begin
   end if;
 
   if method='transfer_wallet' then
-    if receipt is null or receipt !~ '^receipts/[A-Za-z0-9_-]{24}[.](jpe?g|png|webp)$' then
+    if receipt is null or receipt !~* '^receipts/[^/[:cntrl:]]{1,128}[.](jpe?g|png|webp)$' then
       raise exception 'invalid_receipt';
     end if;
     -- Check the completed upload, including clients that bypass the storefront.
     perform 1 from storage.objects
       where bucket_id='payment-receipts' and name=receipt
         and (metadata->>'size')::bigint between 1 and 5242880
-        and metadata->>'mimetype' = case split_part(receipt,'.',2)
+        and metadata->>'mimetype' = case lower(substring(receipt from '[.]([^.]+)$'))
           when 'png' then 'image/png'
           when 'webp' then 'image/webp'
           else 'image/jpeg' end

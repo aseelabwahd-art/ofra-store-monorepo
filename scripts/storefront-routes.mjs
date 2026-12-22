@@ -90,6 +90,43 @@ export async function storefrontRoute(request, {db, authenticate, supabaseUrl}) 
 // Include these columns in the existing GET /api/products query and response mapper.
 export const sectionProductFields = 'tags,home_section_ids,sales_count,views_count,created_at,brand_id,category_id,variants,gallery_images,description_images,manage_stock,tag_slug';
 
+const orderGovernorates = new Set([
+  'أمانة العاصمة','صنعاء','عدن','تعز','إب','الحديدة','حضرموت','ذمار','مأرب',
+  'عمران','صعدة','الضالع','لحج','أبين','شبوة','المهرة','الجوف','ريمة','المحويت','حجة',
+]);
+
+function receiptKey(reference, supabaseUrl) {
+  if (typeof reference !== 'string') return null;
+
+  let encodedPath;
+  if (reference.startsWith('receipts/')) {
+    encodedPath = reference;
+  } else {
+    let project;
+    let receipt;
+    try {
+      project = new URL(supabaseUrl);
+      receipt = new URL(reference);
+    } catch {
+      return null;
+    }
+    const prefix = '/storage/v1/object/authenticated/payment-receipts/';
+    if (receipt.origin !== project.origin || receipt.username || receipt.password ||
+        receipt.search || receipt.hash || !receipt.pathname.startsWith(prefix)) return null;
+    encodedPath = receipt.pathname.slice(prefix.length);
+  }
+
+  let path;
+  try {
+    path = decodeURIComponent(encodedPath);
+  } catch {
+    return null;
+  }
+  const match = /^receipts\/([\p{L}\p{M}\p{N}_.-]{1,128})\.(jpe?g|png|webp)$/iu.exec(path);
+  if (!match || match[1] === '.' || match[1] === '..') return null;
+  return path;
+}
+
 // db is a server-only service client. Never set its session from request headers.
 async function submitOrder(request, db, supabaseUrl, json) {
   const fail = (error, status = 422) => json({ok:false, error}, status);
@@ -113,6 +150,7 @@ async function submitOrder(request, db, supabaseUrl, json) {
       governorate:address.governorate,address_details:address.full_address})) {
     if (key in body && body[key] !== value) return fail('invalid_order');
   }
+  if (!orderGovernorates.has(address.governorate.trim())) return fail('invalid_order');
   const authorization = request.headers.get('authorization');
   const hasTicket = Object.hasOwn(address, 'account_ticket');
   let buyer = null;
@@ -132,26 +170,14 @@ async function submitOrder(request, db, supabaseUrl, json) {
     if (error || !data?.user?.id) return fail('invalid_session',401);
     buyer = data.user.id;
   }
+  if (body.payment_method === 'cod' &&
+      !['صنعاء','أمانة العاصمة'].includes(address.governorate.trim())) {
+    return fail('cod_unavailable');
+  }
   if (body.payment_method !== 'cod') {
     if (!supabaseUrl) return fail('configuration',503);
-    const ref = body.payment_receipt_url;
-    let project;
-    let receipt;
-    try {
-      project = new URL(supabaseUrl);
-      receipt = new URL(ref);
-    } catch {
-      return fail('invalid_receipt');
-    }
-    const prefix = '/storage/v1/object/authenticated/payment-receipts/';
-    if (receipt.origin !== project.origin || receipt.username || receipt.password ||
-        receipt.search || receipt.hash || !receipt.pathname.startsWith(prefix)) {
-      return fail('invalid_receipt');
-    }
-    const path = receipt.pathname.slice(prefix.length);
-    if (!/^receipts\/[A-Za-z0-9_-]{24}[.](jpe?g|png|webp)$/.test(path)) {
-      return fail('invalid_receipt');
-    }
+    const path = receiptKey(body.payment_receipt_url, supabaseUrl);
+    if (!path) return fail('invalid_receipt');
     body.payment_receipt_url = path;
   }
   let result;
@@ -163,7 +189,7 @@ async function submitOrder(request, db, supabaseUrl, json) {
   if (!result || typeof result !== 'object') return fail('checkout_unavailable',503);
   const {data,error} = result;
   if (error) {
-    const known = ['invalid_ticket','invalid_order','invalid_receipt','invalid_quantity','invalid_coupon',
+    const known = ['invalid_ticket','invalid_order','invalid_receipt','cod_unavailable','invalid_quantity','invalid_coupon',
       'invalid_variant','invalid_product','insufficient_stock','price_changed','total_changed'];
     if (known.includes(error.message)) return fail(error.message, error.message === 'invalid_ticket' ? 401 : 422);
     return fail('checkout_unavailable',503);

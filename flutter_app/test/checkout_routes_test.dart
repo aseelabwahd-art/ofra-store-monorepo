@@ -19,6 +19,7 @@ import 'package:ofra_store_app/features/auth/domain/models/auth_user.dart';
 import 'package:ofra_store_app/features/auth/domain/repositories/auth_repository.dart';
 import 'package:ofra_store_app/features/auth/presentation/viewmodels/auth_viewmodel.dart';
 import 'package:ofra_store_app/features/checkout/presentation/screens/checkout_screen.dart';
+import 'package:ofra_store_app/features/checkout/data/order_model.dart';
 import 'package:ofra_store_app/features/checkout/data/order_repository.dart';
 import 'package:ofra_store_app/core/constants/api_constants.dart';
 import 'package:ofra_store_app/core/network/dio_client.dart';
@@ -107,6 +108,73 @@ void main() {
     expect(ApiConstants.ordersEndpoint, '/api/orders');
   });
 
+  test('order payload matches Worker aliases and receipt contract', () {
+    final item = OrderItemInput(
+      productId: '00000000-0000-4000-8000-000000000001',
+      nameAr: 'منتج',
+      quantity: 2,
+      unitPriceYer: 100,
+    );
+    final cod = CreateOrderRequest(
+      customerName: 'Buyer',
+      phone: '+967777000000',
+      governorate: 'صنعاء',
+      addressDetails: 'شارع السوق',
+      currency: 'YER',
+      paymentMethod: 'cod',
+      shippingYer: 1500,
+      items: [item],
+    ).toJson();
+
+    expect(cod['customer_name'], 'Buyer');
+    expect(cod['customer_phone'], '+967777000000');
+    expect(cod['phone'], cod['customer_phone']);
+    expect(cod['shipping_address'], {
+      'governorate': 'صنعاء',
+      'full_address': 'شارع السوق',
+    });
+    expect(cod['governorate'], 'صنعاء');
+    expect(cod['address_details'], 'شارع السوق');
+    expect(cod['currency_code'], 'YER');
+    expect(cod['currency'], cod['currency_code']);
+    expect(cod['payment_method'], 'cod');
+    expect(cod['subtotal_yer'], 200);
+    expect(cod['shipping_yer'], 1500);
+    expect(cod['total_yer'], 1700);
+    expect(cod['items'], [
+      {
+        'product_id': '00000000-0000-4000-8000-000000000001',
+        'quantity': 2,
+        'name_ar': 'منتج',
+        'unit_price_yer': 100,
+        'total_price_yer': 200,
+      },
+    ]);
+
+    const receipt =
+        'https://project.test/storage/v1/object/authenticated/payment-receipts/receipts/abcdefghijklmnopqrstuvwx.png';
+    final transfer = CreateOrderRequest(
+      accountTicket: 'ticket',
+      customerName: 'Buyer',
+      phone: '777000000',
+      governorate: 'عدن',
+      addressDetails: 'شارع السوق',
+      currency: 'SAR',
+      paymentMethod: 'transfer_wallet',
+      receiptUrl: receipt,
+      shippingYer: 3500,
+      items: [item],
+    ).toJson();
+    expect(transfer['shipping_address'], {
+      'account_ticket': 'ticket',
+      'governorate': 'عدن',
+      'full_address': 'شارع السوق',
+    });
+    expect(transfer['receipt_url'], receipt);
+    expect(transfer['payment_receipt_url'], receipt);
+    expect(transfer['currency'], transfer['currency_code']);
+  });
+
   test(
     'product detail GET uses the shared API origin and encoded slug route',
     () async {
@@ -145,6 +213,120 @@ void main() {
       contains('إيصال'),
     );
   });
+
+  test('Worker validation errors explain the field requirements', () {
+    final invalidOrder = orderError({'error': 'invalid_order'}, 400);
+    expect(invalidOrder, contains('150'));
+    expect(invalidOrder, contains('7 إلى 15'));
+    expect(invalidOrder, contains('1000'));
+    expect(invalidOrder, contains('YER أو SAR أو USD'));
+    expect(invalidOrder, contains('صنعاء وأمانة العاصمة'));
+
+    expect(
+      orderError({'error': 'invalid_variant'}, 400),
+      contains('تغيّر أحد خيارات المنتج'),
+    );
+    expect(orderError({'error': 'total_changed'}, 400), contains('رسوم الشحن'));
+    expect(orderError({'error': 'invalid_coupon'}, 422), contains('كود الخصم'));
+    expect(
+      orderError({'error': 'cod_unavailable'}, 422),
+      contains('صنعاء وأمانة العاصمة'),
+    );
+    expect(
+      orderError({
+        'error': 'receipt_used',
+        'message': 'هذا الإيصال مستخدم بالفعل',
+      }, 400),
+      contains('هذا الإيصال مستخدم بالفعل'),
+    );
+  });
+
+  test('checkout payment methods follow the selected governorate', () {
+    final scope = ProviderContainer();
+    addTearDown(scope.dispose);
+    final vm = scope.read(checkoutViewModelProvider.notifier);
+
+    expect(scope.read(checkoutViewModelProvider).isCodAllowed, isTrue);
+    expect(scope.read(checkoutViewModelProvider).paymentMethod, 'cod');
+    vm.setGovernorate('عدن');
+    expect(scope.read(checkoutViewModelProvider).isCodAllowed, isFalse);
+    expect(
+      scope.read(checkoutViewModelProvider).paymentMethod,
+      'transfer_wallet',
+    );
+    vm.setPaymentMethod('cod');
+    expect(
+      scope.read(checkoutViewModelProvider).paymentMethod,
+      'transfer_wallet',
+    );
+
+    vm.setGovernorate('صنعاء');
+    expect(scope.read(checkoutViewModelProvider).isCodAllowed, isTrue);
+    expect(
+      scope.read(checkoutViewModelProvider).paymentMethod,
+      'transfer_wallet',
+    );
+    vm.setPaymentMethod('cod');
+    expect(scope.read(checkoutViewModelProvider).paymentMethod, 'cod');
+  });
+
+  test(
+    'checkout rejects Worker field limits before making a request',
+    () async {
+      var requests = 0;
+      final scope = ProviderContainer(
+        overrides: [
+          dioProvider.overrideWithValue(
+            client((_) {
+              requests++;
+              return {};
+            }),
+          ),
+        ],
+      );
+      addTearDown(scope.dispose);
+      scope
+          .read(cartProvider.notifier)
+          .addItem(
+            ProductModel.fromJson({
+              'id': '00000000-0000-4000-8000-000000000001',
+              'name_ar': 'منتج',
+              'stock_quantity': 1,
+              'base_price': 100,
+            }),
+          );
+      final vm = scope.read(checkoutViewModelProvider.notifier);
+      vm
+        ..setPhone('777000000')
+        ..setAddressDetails('شارع السوق')
+        ..setCustomerName('ن' * 151);
+
+      expect(await vm.submitOrder(), isFalse);
+      expect(
+        scope.read(checkoutViewModelProvider).errorMessage,
+        contains('150'),
+      );
+
+      vm
+        ..setCustomerName('المستلم')
+        ..setAddressDetails('ش' * 1001);
+      expect(await vm.submitOrder(), isFalse);
+      expect(
+        scope.read(checkoutViewModelProvider).errorMessage,
+        contains('1000'),
+      );
+
+      vm
+        ..setAddressDetails('شارع السوق')
+        ..setGovernorate('محافظة غير معتمدة');
+      expect(await vm.submitOrder(), isFalse);
+      expect(
+        scope.read(checkoutViewModelProvider).errorMessage,
+        contains('اختر محافظة صحيحة'),
+      );
+      expect(requests, 0);
+    },
+  );
 
   testWidgets('403 pauses polling and retry restores orders and addresses', (
     t,
@@ -370,28 +552,21 @@ void main() {
   );
 
   test(
-    'Transfer blocks missing and failed uploads, reuses URL after 400',
+    'Transfer uploads a valid receipt and submits for manual review',
     () async {
       final uploads = _Uploader();
       final requests = <Map>[];
       final dio = client((r) {
         expect(r.uri.path, '/api/orders');
         requests.add(r.data);
-        if (requests.length == 1) {
-          return DioException.badResponse(
-            statusCode: 400,
-            requestOptions: r,
-            response: Response(
-              requestOptions: r,
-              statusCode: 400,
-              data: {'error': 'Payment receipt is required'},
-            ),
-          );
-        }
         return {
           'ok': true,
           'persisted': true,
-          'order': {'order_number': 'ORD-1', 'total_amount': 1700},
+          'order': {
+            'order_number': 'ORD-1',
+            'order_status': 'pending_review',
+            'total_amount': 1700,
+          },
         };
       });
       final scope = ProviderContainer(
@@ -425,14 +600,18 @@ void main() {
       expect(scope.read(checkoutViewModelProvider).errorMessage, isNull);
       expect(await vm.submitOrder(), isFalse);
       expect(requests, isEmpty);
-      expect(await vm.submitOrder(), isFalse);
       expect(
         scope.read(checkoutViewModelProvider).errorMessage,
-        contains('إيصال'),
+        contains('الإيصال'),
       );
       expect(scope.read(cartProvider), isNotEmpty);
       expect(await vm.submitOrder(), isTrue);
       expect(uploads.attempts, 2);
+      expect(requests, hasLength(1));
+      expect(
+        scope.read(checkoutViewModelProvider).submittedOrder?.status,
+        'pending_review',
+      );
       expect(scope.read(cartProvider), isEmpty);
       final body = requests.last;
       expect(

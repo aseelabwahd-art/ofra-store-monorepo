@@ -82,31 +82,56 @@ test('invalid identity, client overrides and external receipts never reach stora
     ]) assert.equal((await submit(db,body,token)).status,status);
 });
 
-test('receipt URLs normalize only one same-project private receipt key', async () => {
+test('COD is rejected outside Sanaa and the capital with a specific reason', async () => {
+    let calls = 0;
+    const invalidGovernorate = {...payload,governorate:'محافظة غير معتمدة',
+        shipping_address:{...payload.shipping_address,governorate:'محافظة غير معتمدة'}};
+    const invalidResponse = await submit({rpc:async () => { calls++; return {data:{order_number:'bad'}}; }},invalidGovernorate);
+    assert.equal(invalidResponse.status,422);
+    assert.deepEqual(await invalidResponse.json(),{ok:false,error:'invalid_order'});
+    assert.equal(calls,0);
+
+    const body = {...payload,governorate:'عدن',
+        shipping_address:{...payload.shipping_address,governorate:'عدن'}};
+    const response = await submit({rpc:async () => { calls++; return {data:{order_number:'bad'}}; }},body);
+    assert.equal(response.status,422);
+    assert.deepEqual(await response.json(),{ok:false,error:'cod_unavailable'});
+    assert.equal(calls,0);
+});
+
+test('receipt URLs and keys normalize same-project private Unicode receipt paths', async () => {
     const path = 'receipts/abcdefghijklmnopqrstuvwx.png';
     const prefix = 'https://db.test/storage/v1/object/authenticated/payment-receipts/';
     const body = {...payload,payment_method:'transfer_wallet',payment_receipt_url:prefix+path};
     body.receipt_url = body.payment_receipt_url;
     let calls = 0;
+    const expected = new Set([path,'receipts/إيصال-١٢٣_2026.photo.png']);
     const db = {rpc:async (_,args) => {
         calls++;
-        assert.equal(args.payload.payment_receipt_url,path);
+        assert.ok(expected.has(args.payload.payment_receipt_url));
         return {data:{order_number:'OFRA-receipt'}};
     }};
     assert.equal((await submit(db,body)).status,201);
+    for (const ref of [
+        prefix+'receipts/'+encodeURIComponent('إيصال-١٢٣_2026.photo.png'),
+        'receipts/إيصال-١٢٣_2026.photo.png',
+    ]) {
+        const response = await submit(db,{...body,receipt_url:ref,payment_receipt_url:ref});
+        assert.equal(response.status,201);
+    }
     for (const ref of [
         'https://other.test/storage/v1/object/authenticated/payment-receipts/'+path,
         'https://db.test/storage/v1/object/public/payment-receipts/'+path,
         'https://db.test/storage/v1/object/authenticated/store-media/'+path,
         prefix+path+'?token=secret',
-        prefix+'receipts/short.png',
+        prefix+'receipts/../short.png',
         prefix+'receipts/abcdefghijklmnopqrstuvwx.svg',
     ]) {
         const response = await submit(db,{...body,receipt_url:ref,payment_receipt_url:ref});
         assert.equal(response.status,422);
         assert.deepEqual(await response.json(),{ok:false,error:'invalid_receipt'});
     }
-    assert.equal(calls,1);
+    assert.equal(calls,3);
 });
 
 test('ticket RPC and thrown storage errors have safe responses', async () => {
