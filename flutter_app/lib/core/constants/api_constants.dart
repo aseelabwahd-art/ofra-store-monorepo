@@ -22,7 +22,7 @@ class ApiConstants {
 
   static const String _configuredBaseUrl = String.fromEnvironment(
     'OFRA_API_BASE_URL',
-    defaultValue: 'https://ofra-store-api.aseelabwahd.workers.dev',
+    defaultValue: 'https://api.ofrastore.com',
   );
   static final String baseUrl = _apiOrigin(_configuredBaseUrl);
   static const String productsEndpoint = '/api/products';

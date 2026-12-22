@@ -99,7 +99,7 @@ void main() {
     final configured = Uri.parse(
       const String.fromEnvironment(
         'OFRA_API_BASE_URL',
-        defaultValue: 'https://ofra-store-api.aseelabwahd.workers.dev',
+        defaultValue: 'https://api.ofrastore.com',
       ),
     );
     expect(ApiConstants.baseUrl, configured.origin);
