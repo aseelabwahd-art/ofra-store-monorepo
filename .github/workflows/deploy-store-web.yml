@@ -1,1 +1,47 @@
+name: Deploy OFRA Store Web to Cloudflare Pages
 
+on:
+  workflow_dispatch:
+    inputs:
+      branch:
+        description: "Target Pages branch (preview or production)"
+        required: true
+        default: "preview"
+  push:
+    branches:
+      - main
+    paths:
+      - "flutter_app/**"
+      - ".github/workflows/deploy-store-web.yml"
+
+jobs:
+  build-and-deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+
+      - name: Build Flutter Web
+        working-directory: flutter_app
+        run: |
+          flutter pub get
+          flutter build web --release
+
+      - name: Prepare clean deploy folder
+        run: |
+          rm -rf /tmp/ofra-store-web
+          mkdir -p /tmp/ofra-store-web
+          rsync -a --exclude='serve_nocache.py' --exclude='.last_build_id' --exclude='*.map' flutter_app/build/web/ /tmp/ofra-store-web/
+          test -f /tmp/ofra-store-web/index.html
+
+      - name: Deploy to Cloudflare Pages
+        uses: cloudflare/wrangler-action@v4
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          command: pages deploy /tmp/ofra-store-web --project-name=ofra-store-web --branch=${{ inputs.branch || 'main' }}
