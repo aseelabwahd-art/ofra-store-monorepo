@@ -28,7 +28,6 @@ Future<void> main() async {
       }.contains(entry.queryParameters['ofra_auth']);
   final recoveryCallback =
       callback && entry.queryParameters['ofra_auth'] == 'recovery';
-  if (callback) cleanAuthReturn(entry);
   final sdk = await Supabase.initialize(
     url: storeReadUrl,
     publishableKey: storeReadKey,
@@ -37,13 +36,13 @@ Future<void> main() async {
       detectSessionInUri: !kIsWeb,
     ),
   );
-  final repository = AuthRepositoryImpl(
-    AuthRemoteDataSource(
-      DioClient.create(),
-      client: sdk.client.auth,
-      callback: callback ? entry : null,
-    ),
+  final remoteDataSource = AuthRemoteDataSource(
+    DioClient.create(),
+    client: sdk.client.auth,
+    callback: callback ? entry : null,
   );
+  if (callback) cleanAuthReturn(entry);
+  final repository = AuthRepositoryImpl(remoteDataSource);
   runApp(
     ProviderScope(
       overrides: [
