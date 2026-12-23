@@ -1,3 +1,4 @@
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -63,6 +64,34 @@ class StoreProductCard extends ConsumerStatefulWidget {
 
 class _CardState extends ConsumerState<StoreProductCard> {
   final _token = Object();
+
+  Widget _productImage(String url) {
+    final optimizedUrl = cardImageUrl(url);
+    const fallback = Icon(Icons.broken_image_outlined);
+    return CachedNetworkImage(
+      imageUrl: optimizedUrl,
+      memCacheWidth: 360,
+      maxWidthDiskCache: 360,
+      fit: BoxFit.contain,
+      placeholder: (_, _) => const Center(
+        child: Icon(Icons.image_outlined, color: AppColors.mutedText),
+      ),
+      errorWidget: (_, _, _) {
+        if (optimizedUrl == url) return fallback;
+        return CachedNetworkImage(
+          imageUrl: url,
+          memCacheWidth: 360,
+          maxWidthDiskCache: 360,
+          fit: BoxFit.contain,
+          placeholder: (_, _) => const Center(
+            child: Icon(Icons.image_outlined, color: AppColors.mutedText),
+          ),
+          errorWidget: (_, _, _) => fallback,
+        );
+      },
+    );
+  }
+
   Color _color(String key, Color fallback) {
     final text = widget.controls[key]?.toString().trim() ?? '';
     if (!RegExp(r'^#[0-9a-fA-F]{6}$').hasMatch(text)) return fallback;
@@ -188,27 +217,7 @@ class _CardState extends ConsumerState<StoreProductCard> {
                                         Icons.shopping_bag_outlined,
                                         size: 40,
                                       )
-                                    : Image.network(
-                                        cardImageUrl(image),
-                                        cacheWidth: 360,
-                                        fit: BoxFit.contain,
-                                        errorBuilder: (_, error, _) {
-                                          if (cardImageUrl(image) != image) {
-                                            return Image.network(
-                                              image,
-                                              fit: BoxFit.contain,
-                                              cacheWidth: 360,
-                                              errorBuilder: (_, _, _) =>
-                                                  const Icon(
-                                                    Icons.broken_image_outlined,
-                                                  ),
-                                            );
-                                          }
-                                          return const Icon(
-                                            Icons.broken_image_outlined,
-                                          );
-                                        },
-                                      ),
+                                    : _productImage(image),
                               ),
                               if (available && selected)
                                 PositionedDirectional(

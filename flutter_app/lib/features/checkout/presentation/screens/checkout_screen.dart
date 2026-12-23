@@ -70,6 +70,7 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
       vm.setReceiptImage(
         bytes: bytes,
         fileName: picked.name.isNotEmpty ? picked.name : 'receipt.jpg',
+        mimeType: picked.mimeType,
       );
     } catch (_) {
       if (!mounted) return;
@@ -467,6 +468,9 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
                                   height: 160,
                                   width: double.infinity,
                                   fit: BoxFit.cover,
+                                  errorBuilder: (_, _, _) => const Center(
+                                    child: Icon(Icons.image_outlined),
+                                  ),
                                 ),
                               ),
                               IconButton(

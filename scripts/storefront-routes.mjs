@@ -122,7 +122,7 @@ function receiptKey(reference, supabaseUrl) {
   } catch {
     return null;
   }
-  const match = /^receipts\/([\p{L}\p{M}\p{N}_.-]{1,128})\.(jpe?g|png|webp)$/iu.exec(path);
+  const match = /^receipts\/([\p{L}\p{M}\p{N}_.-]{1,128})\.(jpe?g|png|webp|gif|bmp|avif|heic|heif|tiff?|ico)$/iu.exec(path);
   if (!match || match[1] === '.' || match[1] === '..') return null;
   return path;
 }

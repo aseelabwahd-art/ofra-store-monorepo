@@ -35,11 +35,11 @@ class _Uploader extends OfraOrderSubmitService {
     required String fileExtension,
     String mimeType = 'image/jpeg',
   }) async {
-    expect(bytes, [137, 80, 78, 71, 13, 10, 26, 10]);
-    expect(mimeType, 'image/png');
+    expect(bytes, [71, 73, 70, 56, 57, 97]);
+    expect(mimeType, 'image/gif');
     return ++attempts == 1
         ? null
-        : 'https://test.invalid/storage/v1/object/authenticated/payment-receipts/receipts/abcdefghijklmnopqrstuvwx.png';
+        : 'https://test.invalid/storage/v1/object/authenticated/payment-receipts/receipts/abcdefghijklmnopqrstuvwx.gif';
   }
 }
 
@@ -223,8 +223,57 @@ void main() {
       }, 500),
       contains('SUPABASE_URL وSUPABASE_ANON_KEY'),
     );
+    expect(
+      orderError({
+        'error': 'Missing SUPABASE_SERVICE_ROLE_KEY in Worker variables',
+      }, 500),
+      contains('إدارة المتجر'),
+    );
+    expect(
+      orderError({'error': 'invalid_receipt'}, 400),
+      contains('ارفع صورة جديدة'),
+    );
     expect(orderError(null, null, timeout: true), contains('انتهت مهلة'));
     expect(orderError({'error': 'upstream_timeout'}, 504), contains('504'));
+  });
+
+  test('unavailable variants cannot add the parent product to the cart', () {
+    final noOptions = ProductModel.fromJson({
+      'id': '00000000-0000-4000-8000-000000000001',
+      'name_ar': 'منتج بخيارات',
+      'has_variants': true,
+      'stock_quantity': 5,
+      'base_price': 100,
+      'variants': [],
+    });
+    expect(noOptions.hasVariants, isTrue);
+    expect(noOptions.isInStock, isFalse);
+
+    final inactiveOptions = ProductModel.fromJson({
+      'id': '00000000-0000-4000-8000-000000000002',
+      'name_ar': 'منتج بخيارات معطلة',
+      'has_variants': true,
+      'stock_quantity': 5,
+      'base_price': 100,
+      'variants': [
+        {'id': 'inactive', 'name': 'غير متاح', 'is_active': 'false'},
+      ],
+    });
+    expect(inactiveOptions.variants, isEmpty);
+    expect(inactiveOptions.isInStock, isFalse);
+  });
+
+  test('empty variant IDs are omitted from order item payloads', () {
+    final item = const OrderItemInput(
+      productId: '00000000-0000-4000-8000-000000000001',
+      variantId: ' ',
+      variantName: 'Red',
+      nameAr: 'منتج',
+      quantity: 1,
+      unitPriceYer: 100,
+    ).toJson();
+    expect(item.containsKey('variant_id'), isFalse);
+    expect(item['variant_name'], 'Red');
   });
 
   test('Worker validation errors explain the field requirements', () {
@@ -904,8 +953,9 @@ void main() {
         ..setPaymentMethod('transfer_wallet');
       expect(await vm.submitOrder(), isFalse);
       vm.setReceiptImage(
-        bytes: Uint8List.fromList([137, 80, 78, 71, 13, 10, 26, 10]),
-        fileName: 'test.png',
+        bytes: Uint8List.fromList([71, 73, 70, 56, 57, 97]),
+        fileName: 'test.gif',
+        mimeType: 'image/gif',
       );
       expect(scope.read(checkoutViewModelProvider).errorMessage, isNull);
       expect(await vm.submitOrder(), isFalse);
@@ -926,7 +976,7 @@ void main() {
       final body = requests.last;
       expect(
         body['receipt_url'],
-        'https://test.invalid/storage/v1/object/authenticated/payment-receipts/receipts/abcdefghijklmnopqrstuvwx.png',
+        'https://test.invalid/storage/v1/object/authenticated/payment-receipts/receipts/abcdefghijklmnopqrstuvwx.gif',
       );
       expect(body['payment_receipt_url'], body['receipt_url']);
       expect(body['currency_code'], 'YER');

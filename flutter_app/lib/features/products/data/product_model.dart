@@ -1,5 +1,6 @@
 class ProductModel {
   final List<ProductModel> variants;
+  final bool hasVariants;
   final String? variantId;
   final String? variantName;
   String get cartKey =>
@@ -24,6 +25,7 @@ class ProductModel {
 
   const ProductModel({
     this.variants = const [],
+    this.hasVariants = false,
     this.variantId,
     this.variantName,
     required this.id,
@@ -60,6 +62,7 @@ class ProductModel {
     if (variantName != null) {
       return stockQuantity > 0;
     }
+    if (hasVariants && variants.isEmpty) return false;
     if (variants.isNotEmpty) {
       return variants.any((option) => option.isInStock);
     }
@@ -210,8 +213,13 @@ class ProductModel {
       variants: [
         if (options is List)
           for (final option in options.whereType<Map>())
-            if (option['is_active'] != false) _variant(json, option),
+            if (_parseBool(option['is_active'], fallback: true))
+              _variant(json, option),
       ],
+      hasVariants: _parseBool(
+        json['has_variants'] ?? json['hasVariants'],
+        fallback: false,
+      ),
       variantId: _parseNullableString(json['variant_id']),
       variantName: _parseNullableString(json['variant_name']),
       id: _parseNullableString(json['id']) ?? '',

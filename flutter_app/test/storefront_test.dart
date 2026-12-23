@@ -423,6 +423,206 @@ void main() {
     },
   );
 
+  testWidgets('menu restores category tree and section branch navigation', (
+    t,
+  ) async {
+    final repository = fixture({
+      'settings': {
+        'store_name_ar': 'متجر تجريبي',
+        'address_ar': 'عنوان المتجر',
+        'store_description_ar': 'وصف المتجر',
+        'customer_service_channels': [
+          {'type': 'phone', 'value': '1234', 'label': 'خدمة الهاتف'},
+        ],
+      },
+      'policies': [
+        {'id': 'returns', 'title_ar': 'سياسة الإرجاع', 'content_ar': 'المحتوى'},
+      ],
+      'home_sections': [
+        {'id': 'offers', 'title_ar': 'العروض', 'sort_order': 20},
+        {'id': 'care', 'title_ar': 'العناية', 'sort_order': 10},
+        {
+          'id': 'dry-care',
+          'title_ar': 'جافة',
+          'parent_section_id': 'care',
+          'filter_rule': 'by_tag',
+          'tag_slug': 'dry',
+        },
+        {
+          'id': 'oily-care',
+          'title_ar': 'دهنية',
+          'parent_section_id': 'care',
+          'filter_rule': 'by_tag',
+          'tag_slug': 'oily',
+        },
+      ],
+      'categories': [
+        {'id': 'root-later', 'name_ar': 'الرئيسية الثانية', 'sort_order': 20},
+        {'id': 'root-first', 'name_ar': 'الرئيسية الأولى', 'sort_order': 10},
+        {'id': 'middle', 'name_ar': 'الفئة الفرعية', 'parent_id': 'root-first'},
+        {
+          'id': 'leaf',
+          'name_ar': 'الفئة المتفرعة',
+          'parent_category_id': 'middle',
+        },
+      ],
+    });
+    final listingDio = Dio();
+    listingDio.interceptors.add(
+      InterceptorsWrapper(
+        onRequest: (request, handler) {
+          expect(request.path, endsWith('/api/products'));
+          handler.resolve(
+            Response(
+              requestOptions: request,
+              data: {
+                'ok': true,
+                'total': 2,
+                'items': [
+                  {
+                    'id': 'dry-product',
+                    'name_ar': 'منتج جاف',
+                    'stock_quantity': 2,
+                    'home_section_ids': ['dry-care'],
+                    'category_id': 'leaf',
+                    'tags': ['dry'],
+                  },
+                  {
+                    'id': 'oily-product',
+                    'name_ar': 'منتج دهني',
+                    'stock_quantity': 2,
+                    'home_section_ids': ['oily-care'],
+                    'category_id': 'leaf',
+                    'tags': ['oily'],
+                  },
+                ],
+              },
+            ),
+          );
+        },
+      ),
+    );
+    await t.pumpWidget(
+      ProviderScope(
+        overrides: [dioProvider.overrideWithValue(listingDio)],
+        child: MaterialApp(home: StorefrontHomeScreen(repository: repository)),
+      ),
+    );
+    await t.pumpAndSettle();
+
+    await t.tap(find.byKey(const ValueKey('store-menu')));
+    await t.pumpAndSettle();
+    final categoryEntry = find.byKey(const ValueKey('store-menu-categories'));
+    final aboutEntry = find.byKey(const ValueKey('store-menu-about'));
+    final contactEntry = find.byKey(const ValueKey('store-menu-contact'));
+    final sectionFirst = find.byKey(const ValueKey('store-menu-section-care'));
+    final sectionSecond = find.byKey(
+      const ValueKey('store-menu-section-offers'),
+    );
+    expect(categoryEntry, findsOneWidget);
+    expect(sectionFirst, findsOneWidget);
+    expect(sectionSecond, findsOneWidget);
+    expect(
+      t.getTopLeft(sectionFirst).dy,
+      lessThan(t.getTopLeft(sectionSecond).dy),
+    );
+    expect(
+      find.byKey(const ValueKey('store-menu-section-dry-care')),
+      findsNothing,
+    );
+
+    await t.tap(sectionFirst);
+    await t.pumpAndSettle();
+    expect(find.text('العناية'), findsOneWidget);
+    final dry = find.widgetWithText(ChoiceChip, 'جافة');
+    final oily = find.widgetWithText(ChoiceChip, 'دهنية');
+    expect(dry, findsOneWidget);
+    expect(oily, findsOneWidget);
+    await t.tap(dry);
+    await t.pumpAndSettle();
+    expect(find.text('منتج جاف'), findsOneWidget);
+    expect(find.text('منتج دهني'), findsNothing);
+
+    await t.pageBack();
+    await t.pumpAndSettle();
+    await t.tap(find.byKey(const ValueKey('store-menu')));
+    await t.pumpAndSettle();
+    await t.tap(categoryEntry);
+    await t.pumpAndSettle();
+    final categories = find.byType(BottomSheet);
+    expect(
+      find.descendant(of: categories, matching: find.text('الرئيسية الأولى')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: categories, matching: find.text('الرئيسية الثانية')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: categories, matching: find.text('الفئة الفرعية')),
+      findsNothing,
+    );
+    await t.tap(find.byKey(const ValueKey('store-menu-category-root-first')));
+    await t.pumpAndSettle();
+    expect(
+      find.descendant(of: categories, matching: find.text('الفئة الفرعية')),
+      findsOneWidget,
+    );
+    await t.tap(find.byKey(const ValueKey('store-menu-back')));
+    await t.pumpAndSettle();
+    expect(
+      find.descendant(of: categories, matching: find.text('الرئيسية الأولى')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: categories, matching: find.text('الفئة الفرعية')),
+      findsNothing,
+    );
+
+    await t.tap(find.byKey(const ValueKey('store-menu-category-root-first')));
+    await t.pumpAndSettle();
+    await t.tap(find.byKey(const ValueKey('store-menu-category-middle')));
+    await t.pumpAndSettle();
+    await t.tap(find.byKey(const ValueKey('store-menu-category-leaf')));
+    await t.pumpAndSettle();
+    expect(find.text('منتج جاف'), findsOneWidget);
+    expect(find.text('منتج دهني'), findsOneWidget);
+    expect(find.byType(BottomSheet), findsNothing);
+
+    await t.pageBack();
+    await t.pumpAndSettle();
+    await t.tap(find.byKey(const ValueKey('store-menu')));
+    await t.pumpAndSettle();
+    await t.tap(aboutEntry);
+    await t.pumpAndSettle();
+    final aboutPage = find.byType(BottomSheet);
+    expect(
+      find.descendant(of: aboutPage, matching: find.text('متجر تجريبي')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: aboutPage, matching: find.text('عنوان المتجر')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: aboutPage, matching: find.text('وصف المتجر')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: aboutPage, matching: find.text('سياسة الإرجاع')),
+      findsOneWidget,
+    );
+    await t.tap(find.byKey(const ValueKey('store-menu-back')));
+    await t.pumpAndSettle();
+    await t.tap(contactEntry);
+    await t.pumpAndSettle();
+    final contactPage = find.byType(BottomSheet);
+    expect(
+      find.descendant(of: contactPage, matching: find.text('خدمة الهاتف')),
+      findsOneWidget,
+    );
+  });
+
   testWidgets(
     'Skin pills switch the products directly below them without reloading',
     (t) async {

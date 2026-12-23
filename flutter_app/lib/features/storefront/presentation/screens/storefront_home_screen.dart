@@ -1,6 +1,7 @@
 import 'dart:ui' show PointerDeviceKind;
 import 'dart:async';
 
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -73,7 +74,7 @@ class _StorefrontHomeScreenState extends ConsumerState<StorefrontHomeScreen> {
 
   void _changed() {
     if (!mounted) return;
-    _pendingChange ??= Timer(const Duration(milliseconds: 900), () {
+    _pendingChange ??= Timer(const Duration(milliseconds: 180), () {
       _pendingChange = null;
       if (_refreshing || _session.busy) {
         _changed();

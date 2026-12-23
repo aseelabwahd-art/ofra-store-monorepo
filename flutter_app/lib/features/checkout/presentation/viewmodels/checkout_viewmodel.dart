@@ -287,18 +287,30 @@ class CheckoutViewModel extends Notifier<CheckoutState> {
     state = state.copyWith(addressDetails: v, clearError: true);
   }
 
-  void setReceiptImage({required Uint8List bytes, required String fileName}) {
-    if (OfraOrderSubmitService.receiptMime(bytes, _extension(fileName)) ==
-        null) {
+  void setReceiptImage({
+    required Uint8List bytes,
+    required String fileName,
+    String? mimeType,
+  }) {
+    final extension = OfraOrderSubmitService.receiptExtension(
+      bytes,
+      fileName: fileName,
+      mimeType: mimeType,
+    );
+    if (extension == null) {
       state = state.copyWith(
         clearReceipt: true,
         errorMessage: OfraOrderSubmitService.invalidImage,
       );
       return;
     }
+    final dot = fileName.lastIndexOf('.');
+    final normalizedName = dot > 0
+        ? '${fileName.substring(0, dot)}.$extension'
+        : '$fileName.$extension';
     state = state.copyWith(
       receiptBytes: bytes,
-      receiptFileName: fileName,
+      receiptFileName: normalizedName,
       receiptUrl: '',
       clearError: true,
     );
@@ -532,9 +544,16 @@ class CheckoutViewModel extends Notifier<CheckoutState> {
         uploadedReceiptUrl = draft.receiptUrl.trim();
         if (uploadedReceiptUrl.isEmpty) {
           final uploader = ref.read(orderSubmitServiceProvider);
+          if (uploader == null) {
+            state = state.copyWith(
+              errorMessage:
+                  'خدمة رفع الإيصال غير مهيأة. أعد تحميل المتجر وحاول مجدداً.',
+            );
+            return false;
+          }
           final ext = _extension(draft.receiptFileName ?? '');
           try {
-            uploadedReceiptUrl = await uploader?.uploadReceiptBytes(
+            uploadedReceiptUrl = await uploader.uploadReceiptBytes(
               bytes: draft.receiptBytes!,
               fileExtension: ext,
               mimeType: OfraOrderSubmitService.receiptMime(
@@ -542,10 +561,16 @@ class CheckoutViewModel extends Notifier<CheckoutState> {
                 ext,
               )!,
             );
-          } catch (_) {
-            uploadedReceiptUrl = null;
+          } on FormatException catch (error) {
+            state = state.copyWith(errorMessage: error.message.toString());
+            return false;
+          } on Exception {
+            state = state.copyWith(
+              errorMessage: 'تعذر رفع الإيصال. تحقق من الاتصال وحاول مجدداً.',
+            );
+            return false;
           }
-          if (uploader?.isReceiptReference(uploadedReceiptUrl) != true) {
+          if (!uploader.isReceiptReference(uploadedReceiptUrl)) {
             state = state.copyWith(
               errorMessage: 'تعذّر رفع صورة الإيصال. لم يُرسل الطلب، يرجى إعادة المحاولة.',
             );

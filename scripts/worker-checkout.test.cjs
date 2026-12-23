@@ -214,6 +214,172 @@ test('Worker reports missing Supabase configuration as a readable CORS error',as
     assert.match(body.message,/SUPABASE_URL وSUPABASE_ANON_KEY/);
 });
 
+test('GET settings returns live shipping data and fails rather than caching defaults',async () => {
+    const {default:worker}=await import('../workers/ofra-store-api/index.js');
+    const originalFetch=global.fetch;
+    const originalCaches=global.caches;
+    global.caches={default:{match:async()=>null,put:async()=>{}}};
+    global.fetch=async (input) => {
+        const path=new URL(input).pathname;
+        if (path==='/rest/v1/store_settings') {
+            return Response.json([{
+                shipping_zones:[{
+                    governorate:'عدن',fee_yer:3200,is_active:true,
+                    areas:[{id:'aden-zone',name:'المنصورة',fee_yer:2100,is_active:true}],
+                }],
+            }]);
+        }
+        if (path==='/rest/v1/payment_methods' || path==='/rest/v1/policies') {
+            return Response.json([]);
+        }
+        throw new Error('unexpected upstream request');
+    };
+    try {
+        const response=await worker.fetch(new Request('https://api.test/api/settings?audit=live'),{
+            SUPABASE_URL:'https://db.test',
+            SUPABASE_ANON_KEY:'test-anon',
+        },{waitUntil:()=>{}});
+        assert.equal(response.status,200);
+        assert.equal(response.headers.get('Cache-Control'),'no-store, no-cache, max-age=0, must-revalidate');
+        const body=await response.json();
+        assert.equal(body.governorates.find(row=>row.governorate==='عدن').areas[0].id,'aden-zone');
+
+        global.fetch=async () => { throw new TypeError('network unavailable'); };
+        const failed=await worker.fetch(new Request('https://api.test/api/settings?audit=offline'),{
+            SUPABASE_URL:'https://db.test',
+            SUPABASE_ANON_KEY:'test-anon',
+        },{waitUntil:()=>{}});
+        assert.equal(failed.status,502);
+        assert.equal((await failed.json()).error,'upstream_unavailable');
+    } finally {
+        global.fetch=originalFetch;
+        if (originalCaches === undefined) delete global.caches;
+        else global.caches=originalCaches;
+    }
+});
+
+test('storefront sections and linked products are fresh and never read from CDN cache',async () => {
+    const {default:worker}=await import('../workers/ofra-store-api/index.js');
+    const originalFetch=global.fetch;
+    const originalCaches=global.caches;
+    let cacheReads=0;
+    let cacheWrites=0;
+    let sections=[{id:'first',title_ar:'القسم الأول',is_active:true,sort_order:1}];
+    let failSections=false;
+    let productSelect='';
+    global.caches={default:{
+        match:async()=>{cacheReads++;throw new Error('cache should not be read');},
+        put:async()=>{cacheWrites++;throw new Error('cache should not be written');},
+    }};
+    global.fetch=async (input) => {
+        const url=new URL(input);
+        if (url.pathname==='/rest/v1/store_settings') {
+            return Response.json([{store_name_ar:'أوفرا'}]);
+        }
+        if (url.pathname==='/rest/v1/home_sections') {
+            if (failSections) return Response.json({message:'database offline'},{status:503});
+            return Response.json(sections);
+        }
+        if (['/rest/v1/banners','/rest/v1/categories','/rest/v1/brands','/rest/v1/policies'].includes(url.pathname)) {
+            return Response.json([]);
+        }
+        if (url.pathname==='/rest/v1/products') {
+            productSelect=url.searchParams.get('select') || '';
+            return Response.json([{
+                id:'product-1',
+                home_section_ids:['first'],
+                tags:['featured'],
+            }],{headers:{'Content-Range':'0-0/1'}});
+        }
+        throw new Error(`unexpected upstream request ${url.pathname}`);
+    };
+    const env={
+        SUPABASE_URL:'https://db.test',
+        SUPABASE_ANON_KEY:'test-anon',
+    };
+    const noStore = response => {
+        assert.equal(response.headers.get('Cache-Control'),'no-store, no-cache, max-age=0, must-revalidate');
+        assert.equal(response.headers.get('CDN-Cache-Control'),'no-store');
+    };
+    try {
+        const first=await worker.fetch(new Request('https://api.test/api/storefront'),env);
+        assert.equal(first.status,200);
+        noStore(first);
+        assert.equal((await first.json()).home_sections[0].id,'first');
+
+        sections=[{id:'second',title_ar:'القسم الثاني',is_active:true,sort_order:2}];
+        const second=await worker.fetch(new Request('https://api.test/api/storefront'),env);
+        assert.equal(second.status,200);
+        noStore(second);
+        assert.equal((await second.json()).home_sections[0].id,'second');
+
+        const products=await worker.fetch(new Request('https://api.test/api/products'),env);
+        assert.equal(products.status,200);
+        noStore(products);
+        assert.match(productSelect,/home_section_ids/);
+        assert.deepEqual((await products.json()).items[0].home_section_ids,['first']);
+
+        failSections=true;
+        const failed=await worker.fetch(new Request('https://api.test/api/storefront'),env);
+        assert.equal(failed.status,502);
+        noStore(failed);
+        assert.equal((await failed.json()).error,'upstream_unavailable');
+        assert.equal(cacheReads,0);
+        assert.equal(cacheWrites,0);
+    } finally {
+        global.fetch=originalFetch;
+        if (originalCaches===undefined) delete global.caches;
+        else global.caches=originalCaches;
+    }
+});
+
+test('Worker exposes only product JSONB variants that checkout can validate',async () => {
+    const {default:worker}=await import('../workers/ofra-store-api/index.js');
+    const originalFetch=global.fetch;
+    const originalCaches=global.caches;
+    let productSelect='';
+    global.caches={default:{match:async()=>null,put:async()=>{}}};
+    global.fetch=async (input) => {
+        const url=new URL(input);
+        const path=url.pathname;
+        if (path==='/rest/v1/products') {
+            productSelect=url.searchParams.get('select') || '';
+            return Response.json([{
+                id:'00000000-0000-4000-8000-000000000001',
+                home_section_ids:['section-a'],
+                has_variants:true,
+                variants:[
+                    {id:'',variant_id:'',name:'Red',option_name_ar:'Color',price:100,is_active:'true'},
+                    {id:'primary-id',variant_id:'secondary-id',name:'Blue',price:110,is_active:true},
+                    {id:'disabled',name:'Disabled',price:90,is_active:'false'},
+                ],
+            }],{headers:{'Content-Range':'0-0/1'}});
+        }
+        throw new Error(`unexpected upstream request ${path}`);
+    };
+    try {
+        const response=await worker.fetch(new Request('https://api.test/api/products'),{
+            SUPABASE_URL:'https://db.test',
+            SUPABASE_ANON_KEY:'test-anon',
+        },{waitUntil:()=>{}});
+        assert.equal(response.status,200);
+        assert.equal(response.headers.get('Cache-Control'),'no-store, no-cache, max-age=0, must-revalidate');
+        assert.match(productSelect,/home_section_ids/);
+        const product=(await response.json()).items[0];
+        assert.deepEqual(product.home_section_ids,['section-a']);
+        assert.equal(product.variants.length,2);
+        assert.equal(product.variants[0].variant_id,null);
+        assert.equal('id' in product.variants[0],false);
+        assert.equal(product.variants[0].option_value_ar,'Red');
+        assert.equal(product.variants[1].variant_id,'primary-id');
+        assert.equal(product.variants[1].id,'primary-id');
+    } finally {
+        global.fetch=originalFetch;
+        if (originalCaches === undefined) delete global.caches;
+        else global.caches=originalCaches;
+    }
+});
+
 test('Worker forwards custom areas at the governorate rate without an empty zone id',async () => {
     const {default:worker}=await import('../workers/ofra-store-api/index.js');
     const originalFetch=global.fetch;
@@ -242,7 +408,8 @@ test('Worker forwards custom areas at the governorate rate without an empty zone
             headers:{'Content-Type':'application/json'},
             body:JSON.stringify({
                 customer_name:'Buyer',phone:'777000000',payment_method:'transfer_wallet',
-                currency:'YER',payment_receipt_url:'receipts/abcdefghijklmnopqrstuvwx.png',
+                currency:'YER',
+                payment_receipt_url:'https://db.test/storage/v1/object/authenticated/payment-receipts/receipts/abcdefghijklmnopqrstuvwx.gif',
                 shipping_yer:9999,total_yer:3300,
                 shipping_address:{
                     governorate:'عدن',full_address:'شارع السوق',custom_area_name:'الميدان',
@@ -258,9 +425,90 @@ test('Worker forwards custom areas at the governorate rate without an empty zone
         assert.equal(response.status,201);
         assert.equal(rpcPayload.shipping_yer,3200);
         assert.equal(rpcPayload.shipping_address.custom_area_name,'الميدان');
+        assert.equal(rpcPayload.payment_receipt_url,'receipts/abcdefghijklmnopqrstuvwx.gif');
         assert.equal('shipping_zone_id' in rpcPayload.shipping_address,false);
         assert.equal(rpcPayload.items[0].product_id,'00000000-0000-4000-8000-000000000001');
         assert.equal(rpcPayload.total_yer,3300);
+    } finally {
+        global.fetch=originalFetch;
+    }
+});
+
+test('Worker rejects blob, malformed and cross-project receipt references',async () => {
+    const {default:worker}=await import('../workers/ofra-store-api/index.js');
+    const originalFetch=global.fetch;
+    let upstreamCalls=0;
+    global.fetch=async () => { upstreamCalls++; throw new Error('must not fetch'); };
+    try {
+        for (const receipt of [
+            'blob:https://store.test/receipt',
+            'https://other.test/storage/v1/object/authenticated/payment-receipts/receipts/abcdefghijklmnopqrstuvwx.png',
+            'receipts/bad%ZZ.png',
+        ]) {
+            const response=await worker.fetch(new Request('https://api.test/api/orders',{
+                method:'POST',headers:{'Content-Type':'application/json'},
+                body:JSON.stringify({
+                    payment_method:'transfer_wallet',
+                    payment_receipt_url:receipt,
+                }),
+            }),{
+                SUPABASE_URL:'https://db.test',
+                SUPABASE_ANON_KEY:'test-anon',
+                SUPABASE_SERVICE_ROLE_KEY:'test-service',
+            });
+            assert.equal(response.status,400);
+            assert.equal((await response.json()).error,'invalid_receipt');
+        }
+        assert.equal(upstreamCalls,0);
+    } finally {
+        global.fetch=originalFetch;
+    }
+});
+
+test('Worker sanitizes invalid variant, invalid receipt and internal RPC errors',async () => {
+    const {default:worker}=await import('../workers/ofra-store-api/index.js');
+    const originalFetch=global.fetch;
+    let rpcResponse={status:400,body:{message:'invalid_variant',details:'private database detail'}};
+    global.fetch=async (input) => {
+        const path=new URL(input).pathname;
+        if (path==='/rest/v1/store_settings') {
+            return Response.json([{shipping_zones:[]}]);
+        }
+        if (path==='/rest/v1/rpc/ofra_submit_order') {
+            return Response.json(rpcResponse.body,{status:rpcResponse.status});
+        }
+        throw new Error(`unexpected upstream request ${path}`);
+    };
+    const env={
+        SUPABASE_URL:'https://db.test',
+        SUPABASE_ANON_KEY:'test-anon',
+        SUPABASE_SERVICE_ROLE_KEY:'test-service',
+    };
+    const request=()=>new Request('https://api.test/api/orders',{
+        method:'POST',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify(payload),
+    });
+    try {
+        const variant=await worker.fetch(request(),env);
+        assert.equal(variant.status,422);
+        const variantBody=await variant.json();
+        assert.equal(variantBody.error,'invalid_variant');
+        assert.doesNotMatch(JSON.stringify(variantBody),/private database detail/);
+
+        rpcResponse={status:400,body:{message:'invalid_receipt',details:'private database detail'}};
+        const receipt=await worker.fetch(request(),env);
+        assert.equal(receipt.status,400);
+        const receiptBody=await receipt.json();
+        assert.equal(receiptBody.error,'invalid_receipt');
+        assert.match(receiptBody.message,/ارفع صورة جديدة/);
+        assert.doesNotMatch(JSON.stringify(receiptBody),/private database detail/);
+
+        rpcResponse={status:500,body:{message:'secret connection string'}};
+        const internal=await worker.fetch(request(),env);
+        assert.equal(internal.status,500);
+        const internalBody=await internal.json();
+        assert.equal(internalBody.error,'order_submission_failed');
+        assert.doesNotMatch(JSON.stringify(internalBody),/secret connection string/);
     } finally {
         global.fetch=originalFetch;
     }
@@ -350,7 +598,7 @@ test('invalid variants reach clients with instructions limited to the affected i
 });
 
 test('receipt URLs and keys normalize same-project private Unicode receipt paths', async () => {
-    const path = 'receipts/abcdefghijklmnopqrstuvwx.png';
+    const path = 'receipts/abcdefghijklmnopqrstuvwx.gif';
     const prefix = 'https://db.test/storage/v1/object/authenticated/payment-receipts/';
     const body = {...payload,payment_method:'transfer_wallet',payment_receipt_url:prefix+path};
     body.receipt_url = body.payment_receipt_url;
@@ -376,6 +624,7 @@ test('receipt URLs and keys normalize same-project private Unicode receipt paths
         prefix+path+'?token=secret',
         prefix+'receipts/../short.png',
         prefix+'receipts/abcdefghijklmnopqrstuvwx.svg',
+        prefix+'receipts/abcdefghijklmnopqrstuvwx.exe',
     ]) {
         const response = await submit(db,{...body,receipt_url:ref,payment_receipt_url:ref});
         assert.equal(response.status,422);

@@ -17,7 +17,7 @@ class OrderItemInput {
 
   Map<String, dynamic> toJson() => {
     'product_id': productId,
-    if (variantId != null) 'variant_id': variantId,
+    if (variantId?.trim().isNotEmpty == true) 'variant_id': variantId!.trim(),
     if (variantName != null) 'variant_name': variantName,
     'quantity': quantity,
     'name_ar': nameAr,

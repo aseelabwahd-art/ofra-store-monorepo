@@ -159,9 +159,7 @@ class StoreSession extends ChangeNotifier {
       final next = await repository.loadBundle(cancelToken: _token);
       if (_token.isCancelled) return;
       final previous = bundle.value;
-      if (previous != null &&
-          (next.isEmpty ||
-              (previous.sections.isNotEmpty && next.sections.isEmpty))) {
+      if (previous != null && next.isEmpty) {
         throw StateError('لم تصل بيانات واجهة المتجر');
       }
       bundleError = null;

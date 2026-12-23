@@ -81,6 +81,7 @@ flutter:
   uses-material-design: true
   assets:
     - assets/social/
+    - assets/images/ofra_logo.png
   fonts:
     - family: Cairo
       fonts:

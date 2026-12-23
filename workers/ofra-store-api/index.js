@@ -22,7 +22,9 @@ export default {
         headers: { ...corsHeaders, ...extraHeaders },
       });
 
-    if (!env.SUPABASE_URL || !env.SUPABASE_ANON_KEY) {
+    const supabaseUrl = String(env.SUPABASE_URL || '').trim();
+    const apiKey = String(env.SUPABASE_ANON_KEY || '').trim();
+    if (!supabaseUrl || !apiKey) {
       return jsonResponse(
         {
           ok: false,
@@ -33,11 +35,20 @@ export default {
       );
     }
 
-    const cleanBaseUrl = env.SUPABASE_URL
-      .trim()
+    const cleanBaseUrl = supabaseUrl
       .replace(/\/+$/, '')
       .replace(/\/rest\/v1$/i, '');
-    const apiKey = env.SUPABASE_ANON_KEY.trim();
+    let supabaseOrigin;
+    try {
+      const parsedBaseUrl = new URL(cleanBaseUrl);
+      if (!['http:', 'https:'].includes(parsedBaseUrl.protocol)) throw new Error();
+      supabaseOrigin = parsedBaseUrl.origin;
+    } catch {
+      return jsonResponse(
+        { ok: false, error: 'Invalid SUPABASE_URL', message: 'إعداد رابط قاعدة البيانات غير صالح.' },
+        500
+      );
+    }
 
     const supaHeaders = {
       apikey: apiKey,
@@ -78,14 +89,49 @@ export default {
       return ['YER', 'SAR', 'USD'].includes(upper) ? upper : 'YER';
     };
 
+    const normalizeReceiptReference = (value) => {
+      if (!value) return null;
+      let path = value;
+      if (/^https?:\/\//i.test(value)) {
+        let receiptUrl;
+        try {
+          receiptUrl = new URL(value);
+        } catch {
+          return null;
+        }
+        if (receiptUrl.origin !== supabaseOrigin) return null;
+        const match = receiptUrl.pathname.match(
+          /^\/storage\/v1\/object\/(?:(?:authenticated|public|sign)\/)?payment-receipts\/(.+)$/i
+        );
+        if (!match) return null;
+        path = match[1];
+      } else if (!value.startsWith('receipts/')) {
+        return null;
+      }
+
+      try {
+        path = decodeURIComponent(path);
+      } catch {
+        return null;
+      }
+      return /^receipts\/[^/\\\s?#\u0000-\u001f\u007f]{1,128}\.(?:jpe?g|png|webp|gif|bmp|avif|heic|heif|tiff?|ico)$/i.test(path)
+        ? path
+        : null;
+    };
+
+    const fetchTable = async (table, queryParams = {}) => {
+      const u = new URL(`/rest/v1/${table}`, cleanBaseUrl);
+      Object.entries(queryParams).forEach(([k, v]) => u.searchParams.set(k, v));
+      const response = await fetchUpstream(u.toString(), { headers: supaHeaders });
+      if (!response.ok) throw new Error(`table_http_${response.status}`);
+      const data = await response.json();
+      if (!Array.isArray(data)) throw new Error('invalid_table_response');
+      return data;
+    };
+
     const safeFetchTable = async (table, queryParams = {}) => {
       try {
-        const u = new URL(`/rest/v1/${table}`, cleanBaseUrl);
-        Object.entries(queryParams).forEach(([k, v]) => u.searchParams.set(k, v));
-        const r = await fetchUpstream(u.toString(), { headers: supaHeaders });
-        if (!r.ok) return [];
-        const d = await r.json();
-        return Array.isArray(d) ? d : [];
+        return await fetchTable(table, queryParams);
       } catch (_) {
         return [];
       }
@@ -108,20 +154,31 @@ export default {
       const list = parseVariantsField(rawVariants);
       if (list.length === 0) return [];
       return list
-        .filter((v) => v && typeof v === 'object' && v.is_active !== false)
+        .filter((v) => v && typeof v === 'object')
         .map((v, idx) => {
-          const optionNameAr = v.option_name_ar ?? v.option_name ?? 'النوع';
-          const optionValueAr =
-            v.option_value_ar ??
-            v.option_value ??
-            v.name_ar ??
-            v.label_ar ??
-            v.title ??
-            v.name ??
-            `خيار ${idx + 1}`;
+          const optionIsActive = v.is_active == null
+            ? true
+            : ['true', 't', '1', 'yes'].includes(String(v.is_active).trim().toLowerCase());
+          const text = (...values) => values.find(
+            (value) => value != null && String(value).trim() !== ''
+          );
+          const optionNameAr = String(text(v.option_name_ar, v.option_name, 'النوع')).trim();
+          const optionValueAr = String(text(
+            v.option_value_ar,
+            v.option_value,
+            v.name_ar,
+            v.label_ar,
+            v.title,
+            v.name,
+            `خيار ${idx + 1}`,
+          )).trim();
+          const rawId = [v.id, v.variant_id].find(
+            (value) => value != null && String(value).trim() !== ''
+          );
+          const variantId = rawId == null ? null : String(rawId).trim();
           return {
-            id: v.id ?? v.variant_id ?? `${fallbackProduct.id || 'var'}-${idx + 1}`,
-            variant_id: v.variant_id ?? v.id ?? null,
+            ...(variantId ? { id: variantId } : {}),
+            variant_id: variantId,
             sku: v.sku ?? fallbackProduct.sku ?? null,
             option_name: v.option_name ?? optionNameAr,
             option_name_ar: optionNameAr,
@@ -131,58 +188,18 @@ export default {
             sale_price: v.sale_price ?? null,
             stock_quantity: v.stock_quantity ?? fallbackProduct.stock_quantity ?? 0,
             image_url: v.image_url ?? fallbackProduct.main_image_url ?? null,
-            is_active: v.is_active !== false,
+            is_active: optionIsActive,
           };
-        });
+        })
+        .filter((variant) => variant.is_active);
     };
 
-    const attachVariantsFromTable = async (products) => {
+    const normalizeProductVariants = (products) => {
       const list = Array.isArray(products) ? products : [];
-      const parsedMap = new Map(
-        list.map((p, idx) => [p?.id ?? idx, parseVariantsField(p?.variants)])
-      );
-
-      const needLookup = list.filter((p, idx) => {
-        const current = parsedMap.get(p?.id ?? idx) || [];
-        return p && p.has_variants && current.length === 0;
-      });
-
-      if (needLookup.length === 0) {
-        return list.map((p, idx) => ({
-          ...p,
-          variants: normalizeVariantList(parsedMap.get(p?.id ?? idx) || [], p),
-        }));
-      }
-
-      const ids = [...new Set(needLookup.map((p) => p.id).filter(Boolean))];
-      const byProductId = new Map();
-
-      if (ids.length > 0) {
-        const varUrl = new URL('/rest/v1/product_variants', cleanBaseUrl);
-        varUrl.searchParams.set('select', '*');
-        varUrl.searchParams.set('product_id', `in.(${ids.join(',')})`);
-        const varRes = await fetch(varUrl.toString(), { headers: supaHeaders });
-        if (varRes.ok) {
-          const rows = await varRes.json();
-          if (Array.isArray(rows)) {
-            for (const row of rows) {
-              const arr = byProductId.get(row.product_id) || [];
-              arr.push(row);
-              byProductId.set(row.product_id, arr);
-            }
-          }
-        }
-      }
-
-      return list.map((p, idx) => {
-        const jsonVariants = parsedMap.get(p?.id ?? idx) || [];
-        const sourceVariants =
-          jsonVariants.length > 0 ? jsonVariants : byProductId.get(p.id) || [];
-        return {
-          ...p,
-          variants: normalizeVariantList(sourceVariants, p),
-        };
-      });
+      return list.map((product) => ({
+        ...product,
+        variants: normalizeVariantList(product?.variants, product),
+      }));
     };
 
     const getStoreConfig = async ({ strict = false } = {}) => {
@@ -305,71 +322,19 @@ export default {
       };
     };
 
-    const isCacheablePayload = (pathname, payload) => {
-      if (!payload || typeof payload !== 'object' || payload.ok === false) {
-        return false;
-      }
-
-      if (pathname === '/api/products') {
-        const items = Array.isArray(payload.items) ? payload.items : null;
-        const count = Number(payload.count ?? -1);
-        const total = Number(payload.total ?? -1);
-        const page = Number(payload.page ?? 1);
-
-        if (!items) return false;
-        if (count !== items.length) return false;
-        if (!Number.isFinite(total) || total < 0) return false;
-        if (page === 1 && items.length === 0 && total > 0) return false;
-        if (total === 0 && items.length > 0) return false;
-      }
-
-      if (pathname === '/api/storefront') {
-        const categories = Array.isArray(payload.categories) ? payload.categories : [];
-        const sections = Array.isArray(payload.home_sections) ? payload.home_sections : [];
-        if (categories.length === 0 && sections.length === 0) return false;
-      }
-
-      return true;
-    };
-
-    const withCache = async (ttlSeconds, handler) => {
-      if (request.method !== 'GET') return handler();
-      const cache = caches.default;
-      const cacheKey = new Request(request.url, { method: 'GET' });
-      const cached = await cache.match(cacheKey);
-      if (cached) return cached;
-
+    const withoutCache = async (handler) => {
       const response = await handler();
-      if (response.status === 200) {
-        let shouldCache = true;
-        try {
-          const data = await response.clone().json();
-          shouldCache = isCacheablePayload(url.pathname, data);
-        } catch (_) {
-          shouldCache = false;
-        }
-
-        if (shouldCache) {
-          const cloned = response.clone();
-          const headers = new Headers(cloned.headers);
-          headers.set('Cache-Control', `public, max-age=${ttlSeconds}, s-maxage=${ttlSeconds}`);
-          const cacheableResponse = new Response(cloned.body, {
-            status: cloned.status,
-            statusText: cloned.statusText,
-            headers,
-          });
-          ctx.waitUntil(cache.put(cacheKey, cacheableResponse));
-        } else {
-          const headers = new Headers(response.headers);
-          headers.set('Cache-Control', 'no-store');
-          return new Response(response.body, {
-            status: response.status,
-            statusText: response.statusText,
-            headers,
-          });
-        }
-      }
-      return response;
+      const headers = new Headers(response.headers);
+      headers.set('Cache-Control', 'no-store, no-cache, max-age=0, must-revalidate');
+      headers.set('CDN-Cache-Control', 'no-store');
+      headers.set('Surrogate-Control', 'no-store');
+      headers.set('Pragma', 'no-cache');
+      headers.set('Expires', '0');
+      return new Response(response.body, {
+        status: response.status,
+        statusText: response.statusText,
+        headers,
+      });
     };
 
     if (url.pathname === '/' || url.pathname === '/api/health') {
@@ -382,52 +347,60 @@ export default {
 
     // 0) بيانات الواجهة الرئيسية
     if (url.pathname === '/api/storefront' && request.method === 'GET') {
-      return withCache(60, async () => {
-        const [config, banners, categories, brands, homeSections, policies] = await Promise.all([
-          getStoreConfig(),
-          safeFetchTable('banners', { select: '*', is_active: 'eq.true', order: 'sort_order.asc.nullslast' }),
-          safeFetchTable('categories', { select: '*', is_active: 'eq.true', order: 'sort_order.asc.nullslast' }),
-          safeFetchTable('brands', { select: '*', is_active: 'eq.true', order: 'sort_order.asc.nullslast' }),
-          safeFetchTable('home_sections', { select: '*', is_active: 'eq.true', order: 'sort_order.asc.nullslast' }),
-          safeFetchTable('policies', { select: '*', is_active: 'eq.true', order: 'sort_order.asc.nullslast' }),
-        ]);
+      return withoutCache(async () => {
+        try {
+          const [config, banners, categories, brands, homeSections, policies] = await Promise.all([
+            getStoreConfig({ strict: true }),
+            safeFetchTable('banners', { select: '*', is_active: 'eq.true', order: 'sort_order.asc.nullslast' }),
+            fetchTable('categories', { select: '*', is_active: 'eq.true', order: 'sort_order.asc.nullslast' }),
+            safeFetchTable('brands', { select: '*', is_active: 'eq.true', order: 'sort_order.asc.nullslast' }),
+            fetchTable('home_sections', { select: '*', is_active: 'eq.true', order: 'sort_order.asc.nullslast' }),
+            safeFetchTable('policies', { select: '*', is_active: 'eq.true', order: 'sort_order.asc.nullslast' }),
+          ]);
 
-        return jsonResponse({
-          ok: true,
-          settings: config.settings,
-          rates: { sar: config.sarRate, usd: config.usdRate },
-          shipping: { sanaa_yer: config.shippingSanaaYer, other_yer: config.shippingOtherYer },
-          governorates: config.shippingGovernorates,
-          shipping_zones: config.shippingZones,
-          banners,
-          categories,
-          brands,
-          home_sections: homeSections,
-          sections: homeSections,
-          policies,
-        });
+          return jsonResponse({
+            ok: true,
+            settings: config.settings,
+            rates: { sar: config.sarRate, usd: config.usdRate },
+            shipping: { sanaa_yer: config.shippingSanaaYer, other_yer: config.shippingOtherYer },
+            governorates: config.shippingGovernorates,
+            shipping_zones: config.shippingZones,
+            banners,
+            categories,
+            brands,
+            home_sections: homeSections,
+            sections: homeSections,
+            policies,
+          });
+        } catch (error) {
+          return upstreamFailure(error);
+        }
       });
     }
 
     // 0.1) إعدادات المتجر والهوية والفوتر والسياسات والدفع والشحن
     if (url.pathname === '/api/settings' && request.method === 'GET') {
-      return withCache(60, async () => {
-        const [config, paymentMethods, policies] = await Promise.all([
-          getStoreConfig(),
-          safeFetchTable('payment_methods', { select: '*' }),
-          safeFetchTable('policies', { select: '*', is_active: 'eq.true', order: 'sort_order.asc.nullslast' }),
-        ]);
+      return withoutCache(async () => {
+        try {
+          const [config, paymentMethods, policies] = await Promise.all([
+            getStoreConfig({ strict: true }),
+            safeFetchTable('payment_methods', { select: '*' }),
+            safeFetchTable('policies', { select: '*', is_active: 'eq.true', order: 'sort_order.asc.nullslast' }),
+          ]);
 
-        return jsonResponse({
-          ok: true,
-          settings: config.settings,
-          rates: { sar: config.sarRate, usd: config.usdRate },
-          shipping: { sanaa_yer: config.shippingSanaaYer, other_yer: config.shippingOtherYer },
-          governorates: config.shippingGovernorates,
-          payment_methods: paymentMethods,
-          shipping_zones: config.shippingZones,
-          policies,
-        });
+          return jsonResponse({
+            ok: true,
+            settings: config.settings,
+            rates: { sar: config.sarRate, usd: config.usdRate },
+            shipping: { sanaa_yer: config.shippingSanaaYer, other_yer: config.shippingOtherYer },
+            governorates: config.shippingGovernorates,
+            payment_methods: paymentMethods,
+            shipping_zones: config.shippingZones,
+            policies,
+          });
+        } catch (error) {
+          return upstreamFailure(error);
+        }
       });
     }
 
@@ -462,7 +435,7 @@ export default {
 
     // 1) قائمة الكتالوج
     if (url.pathname === '/api/products' && request.method === 'GET') {
-      return withCache(60, async () => {
+      return withoutCache(async () => {
         const page = Math.max(1, parseInt(url.searchParams.get('page') || '1', 10));
         const limit = Math.min(50, Math.max(1, parseInt(url.searchParams.get('limit') || '16', 10)));
         const search = (url.searchParams.get('search') || '').trim();
@@ -473,7 +446,7 @@ export default {
         const to = from + limit - 1;
 
         const selectCols =
-          'id,slug,sku,name_ar,name_en,base_price,sale_price,stock_quantity,main_image_url,gallery_images,has_variants,variants,is_featured,category_id,brand_id';
+          'id,slug,sku,name_ar,name_en,base_price,sale_price,stock_quantity,main_image_url,gallery_images,has_variants,variants,is_featured,category_id,brand_id,badge_text,tags,home_section_ids,sales_count,views_count,created_at,manage_stock,tag_slug,short_description_ar,description_ar';
 
         const targetUrl = new URL('/rest/v1/products', cleanBaseUrl);
         targetUrl.searchParams.set('select', selectCols);
@@ -529,7 +502,7 @@ export default {
           );
         }
 
-        const items = await attachVariantsFromTable(rawItems);
+        const items = normalizeProductVariants(rawItems);
         const total = Number.isFinite(parsedTotal) ? parsedTotal : items.length;
 
         return jsonResponse({
@@ -546,10 +519,10 @@ export default {
     // 2) تفاصيل منتج واحد عبر slug
     const detailMatch = url.pathname.match(/^\/api\/products\/([^/]+)$/);
     if (detailMatch && request.method === 'GET') {
-      return withCache(120, async () => {
+      return withoutCache(async () => {
         const slug = decodeURIComponent(detailMatch[1]);
         const detailCols =
-          'id,sku,category_id,brand_id,name_ar,name_en,slug,short_description_ar,description_ar,base_price,sale_price,stock_quantity,main_image_url,gallery_images,has_variants,variants,is_featured';
+          'id,sku,category_id,brand_id,name_ar,name_en,slug,short_description_ar,description_ar,base_price,sale_price,stock_quantity,main_image_url,gallery_images,has_variants,variants,is_featured,badge_text,tags,home_section_ids,sales_count,views_count,created_at,manage_stock,tag_slug';
 
         const targetUrl = new URL('/rest/v1/products', cleanBaseUrl);
         targetUrl.searchParams.set('select', detailCols);
@@ -571,7 +544,7 @@ export default {
           return jsonResponse({ ok: false, error: 'Product not found' }, 404);
         }
 
-        const [product] = await attachVariantsFromTable([rows[0]]);
+        const [product] = normalizeProductVariants([rows[0]]);
 
         return jsonResponse({
           ok: true,
@@ -582,9 +555,14 @@ export default {
 
     // 3) إنشاء طلب عبر RPC الذري ofra_submit_order
     if (url.pathname === '/api/orders' && request.method === 'POST') {
-      if (!env.SUPABASE_SERVICE_ROLE_KEY) {
+      const serviceKey = String(env.SUPABASE_SERVICE_ROLE_KEY || '').trim();
+      if (!serviceKey) {
         return jsonResponse(
-          { ok: false, error: 'Missing SUPABASE_SERVICE_ROLE_KEY in Worker variables' },
+          {
+            ok: false,
+            error: 'Missing SUPABASE_SERVICE_ROLE_KEY in Worker variables',
+            message: 'خدمة إرسال الطلبات غير مهيأة. على الإدارة ضبط SUPABASE_SERVICE_ROLE_KEY في متغيرات Worker.',
+          },
           500
         );
       }
@@ -594,6 +572,9 @@ export default {
         body = await request.json();
       } catch {
         return jsonResponse({ ok: false, error: 'Invalid JSON body' }, 400);
+      }
+      if (!body || typeof body !== 'object' || Array.isArray(body)) {
+        return jsonResponse({ ok: false, error: 'Invalid order body' }, 400);
       }
 
       const shippingObj =
@@ -639,22 +620,29 @@ export default {
       }
 
       const rawReceipt = String(body.receipt_url || body.payment_receipt_url || '').trim();
-      const receiptMatch = rawReceipt.match(
-        /(receipts\/[^\s?#]+\.(?:jpe?g|png|webp))(?:$|[?#])/i
-      );
-      const normalizedReceipt = receiptMatch
-        ? decodeURIComponent(receiptMatch[1])
-        : /^https?:\/\//i.test(rawReceipt)
-          ? rawReceipt
-          : null;
+      const normalizedReceipt = normalizeReceiptReference(rawReceipt);
 
-      if (paymentMethod === 'transfer_wallet' && !normalizedReceipt) {
+      if (paymentMethod === 'transfer_wallet' && !rawReceipt) {
         return jsonResponse(
           {
             ok: false,
             persisted: false,
             error: 'receipt_required',
             message: 'يرجى إرفاق إيصال التحويل لإتمام الطلب للمراجعة اليدوية',
+          },
+          400
+        );
+      }
+      if (
+        (paymentMethod === 'transfer_wallet' && !normalizedReceipt) ||
+        (paymentMethod === 'cod' && rawReceipt)
+      ) {
+        return jsonResponse(
+          {
+            ok: false,
+            persisted: false,
+            error: 'invalid_receipt',
+            message: 'الإيصال غير صالح. ارفع صورة بصيغة مدعومة من نموذج الدفع ثم أعد المحاولة.',
           },
           400
         );
@@ -767,7 +755,6 @@ export default {
         customer_note: body.customer_note ?? null,
       };
 
-      const serviceKey = env.SUPABASE_SERVICE_ROLE_KEY.trim();
       const serviceHeaders = {
         apikey: serviceKey,
         Authorization: `Bearer ${serviceKey}`,
@@ -818,20 +805,57 @@ export default {
               error: 'invalid_variant',
               message:
                 'تغيّر أحد خيارات منتج في السلة. أزل هذا العنصر وحده، ثم أعد اختيار الخيار المتاح من صفحة المنتج وأضفه مجدداً؛ اترك بقية السلة كما هي.',
-              details: rpcData,
             },
             422
           );
         }
 
+        if (
+          rawError === 'invalid_receipt' ||
+          String(rpcData?.details || '').includes('invalid_receipt') ||
+          String(rpcData?.hint || '').includes('invalid_receipt')
+        ) {
+          return jsonResponse(
+            {
+              ok: false,
+              persisted: false,
+              error: 'invalid_receipt',
+              message: 'لم يُقبل الإيصال أو استُخدم من قبل. ارفع صورة جديدة وواضحة بصيغة مدعومة.',
+            },
+            400
+          );
+        }
+
+        const publicErrors = new Set([
+          'invalid_order',
+          'cod_unavailable',
+          'invalid_ticket',
+          'invalid_product',
+          'invalid_quantity',
+          'price_changed',
+          'insufficient_stock',
+          'invalid_coupon',
+          'total_changed',
+          'shipping_zone_required',
+          'invalid_shipping_zone',
+          'invalid_shipping_area',
+          'invalid_governorate',
+        ]);
+        const safeError = publicErrors.has(rawError) ? rawError : 'order_submission_failed';
         return jsonResponse(
           {
             ok: false,
             persisted: false,
-            error: rawError || 'Failed to submit order',
-            details: rpcData,
+            error: safeError,
+            message: safeError === 'order_submission_failed'
+              ? 'تعذر حفظ الطلب بسبب خطأ داخلي. تحقق من حالة الطلب قبل إعادة المحاولة.'
+              : 'تعذر اعتماد بيانات الطلب. راجع معلومات المنتجات والشحن والدفع ثم أعد المحاولة.',
           },
-          rpcRes.status >= 400 ? rpcRes.status : 400
+          safeError === 'order_submission_failed'
+            ? 500
+            : rpcRes.status >= 400 && rpcRes.status < 500
+              ? rpcRes.status
+              : 400
         );
       }
 

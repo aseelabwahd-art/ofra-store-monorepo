@@ -102,6 +102,9 @@ String orderError(
       preflight.toLowerCase().contains('missing supabase_anon_key')) {
     return 'خدمة المتجر غير مهيأة: تحقق الإدارة من إعداد SUPABASE_URL وSUPABASE_ANON_KEY في Worker.';
   }
+  if (preflight.toLowerCase().contains('missing supabase_service_role_key')) {
+    return 'خدمة إرسال الطلبات غير مهيأة. أبلغ إدارة المتجر للتحقق من إعداد Worker.';
+  }
   if (noResponse) {
     return 'تعذّر الاتصال بخدمة الطلبات. قد يكون الطلب وصل دون تأكيد؛ تحقق من حالة الطلب قبل إعادة المحاولة.';
   }
@@ -167,7 +170,7 @@ String orderError(
     return 'تغيّر السعر أو الشحن. حدّث المتجر وراجع السلة.';
   }
   if (message.contains('receipt')) {
-    return 'لم يقبل الخادم إيصال الدفع. اختر صورة واضحة وأعد المحاولة.';
+    return 'لم يُقبل الإيصال أو استُخدم من قبل. ارفع صورة جديدة وواضحة بإحدى الصيغ المدعومة ثم أعد المحاولة.';
   }
   if (message.contains('stock')) {
     return 'الكمية المطلوبة غير متوفرة. راجع السلة.';

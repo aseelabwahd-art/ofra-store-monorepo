@@ -64,13 +64,21 @@ await db.exec(sql('24_order_items_product_id_uuid.sql'));
 await db.exec(sql('24_order_items_product_id_uuid.sql'));
 await db.exec(sql('25_shipping_other_area_checkout.sql'));
 await db.exec(sql('25_shipping_other_area_checkout.sql'));
+await db.exec(sql('26_order_items_product_name_ar.sql'));
+await db.exec(sql('26_order_items_product_name_ar.sql'));
+await db.exec(sql('27_checkout_validation_compat.sql'));
+await db.exec(sql('27_checkout_validation_compat.sql'));
+await db.exec(sql('28_flexible_receipts_and_variant_fallback.sql'));
+await db.exec(sql('28_flexible_receipts_and_variant_fallback.sql'));
 assert.equal(await value("(select udt_name from information_schema.columns where table_schema='public' and table_name='order_items' and column_name='product_id')"),'uuid');
+assert.equal(await value("(select udt_name from information_schema.columns where table_schema='public' and table_name='order_items' and column_name='product_name_ar')"),'text');
 const migratedProductIds = (await db.query(
-  'select product_name,product_id::text as product_id from public.order_items where order_id=$1 order by product_name',
+  'select product_name,product_name_ar,product_id::text as product_id from public.order_items where order_id=$1 order by product_name',
   [legacyOrder]
 )).rows;
 assert.equal(migratedProductIds.find(row=>row.product_name==='legacy UUID').product_id,
   '00000000-0000-4000-8000-000000000009');
+assert.equal(migratedProductIds.find(row=>row.product_name==='legacy UUID').product_name_ar,'legacy UUID');
 assert.equal(migratedProductIds.find(row=>row.product_name==='legacy empty').product_id,null);
 await db.query('delete from public.orders where id=$1',[legacyOrder]);
 const invalidProductIdDb = new PGlite();
@@ -91,6 +99,7 @@ await invalidProductIdDb.close();
 const product = '00000000-0000-4000-8000-000000000002';
 const variant = '00000000-0000-4000-8000-000000000003';
 const receipt = 'receipts/abcdefghijklmnopqrstuvwx.jpg';
+const gifReceipt = 'receipts/abcdefghijklmnopqrstuvwx.gif';
 const areaReceipt = 'receipts/abcdefghijklmnopqrstuvwx-area.jpg';
 const governorateReceipt = 'receipts/abcdefghijklmnopqrstuvwx-gov.jpg';
 const missingAreaReceipt = 'receipts/abcdefghijklmnopqrstuvwx-missing.jpg';
@@ -101,7 +110,11 @@ await db.exec(`
   insert into public.products(id,name_ar,base_price,sale_price,stock_quantity)
     values ('${product}','Catalog',100,80,5);
   insert into public.products(id,base_price,has_variants,variants)
-    values ('${variant}',100,true,'[{"id":"red","price":85,"stock_quantity":4,"name":"Red"}]');
+    values ('${variant}',100,true,'[{"id":"red","variant_id":"not-canonical","price":85,"stock_quantity":6,"name":"Red"}]');
+  insert into public.products(id,name_ar,base_price,has_variants,variants)
+    values ('00000000-0000-4000-8000-000000000004','No ID variant',100,true,
+      '[{"id":"","variant_id":"","name":"No-ID","price":90,"stock_quantity":2},
+        {"id":"disabled","name":"Disabled","price":80,"stock_quantity":2,"is_active":false}]');
   insert into storage.objects values
     ('payment-receipts','${receipt}','{"size":5242880,"mimetype":"image/jpeg"}'),
     ('payment-receipts','${areaReceipt}','{"size":5242880,"mimetype":"image/jpeg"}'),
@@ -109,7 +122,8 @@ await db.exec(`
     ('payment-receipts','${missingAreaReceipt}','{"size":5242880,"mimetype":"image/jpeg"}'),
     ('payment-receipts','${tamperReceipt}','{"size":5242880,"mimetype":"image/jpeg"}'),
     ('payment-receipts','${disabledZoneReceipt}','{"size":5242880,"mimetype":"image/jpeg"}'),
-    ('payment-receipts','${otherAreaReceipt}','{"size":5242880,"mimetype":"image/jpeg"}');
+    ('payment-receipts','${otherAreaReceipt}','{"size":5242880,"mimetype":"image/jpeg"}'),
+    ('payment-receipts','${gifReceipt}','{"size":1048576,"mimetype":"image/gif"}');
   insert into public.coupons(code,discount_type,discount_value,usage_limit) values('SAVE','percent',10,1);
 `);
 for (const role of ['anon','authenticated','service_role']) {
@@ -239,7 +253,12 @@ await assert.rejects(send({
   shipping_address:{...addr,governorate:'عدن'},
 }),/cod_unavailable/);
 await assert.rejects(send({payment_method:'transfer_wallet'}),/invalid_receipt/);
-for (const [size,mimetype] of [[0,'image/jpeg'],[5242881,'image/jpeg'],[80,'image/png']]) {
+for (const [size,mimetype] of [
+  [0,'image/jpeg'],
+  [5242881,'image/jpeg'],
+  [80,'image/png'],
+  ['not-a-number','image/jpeg'],
+]) {
   const bad = `receipts/${String(size).padStart(24,'0')}.jpg`;
   await db.exec(`reset role; insert into storage.objects values ('payment-receipts','${bad}','${JSON.stringify({size,mimetype})}'); set role service_role`);
   await assert.rejects(send({payment_method:'transfer_wallet',payment_receipt_url:bad}),/invalid_receipt/);
@@ -263,6 +282,7 @@ await db.exec('reset role');
 assert.equal(await value('(select buyer_id from public.orders)'),owner);
 assert.equal(await value("(select shipping_address ? 'account_ticket' from public.orders)"),false);
 assert.equal(await value("(select product_name from public.order_items)"),'Catalog');
+assert.equal(await value(`(select product_name_ar from public.order_items where product_id='${product}')`),'Catalog');
 assert.equal(await value("(select stock_quantity from public.products where name_ar='Catalog')"),3);
 assert.equal(await value("(select used_count from public.coupons)"),1);
 await db.exec('set role service_role');
@@ -270,9 +290,69 @@ const option = {items:[{...line,product_id:variant,variant_id:'red',unit_price_y
 const transfer = {...option,payment_method:'transfer_wallet',payment_receipt_url:receipt};
 assert.equal((await send(transfer)).total_yer,1670);
 await assert.rejects(send(transfer),/invalid_receipt/);
+const emptyVariantId = await send({
+  items:[{...line,product_id:variant,variant_id:'',variant_name:'Red',quantity:1,unit_price_yer:85,total_price_yer:85}],
+  subtotal_yer:85,
+  total_yer:1585,
+});
+assert.equal(emptyVariantId.total_yer,1585);
+await db.exec('reset role');
+assert.equal((await db.query(
+  "select items->0->>'variant_id' as variant_id from public.orders where order_number=$1",
+  [emptyVariantId.order_number]
+)).rows[0].variant_id,'red');
+await db.exec('set role service_role');
+const staleVariantId = await send({
+  items:[{...line,product_id:variant,variant_id:'stale-red-id',variant_name:'Red',quantity:1,unit_price_yer:85,total_price_yer:85}],
+  subtotal_yer:85,
+  total_yer:1585,
+});
+assert.equal(staleVariantId.total_yer,1585);
+await db.exec('reset role');
+assert.equal((await db.query(
+  "select items->0->>'variant_id' as variant_id from public.orders where order_number=$1",
+  [staleVariantId.order_number]
+)).rows[0].variant_id,'red');
+await db.exec('set role service_role');
+const gifTransfer = {
+  ...option,
+  items:[{...option.items[0],quantity:1,total_price_yer:85}],
+  subtotal_yer:85,
+  total_yer:1585,
+  payment_method:'transfer_wallet',
+  payment_receipt_url:gifReceipt,
+};
+assert.equal((await send(gifTransfer)).total_yer,1585);
+await assert.rejects(send(gifTransfer),/invalid_receipt/);
+await assert.rejects(send({
+  items:[{...line,product_id:'00000000-0000-4000-8000-000000000004',variant_id:'',variant_name:'Disabled',quantity:1,unit_price_yer:80,total_price_yer:80}],
+  subtotal_yer:80,
+  total_yer:1580,
+}),/invalid_variant/);
+const nameOnlyVariant = await send({
+  items:[{...line,product_id:'00000000-0000-4000-8000-000000000004',variant_id:'',variant_name:'No-ID',quantity:1,unit_price_yer:90,total_price_yer:90}],
+  subtotal_yer:90,
+  total_yer:1590,
+});
+assert.equal(nameOnlyVariant.total_yer,1590);
+await db.exec('reset role');
+const nameOnlyRow = (await db.query(
+  "select o.items->0->>'variant_id' as variant_id,oi.product_name_ar from public.orders o join public.order_items oi on oi.order_id=o.id where o.order_number=$1",
+  [nameOnlyVariant.order_number]
+)).rows[0];
+assert.equal(nameOnlyRow.variant_id,null);
+assert.equal(nameOnlyRow.product_name_ar,'No ID variant');
 const unicodeReceipt = 'receipts/إيصال-١٢٣_2026.photo.jpg';
 await db.exec(`reset role; insert into storage.objects values ('payment-receipts','${unicodeReceipt}','{"size":5242880,"mimetype":"image/jpeg"}'); set role service_role`);
-assert.equal((await send({...option,payment_method:'transfer_wallet',payment_receipt_url:unicodeReceipt})).total_yer,1670);
+const unicodeTransfer = {
+  ...option,
+  items:[{...option.items[0],quantity:1,total_price_yer:85}],
+  subtotal_yer:85,
+  total_yer:1585,
+  payment_method:'transfer_wallet',
+  payment_receipt_url:unicodeReceipt,
+};
+assert.equal((await send(unicodeTransfer)).total_yer,1585);
 await assert.rejects(send(option),/insufficient_stock/);
 await db.exec('reset role');
 await db.exec(sql('20_tighten_admin_orders_rls.sql'));
@@ -288,7 +368,7 @@ for (const role of ['owner','manager','operator','viewer','custom']) {
      'select * from ofra_staff.members',"update public.orders set order_status='delivered'"]) {
     await assert.rejects(db.query(q),/permission denied/);
   }
-  assert.equal(await value("jsonb_array_length(public.ofra_admin_orders('list'))"),3);
+  assert.equal(await value("jsonb_array_length(public.ofra_admin_orders('list'))"),7);
   if (['owner','manager'].includes(role)) {
     assert.equal(await value('jsonb_array_length(public.ofra_staff_list())'),1);
   } else {

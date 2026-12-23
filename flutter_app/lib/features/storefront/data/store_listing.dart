@@ -193,20 +193,11 @@ Future<List<StoreRow>> _directRows(
       'manage_stock,tag_slug,short_description_ar,description_ar';
   final rows = <StoreRow>[];
   final ids = <String>{};
-  int? total;
-  var offset = 0;
-  var nextPreview = 48;
-  while (true) {
-    final limit = offset == 0 ? 48 : 192;
+  Future<List<StoreRow>> fetchPage(int offset, int limit) async {
     final result = await dio.get<List<dynamic>>(
       '$storeReadUrl/rest/v1/products',
       cancelToken: token,
-      options: storeReadOptions(
-        headers: {
-          'apikey': storeReadKey,
-          if (offset == 0) 'Prefer': 'count=exact',
-        },
-      ),
+      options: storeReadOptions(headers: {'apikey': storeReadKey}),
       queryParameters: {
         'select': fields,
         'is_active': 'eq.true',
@@ -217,25 +208,89 @@ Future<List<StoreRow>> _directRows(
     );
     final page = result.data;
     if (page == null) throw StateError('لم تصل بيانات المنتجات');
-    total ??= int.tryParse(
-      result.headers.value('content-range')?.split('/').last ?? '',
-    );
-    for (final row in page.cast<StoreRow>()) {
+    return page.cast<StoreRow>();
+  }
+
+  void appendPage(List<StoreRow> page) {
+    for (final row in page) {
       if (rowId(row).isEmpty || !ids.add(rowId(row))) {
         throw StateError('تغيّر ترتيب المنتجات أثناء التحديث');
       }
       rows.add(row);
     }
-    offset += page.length;
-    if (total != null && offset >= total) return rows;
-    if (page.isEmpty) {
-      if (total != null) throw StateError('لم يكتمل تحميل المنتجات');
-      return rows;
+  }
+
+  final firstResponse = await dio.get<List<dynamic>>(
+    '$storeReadUrl/rest/v1/products',
+    cancelToken: token,
+    options: storeReadOptions(
+      headers: {'apikey': storeReadKey, 'Prefer': 'count=exact'},
+    ),
+    queryParameters: {
+      'select': fields,
+      'is_active': 'eq.true',
+      'order': 'created_at.desc,id.asc',
+      'offset': 0,
+      'limit': 48,
+    },
+  );
+  final receivedFirstPage = firstResponse.data;
+  if (receivedFirstPage == null) throw StateError('لم تصل بيانات المنتجات');
+  final firstPage = receivedFirstPage.cast<StoreRow>();
+  final total = int.tryParse(
+    firstResponse.headers.value('content-range')?.split('/').last ?? '',
+  );
+  appendPage(firstPage);
+  if (total == 0 || (total == null && firstPage.isEmpty)) return rows;
+  if (total != null && firstPage.length != (total < 48 ? total : 48)) {
+    throw StateError('لم يكتمل تحميل المنتجات');
+  }
+
+  var offset = firstPage.length;
+  var nextPreview = 48;
+  if (rows.length >= nextPreview) {
+    preview?.call(List.unmodifiable(rows));
+    nextPreview = rows.length * 3;
+  }
+
+  while (total != null && offset < total) {
+    final pageCount = ((total - offset + 191) ~/ 192).clamp(1, 3).toInt();
+    final pageOffsets = [
+      for (var index = 0; index < pageCount; index++) offset + index * 192,
+    ];
+    final pages = await Future.wait([
+      for (final pageOffset in pageOffsets)
+        fetchPage(
+          pageOffset,
+          total - pageOffset < 192 ? total - pageOffset : 192,
+        ),
+    ]);
+    for (var index = 0; index < pages.length; index++) {
+      final expected = total - pageOffsets[index] < 192
+          ? total - pageOffsets[index]
+          : 192;
+      if (pages[index].length != expected) {
+        throw StateError('تغيّر ترتيب المنتجات أثناء التحديث');
+      }
+      appendPage(pages[index]);
     }
-    if (total == null && page.length < limit) return rows;
+    offset += pages.fold<int>(0, (count, page) => count + page.length);
     if (rows.length >= nextPreview) {
       preview?.call(List.unmodifiable(rows));
       nextPreview = rows.length * 3;
     }
+  }
+  if (total != null) return rows;
+
+  while (true) {
+    final page = await fetchPage(offset, 192);
+    if (page.isEmpty) return rows;
+    appendPage(page);
+    offset += page.length;
+    if (rows.length >= nextPreview) {
+      preview?.call(List.unmodifiable(rows));
+      nextPreview = rows.length * 3;
+    }
+    if (page.length < 192) return rows;
   }
 }

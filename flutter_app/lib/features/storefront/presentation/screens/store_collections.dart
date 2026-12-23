@@ -115,12 +115,14 @@ extension _Collections on _StorefrontHomeScreenState {
   Widget _picture(String url, IconData fallback, {bool contain = false}) =>
       url.isEmpty
       ? Icon(fallback)
-      : Image.network(
-          url,
+      : CachedNetworkImage(
+          imageUrl: url,
+          memCacheWidth: 160,
+          maxWidthDiskCache: 240,
           fit: contain ? BoxFit.contain : BoxFit.cover,
-          errorBuilder: (_, error, _) {
+          errorWidget: (_, error, _) {
             debugPrint('تعذر تحميل الصورة $error');
-            return const Icon(Icons.broken_image_outlined);
+            return Icon(fallback);
           },
         );
 

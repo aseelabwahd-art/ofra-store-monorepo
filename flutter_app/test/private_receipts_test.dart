@@ -11,6 +11,20 @@ void main() {
     anonKey: 'sb_publishable_test',
   );
   final jpg = Uint8List.fromList([255, 216, 255, 224]);
+  final gif = Uint8List.fromList([71, 73, 70, 56, 57, 97, 0, 0]);
+
+  test('recognizes GIF receipts and infers an extension from MIME type', () {
+    expect(OfraOrderSubmitService.receiptMime(gif, 'gif'), 'image/gif');
+    expect(
+      OfraOrderSubmitService.receiptExtension(
+        gif,
+        fileName: 'receipt',
+        mimeType: 'image/gif',
+      ),
+      'gif',
+    );
+    expect(OfraOrderSubmitService.receiptMime(gif, 'svg'), isNull);
+  });
 
   test('uploads once without upsert and stores a private reference', () async {
     await http.runWithClient(

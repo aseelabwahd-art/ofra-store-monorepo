@@ -33,6 +33,14 @@ String? whatsappLink(String value) {
   ).toString();
 }
 
+class _StoreMenuPage {
+  const _StoreMenuPage(this.kind, this.title, {this.parentCategoryId});
+
+  final String kind;
+  final String title;
+  final String? parentCategoryId;
+}
+
 extension _StoreInfo on _StorefrontHomeScreenState {
   void _menu(StorefrontBundle bundle) {
     showModalBottomSheet<void>(
@@ -40,6 +48,8 @@ extension _StoreInfo on _StorefrontHomeScreenState {
       isScrollControlled: true,
       useSafeArea: true,
       builder: (ctx) {
+        final pages = <_StoreMenuPage>[const _StoreMenuPage('root', 'القائمة')];
+
         void close(VoidCallback action) {
           Navigator.pop(ctx);
           action();
@@ -47,55 +57,158 @@ extension _StoreInfo on _StorefrontHomeScreenState {
 
         return FractionallySizedBox(
           heightFactor: .85,
-          child: SafeArea(
-            child: ListView(
-              padding: const EdgeInsets.all(16),
-              children: [
-                Row(
-                  children: [
-                    IconButton(
-                      tooltip: 'رجوع',
-                      icon: const Icon(Icons.arrow_back),
-                      onPressed: () => Navigator.pop(ctx),
-                    ),
-                    IconButton(
-                      tooltip: 'الرئيسية',
-                      icon: const Icon(Icons.home_outlined),
-                      onPressed: () {
-                        Navigator.of(ctx).popUntil((route) => route.isFirst);
-                        if (scroll.hasClients) scroll.jumpTo(0);
-                      },
-                    ),
-                  ],
-                ),
-                for (final sec in bundle.sections.where(
-                  (s) => parentOf(s).isEmpty,
-                ))
-                  ListTile(
-                    leading: const Icon(Icons.grid_view),
-                    title: Text(_name(sec)),
-                    onTap: () =>
-                        close(() => _collection(bundle, 'section', sec)),
+          child: StatefulBuilder(
+            builder: (ctx, update) => ValueListenableBuilder<StorefrontBundle?>(
+              valueListenable: _activeBundle,
+              builder: (ctx, latest, _) {
+                final current = latest ?? bundle;
+                final page = pages.last;
+                final roots = current.sections
+                    .where((section) => parentOf(section).isEmpty)
+                    .toList();
+                final categories = page.kind == 'categories'
+                    ? current.children(page.parentCategoryId ?? '')
+                    : const <_Row>[];
+
+                void back() {
+                  if (pages.length > 1) {
+                    update(() => pages.removeLast());
+                    return;
+                  }
+                  final navigator = Navigator.of(context);
+                  Navigator.pop(ctx);
+                  WidgetsBinding.instance.addPostFrameCallback((_) {
+                    if (mounted && navigator.canPop()) navigator.pop();
+                  });
+                }
+
+                void home() {
+                  Navigator.of(ctx).popUntil((route) => route.isFirst);
+                  if (scroll.hasClients) scroll.jumpTo(0);
+                }
+
+                void push(_StoreMenuPage next) {
+                  update(() => pages.add(next));
+                }
+
+                return SafeArea(
+                  child: ListView(
+                    key: ValueKey('store-menu-${page.kind}'),
+                    padding: const EdgeInsets.all(16),
+                    children: [
+                      Row(
+                        children: [
+                          IconButton(
+                            key: const ValueKey('store-menu-back'),
+                            tooltip: 'رجوع',
+                            icon: const Icon(Icons.arrow_back),
+                            onPressed: back,
+                          ),
+                          IconButton(
+                            key: const ValueKey('store-menu-home'),
+                            tooltip: 'الرئيسية',
+                            icon: const Icon(Icons.home_outlined),
+                            onPressed: home,
+                          ),
+                          if (page.kind != 'root')
+                            Expanded(
+                              child: Text(
+                                page.title,
+                                style: Theme.of(ctx).textTheme.titleLarge,
+                              ),
+                            ),
+                        ],
+                      ),
+                      if (page.kind == 'root') ...[
+                        ListTile(
+                          key: const ValueKey('store-menu-categories'),
+                          leading: const Icon(Icons.category_outlined),
+                          title: const Text('فئات المنتجات'),
+                          onTap: () => push(
+                            const _StoreMenuPage('categories', 'فئات المنتجات'),
+                          ),
+                        ),
+                        for (final section in roots)
+                          ListTile(
+                            key: ValueKey(
+                              'store-menu-section-${rowId(section)}',
+                            ),
+                            leading: const Icon(Icons.grid_view),
+                            title: Text(_name(section)),
+                            onTap: () => close(
+                              () => _collection(current, 'section', section),
+                            ),
+                          ),
+                        ListTile(
+                          key: const ValueKey('store-menu-about'),
+                          leading: const Icon(Icons.info_outline),
+                          title: const Text('عن المتجر'),
+                          onTap: () =>
+                              push(const _StoreMenuPage('about', 'عن المتجر')),
+                        ),
+                        ListTile(
+                          key: const ValueKey('store-menu-contact'),
+                          leading: const Icon(Icons.support_agent),
+                          title: const Text('تواصل معنا'),
+                          onTap: () => push(
+                            const _StoreMenuPage('contact', 'تواصل معنا'),
+                          ),
+                        ),
+                        ListTile(
+                          key: const ValueKey('store-menu-account'),
+                          leading: const Icon(Icons.person_outline),
+                          title: const Text('حسابي'),
+                          onTap: () => close(_account),
+                        ),
+                      ] else if (page.kind == 'categories') ...[
+                        for (final category in categories)
+                          ListTile(
+                            key: ValueKey(
+                              'store-menu-category-${rowId(category)}',
+                            ),
+                            leading: const Icon(Icons.chevron_left),
+                            title: Text(_name(category)),
+                            onTap: () {
+                              final children = current.children(
+                                rowId(category),
+                              );
+                              if (children.isNotEmpty) {
+                                push(
+                                  _StoreMenuPage(
+                                    'categories',
+                                    _name(category),
+                                    parentCategoryId: rowId(category),
+                                  ),
+                                );
+                              } else {
+                                close(
+                                  () => _collection(
+                                    current,
+                                    'category',
+                                    category,
+                                  ),
+                                );
+                              }
+                            },
+                          ),
+                        if (categories.isEmpty)
+                          const Padding(
+                            padding: EdgeInsets.all(16),
+                            child: Text('لا توجد فئات متاحة حالياً'),
+                          ),
+                      ] else if (page.kind == 'about') ...[
+                        ..._about(current),
+                      ] else if (page.kind == 'contact') ...[
+                        _channels(current.settings) ??
+                            const Padding(
+                              padding: EdgeInsets.all(16),
+                              child: Text('لم تُضف روابط بعد'),
+                            ),
+                      ],
+                    ],
                   ),
-                ExpansionTile(
-                  leading: const Icon(Icons.info_outline),
-                  title: const Text('عن المتجر'),
-                  children: _about(bundle),
-                ),
-                ExpansionTile(
-                  leading: const Icon(Icons.support_agent),
-                  title: const Text('تواصل معنا'),
-                  children: [
-                    _channels(bundle.settings) ??
-                        const Text("لم تُضف روابط بعد"),
-                  ],
-                ),
-                ListTile(
-                  leading: const Icon(Icons.person_outline),
-                  title: const Text('حسابي'),
-                  onTap: () => close(_account),
-                ),
-              ],
+                );
+              },
             ),
           ),
         );

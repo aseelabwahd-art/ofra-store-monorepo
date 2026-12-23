@@ -14,7 +14,7 @@
     This is a placeholder for base href that will be replaced by the value of
     the `--base-href` argument provided to `flutter build`.
   -->
-  <base href="./">
+  <base href="$FLUTTER_BASE_HREF">
 
   <meta charset="UTF-8">
   <meta content="IE=Edge" http-equiv="X-UA-Compatible">
@@ -45,12 +45,61 @@
 
   <title>أوفرا ستور</title>
   <link id="ofra-manifest" rel="manifest" href="manifest.json">
+  <style>
+    #store-start {
+      position: fixed;
+      z-index: 9999;
+      inset: 0;
+      display: grid;
+      place-items: center;
+      background: #fff;
+      opacity: 1;
+      transition: opacity 320ms ease;
+    }
+
+    #store-start img {
+      width: min(50vw, 50vh, 560px);
+      height: min(50vw, 50vh, 560px);
+      object-fit: contain;
+      transform: scale(.18);
+      animation: ofra-logo-grow 1.2s ease-out forwards;
+    }
+
+    #store-start.is-ready {
+      opacity: 0;
+      pointer-events: none;
+    }
+
+    #store-start-message {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
+
+    @keyframes ofra-logo-grow {
+      from { transform: scale(.18); }
+      to { transform: scale(1); }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      #store-start img {
+        animation: none;
+        transform: scale(1);
+      }
+
+      #store-start {
+        transition: none;
+      }
+    }
+  </style>
 </head>
 <body>
-  <div id="store-start" dir="rtl" role="status"
-       style="position:fixed;inset:0;display:grid;place-content:center;text-align:center;background:#f8f7f4;color:#181616;font:16px sans-serif">
-    <strong style="letter-spacing:3px;font: bold 24px serif;color:#936b27">OFRA STORE</strong>
-    <p>جارٍ فتح المتجر…</p>
+  <div id="store-start">
+    <img src="ofra_logo.png" alt="OFRA STORE — أوفرا ستور">
+    <span id="store-start-message" role="status">جارٍ فتح المتجر…</span>
   </div>
   <!--
     You can customize the "flutter_bootstrap.js" script.
@@ -180,14 +229,18 @@
   </script>
   <script>
     const start = document.getElementById('store-start');
-    window.addEventListener('flutter-first-frame', () => start.remove(), {once: true});
+    window.addEventListener('flutter-first-frame', () => {
+      start.classList.add('is-ready');
+      setTimeout(() => start.remove(), 350);
+    }, {once: true});
     function bootStore() {
       const script = document.createElement('script');
       script.src = 'flutter_bootstrap.js';
       script.onerror = () => {
-        start.querySelector('p').textContent = 'تعذّر تحميل المتجر. تحقق من الاتصال.';
+        start.querySelector('#store-start-message').textContent = 'تعذّر تحميل المتجر. تحقق من الاتصال.';
         const retry = document.createElement('button');
         retry.textContent = 'إعادة المحاولة';
+        retry.style.cssText = 'position:absolute;top:calc(50% + min(25vw, 25vh, 280px));padding:10px 18px';
         retry.onclick = () => location.reload();
         start.append(retry);
       };
