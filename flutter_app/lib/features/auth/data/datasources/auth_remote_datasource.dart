@@ -56,17 +56,32 @@ class AuthRemoteDataSource {
     final uri = callback;
     callback = null;
     if (uri != null) {
+      final flow = uri.queryParameters['ofra_auth'];
       final code = uri.queryParameters['code'];
       if (code == null ||
           code.isEmpty ||
           uri.queryParameters.containsKey('error')) {
         throw OtpFailure(
-          uri.queryParameters['ofra_auth'] == 'signup'
-              ? 'تعذّر تأكيد البريد الإلكتروني. حاول تسجيل الدخول.'
+          flow == 'signup'
+              ? 'تعذّر تأكيد البريد الإلكتروني. اطلب رابط تأكيد جديداً.'
+              : flow == 'recovery'
+              ? 'انتهت صلاحية رابط استعادة كلمة المرور. اطلب رابطاً جديداً.'
               : 'أُلغي تسجيل الدخول أو تعذّر إكماله.',
         );
       }
-      await _auth.exchangeCodeForSession(code);
+      final result = await _auth.exchangeCodeForSession(code);
+      if (flow == 'recovery') {
+        final session = result.session;
+        if (session.accessToken.isEmpty) {
+          throw const OtpFailure(
+            'تعذّر التحقق من رابط استعادة كلمة المرور. اطلب رابطاً جديداً.',
+          );
+        }
+        _recoveryToken = session.accessToken;
+        final user = _user(session.user);
+        await _auth.signOut(scope: SignOutScope.local);
+        return user;
+      }
     }
     final session = await client?.getSession();
     return session == null ? null : _user(session.user);
@@ -102,6 +117,7 @@ class AuthRemoteDataSource {
   }
 
   static Uri signupRedirect(Uri page) => _redirect(page, 'signup');
+  static Uri recoveryRedirect(Uri page) => _redirect(page, 'recovery');
   static Uri googleRedirect(Uri page) => _redirect(page, 'google');
 
   static Uri _redirect(Uri page, String flow) => Uri(
@@ -139,7 +155,10 @@ class AuthRemoteDataSource {
 
   Future<void> sendRecoveryCode(String email) async {
     cancelRecovery();
-    await _auth.resetPasswordForEmail(email);
+    await _auth.resetPasswordForEmail(
+      email,
+      redirectTo: kIsWeb ? recoveryRedirect(Uri.base).toString() : null,
+    );
   }
 
   // Recovery is deliberately isolated from the SDK's persisted login session.

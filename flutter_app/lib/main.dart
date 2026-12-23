@@ -6,7 +6,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'features/auth/data/datasources/auth_remote_datasource.dart';
 import 'features/auth/data/repositories/auth_repository_impl.dart';
 import 'features/auth/presentation/viewmodels/auth_viewmodel.dart'
-    show authRepositoryProvider;
+    show authRecoveryCallbackProvider, authRepositoryProvider;
 import 'features/storefront/data/store_read.dart';
 import 'core/network/dio_client.dart';
 import 'features/auth/data/auth_return.dart'
@@ -24,7 +24,10 @@ Future<void> main() async {
         'google',
         'apple',
         'signup',
+        'recovery',
       }.contains(entry.queryParameters['ofra_auth']);
+  final recoveryCallback =
+      callback && entry.queryParameters['ofra_auth'] == 'recovery';
   if (callback) cleanAuthReturn(entry);
   final sdk = await Supabase.initialize(
     url: storeReadUrl,
@@ -43,7 +46,10 @@ Future<void> main() async {
   );
   runApp(
     ProviderScope(
-      overrides: [authRepositoryProvider.overrideWithValue(repository)],
+      overrides: [
+        authRepositoryProvider.overrideWithValue(repository),
+        authRecoveryCallbackProvider.overrideWithValue(recoveryCallback),
+      ],
       child: OfraStoreApp(openAccount: callback || entry.fragment == 'account'),
     ),
   );

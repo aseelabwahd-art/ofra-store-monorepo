@@ -80,11 +80,12 @@ class _PhoneOtpScreenState extends ConsumerState<PhoneOtpScreen> {
       String label,
       IconData icon,
       TextInputType type,
-      String hint, {
+      String? hint, {
       bool secret = false,
       bool locked = false,
     }) {
       final hidden = secret && !visible.contains(label);
+      final privateIdentityField = controller == name || controller == email;
       return Padding(
         padding: const EdgeInsets.only(bottom: 14),
         child: TextField(
@@ -98,8 +99,8 @@ class _PhoneOtpScreenState extends ConsumerState<PhoneOtpScreen> {
               : TextDirection.ltr,
           obscureText: hidden,
           autocorrect: false,
-          enableSuggestions: !secret,
-          autofillHints: [hint],
+          enableSuggestions: !secret && !privateIdentityField,
+          autofillHints: privateIdentityField || hint == null ? null : [hint],
           decoration: InputDecoration(
             labelText: label,
             prefixIcon: Icon(icon),

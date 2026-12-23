@@ -33,10 +33,11 @@ class _Repo extends Fake implements AuthRepository {
   final calls = <String>[];
   final google = Completer<void>();
   final sessions = StreamController<AuthUser?>.broadcast();
+  AuthUser? saved;
   @override
   Stream<AuthUser?> get sessionChanges => sessions.stream;
   @override
-  Future<AuthUser?> getSavedSession() async => null;
+  Future<AuthUser?> getSavedSession() async => saved;
   @override
   void cancelRecovery() {}
   @override
@@ -106,6 +107,13 @@ void main() {
     );
     expect(redirect.toString(), 'http://127.0.0.1:8081/?ofra_auth=signup');
     expect(redirect.hasFragment, isFalse);
+  });
+
+  test('password recovery callback uses the storefront origin', () {
+    final redirect = AuthRemoteDataSource.recoveryRedirect(
+      Uri.parse('https://ofrastore.com/?old=1#account'),
+    );
+    expect(redirect.toString(), 'https://ofrastore.com/?ofra_auth=recovery');
   });
 
   test(
@@ -216,12 +224,81 @@ void main() {
       expect(grants, ['password', 'pkce']);
     },
   );
+  test(
+    'password recovery link keeps its token isolated from the login session',
+    () async {
+      final api = sb.GoTrueClient(
+        url: 'https://example.org/auth/v1',
+        autoRefreshToken: false,
+        asyncStorage: _MemoryStorage(),
+        httpClient: MockClient((request) async {
+          if (request.url.path == '/auth/v1/logout') {
+            expect(request.headers['Authorization'], 'Bearer recovery-only');
+            return http.Response('{}', 200);
+          }
+          expect(request.url.path, '/auth/v1/token');
+          expect(request.url.queryParameters['grant_type'], 'pkce');
+          final body = jsonDecode(request.body);
+          expect(body['auth_code'], 'recovery-code');
+          expect(body['code_verifier'], isNotEmpty);
+          return http.Response(
+            jsonEncode({
+              'access_token': 'recovery-only',
+              'token_type': 'bearer',
+              'user': {
+                'id': 'recovery-user',
+                'email': 'a@example.org',
+                'app_metadata': {'provider': 'email'},
+              },
+            }),
+            200,
+            headers: {'content-type': 'application/json'},
+          );
+        }),
+      );
+      addTearDown(api.dispose);
+      await api.getOAuthSignInUrl(provider: sb.OAuthProvider.google);
+
+      final dio = Dio();
+      RequestOptions? update;
+      dio.interceptors.add(
+        InterceptorsWrapper(
+          onRequest: (options, handler) {
+            update = options;
+            handler.resolve(
+              Response(requestOptions: options, statusCode: 200, data: {}),
+            );
+          },
+        ),
+      );
+      final remote = AuthRemoteDataSource(
+        dio,
+        client: api,
+        callback: Uri.parse(
+          'https://ofrastore.com/?ofra_auth=recovery&code=recovery-code',
+        ),
+      );
+
+      expect((await remote.restore())?.email, 'a@example.org');
+      expect(api.currentSession, isNull);
+      await remote.updatePassword('new-example-password');
+      expect(update?.method, 'PUT');
+      expect(update?.headers['Authorization'], 'Bearer recovery-only');
+    },
+  );
   late _Repo repo;
   late ProviderContainer scope;
-  Future<void> open(WidgetTester t) async {
-    repo = _Repo();
+  Future<void> open(
+    WidgetTester t, {
+    bool recoveryCallback = false,
+    AuthUser? savedUser,
+  }) async {
+    repo = _Repo()..saved = savedUser;
     scope = ProviderContainer(
-      overrides: [authRepositoryProvider.overrideWithValue(repo)],
+      overrides: [
+        authRepositoryProvider.overrideWithValue(repo),
+        authRecoveryCallbackProvider.overrideWithValue(recoveryCallback),
+      ],
     );
     addTearDown(() async {
       scope.dispose();
@@ -250,6 +327,17 @@ void main() {
   Future<void> enter(WidgetTester t, String label, String value) =>
       t.enterText(find.byKey(ValueKey(label)), value);
   AuthState state() => scope.read(authViewModelProvider);
+
+  testWidgets('recovery callback opens the new password form', (t) async {
+    await open(
+      t,
+      recoveryCallback: true,
+      savedUser: AuthUser(email: 'a@example.org'),
+    );
+    expect(state().step, AuthStep.newPassword);
+    expect(find.text('حفظ كلمة المرور'), findsOneWidget);
+    expect(find.byKey(const ValueKey('كلمة المرور الجديدة')), findsOneWidget);
+  });
 
   testWidgets('Gmail typo is corrected only after confirmation', (t) async {
     await open(t);
@@ -340,6 +428,18 @@ void main() {
       await enter(t, 'كلمة المرور', 'old-password');
       await tap(t, confirm ? 'التسجيل الآن' : 'تسجيل الدخول');
       expect(find.text('إنشاء حساب جديد'), findsOneWidget);
+      expect(
+        t
+            .widget<TextField>(find.byKey(const ValueKey('الاسم الكامل')))
+            .autofillHints,
+        isNull,
+      );
+      expect(
+        t
+            .widget<TextField>(find.byKey(const ValueKey('البريد الإلكتروني')))
+            .autofillHints,
+        isNull,
+      );
       expect(
         t
             .widget<TextField>(find.byKey(const ValueKey('كلمة المرور')))
