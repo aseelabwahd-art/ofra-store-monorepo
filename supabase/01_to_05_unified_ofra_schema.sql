@@ -657,7 +657,7 @@ for each row execute function public.set_updated_at();
 create table if not exists public.order_items (
   id uuid primary key default gen_random_uuid(),
   order_id uuid not null references public.orders(id) on delete cascade,
-  product_id text,
+  product_id uuid,
   product_name text not null default '',
   variant_name text,
   quantity integer not null default 1,
@@ -667,7 +667,8 @@ create table if not exists public.order_items (
 );
 
 alter table if exists public.order_items
-  add column if not exists product_id text,
+  add column if not exists product_id uuid,
+  add column if not exists product_name text not null default '',
   add column if not exists variant_name text,
   add column if not exists unit_price numeric(14, 2) not null default 0,
   add column if not exists total_price numeric(14, 2) not null default 0;

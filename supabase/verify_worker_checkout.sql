@@ -1,5 +1,14 @@
--- Read-only checks after migrations 19 and 20. Expect true in each column.
+-- Read-only checks after migrations 19, 20, 22, 23, and 24. Expect true in each column.
 select
+  exists (
+    select from information_schema.columns
+    where table_schema='public' and table_name='order_items' and column_name='product_name'
+  ) as order_items_product_name_present,
+  exists (
+    select from information_schema.columns
+    where table_schema='public' and table_name='order_items'
+      and column_name='product_id' and udt_name='uuid'
+  ) as order_items_product_id_uuid,
   not exists (
     select from (values ('anon'),('authenticated')) roles(r)
     cross join (values ('public.orders'),('public.order_items'),('ofra_staff.members')) objects(t)
@@ -20,5 +29,11 @@ select
     and not has_function_privilege('anon','public.ofra_my_account()','execute')
     and not has_function_privilege('anon','public.ofra_admin_orders(text,uuid,text,jsonb,integer)','execute')
     as session_rpcs,
+  position('shipping_zone_required' in pg_get_functiondef(
+    'public.ofra_submit_order(jsonb,uuid)'::regprocedure
+  )) > 0 as shipping_zone_validation,
+  position('as t(product_id uuid,' in pg_get_functiondef(
+    'public.ofra_submit_order(jsonb,uuid)'::regprocedure
+  )) > 0 as checkout_product_id_uuid,
   (select count(*)=2 from pg_trigger where tgrelid='public.orders'::regclass
     and tgname in ('ofra_bind_buyer','ofra_order_changed') and tgenabled in ('O','A')) as account_triggers;
