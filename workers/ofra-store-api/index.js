@@ -734,9 +734,9 @@ export default {
           full_address: fullAddress,
           ...(shipping.area
             ? {
-                shipping_zone_id: shipping.area.id,
-                shipping_zone_name: shipping.area.name,
-              }
+              shipping_zone_id: shipping.area.id,
+              shipping_zone_name: shipping.area.name,
+            }
             : {}),
           ...(!shipping.area && shipping.customAreaName
             ? { custom_area_name: shipping.customAreaName }
@@ -792,6 +792,19 @@ export default {
       }
       if (!rpcRes.ok) {
         const rawError = String(rpcData?.message || rpcData?.error || '');
+        console.error('ofra_submit_order_rpc_failed', {
+          status: rpcRes.status,
+          rpcData,
+          verifiedBuyer,
+          paymentMethod: rpcPayload.payment_method,
+          receipt: rpcPayload.payment_receipt_url,
+          governorate: rpcPayload.shipping_address?.governorate,
+          zoneId: rpcPayload.shipping_address?.shipping_zone_id ?? null,
+          subtotalYer: rpcPayload.subtotal_yer,
+          shippingYer: rpcPayload.shipping_yer,
+          discountYer: rpcPayload.discount_yer,
+          totalYer: rpcPayload.total_yer,
+        });
         const isInvalidVariant =
           rawError === 'invalid_variant' ||
           String(rpcData?.details || '').includes('invalid_variant') ||
