@@ -417,79 +417,90 @@ class _StorefrontHomeScreenState extends ConsumerState<StorefrontHomeScreen> {
                       child: SingleChildScrollView(
                         controller: scroll,
                         physics: const AlwaysScrollableScrollPhysics(),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            for (final b in heroBanners) banner(b),
-                            if (bundle.brands.isNotEmpty &&
-                                appearance['brand_visible'] != false)
-                              _group(
-                                bundle,
-                                bundle.brands,
-                                appearance,
-                                'brand',
-                              ),
-                            if (bundle.children('').isNotEmpty &&
-                                appearance['category_visible'] != false)
-                              _group(
-                                bundle,
-                                bundle.children(''),
-                                appearance,
-                                'category',
-                              ),
-                            for (
-                              var index = 0;
-                              index < topSections.length;
-                              index++
-                            ) ...[
-                              _sectionCard(bundle, topSections[index], banner),
-                              if (index == 0)
+                        child: Padding(
+                          padding: EdgeInsets.symmetric(
+                            horizontal: MediaQuery.sizeOf(context).width < 600
+                                ? 8
+                                : 0,
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              for (final b in heroBanners) banner(b),
+                              if (bundle.brands.isNotEmpty &&
+                                  appearance['brand_visible'] != false)
+                                _group(
+                                  bundle,
+                                  bundle.brands,
+                                  appearance,
+                                  'brand',
+                                ),
+                              if (bundle.children('').isNotEmpty &&
+                                  appearance['category_visible'] != false)
+                                _group(
+                                  bundle,
+                                  bundle.children(''),
+                                  appearance,
+                                  'category',
+                                ),
+                              for (
+                                var index = 0;
+                                index < topSections.length;
+                                index++
+                              ) ...[
+                                _sectionCard(
+                                  bundle,
+                                  topSections[index],
+                                  banner,
+                                ),
+                                if (index == 0)
+                                  for (final b in middleBanners) banner(b),
+                              ],
+                              if (topSections.isEmpty)
                                 for (final b in middleBanners) banner(b),
+                              for (final b in bottomBanners) banner(b),
+                              const SizedBox(height: 12),
+                              ElevatedButton.icon(
+                                onPressed: _openCatalog,
+                                icon: const Icon(Icons.grid_view),
+                                label: Text(
+                                  english ? 'All products' : 'كل المنتجات',
+                                  style: TextStyle(
+                                    fontFamily: fontFamily.isNotEmpty
+                                        ? fontFamily
+                                        : null,
+                                  ),
+                                ),
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: buttonBgColor,
+                                  foregroundColor: buttonFgColor,
+                                  padding: const EdgeInsets.symmetric(
+                                    vertical: 14,
+                                  ),
+                                ),
+                              ),
+                              Align(
+                                alignment: AlignmentDirectional.centerEnd,
+                                child: TextButton.icon(
+                                  onPressed: _refreshing ? null : _reload,
+                                  icon: _refreshing
+                                      ? const SizedBox.square(
+                                          dimension: 18,
+                                          child: CircularProgressIndicator(
+                                            strokeWidth: 2,
+                                          ),
+                                        )
+                                      : const Icon(Icons.refresh, size: 18),
+                                  label: Text(english ? 'Refresh' : 'تحديث'),
+                                ),
+                              ),
+                              for (final b in orphan)
+                                Text(
+                                  'تعذّر ربط البانر ${b['id']} بالقسم ${_section(b)}',
+                                ),
+                              _footer(bundle),
                             ],
-                            if (topSections.isEmpty)
-                              for (final b in middleBanners) banner(b),
-                            for (final b in bottomBanners) banner(b),
-                            const SizedBox(height: 12),
-                            ElevatedButton.icon(
-                              onPressed: _openCatalog,
-                              icon: const Icon(Icons.grid_view),
-                              label: Text(
-                                english ? 'All products' : 'كل المنتجات',
-                                style: TextStyle(
-                                  fontFamily: fontFamily.isNotEmpty
-                                      ? fontFamily
-                                      : null,
-                                ),
-                              ),
-                              style: ElevatedButton.styleFrom(
-                                backgroundColor: buttonBgColor,
-                                foregroundColor: buttonFgColor,
-                                padding: const EdgeInsets.symmetric(
-                                  vertical: 14,
-                                ),
-                              ),
-                            ),
-                            Align(
-                              alignment: AlignmentDirectional.centerEnd,
-                              child: TextButton.icon(
-                                onPressed: _refreshing ? null : _reload,
-                                icon: _refreshing
-                                    ? const SizedBox.square(
-                                        dimension: 18,
-                                        child: CircularProgressIndicator(
-                                          strokeWidth: 2,
-                                        ),
-                                      )
-                                    : const Icon(Icons.refresh, size: 18),
-                                label: Text(english ? 'Refresh' : 'تحديث'),
-                              ),
-                            ),
-                            for (final b in orphan)
-                              Text(
-                                'تعذّر ربط البانر ${b['id']} بالقسم ${_section(b)}',
-                              ),
-                            _footer(bundle),
-                          ],
+                          ),
                         ),
                       ),
                     ),

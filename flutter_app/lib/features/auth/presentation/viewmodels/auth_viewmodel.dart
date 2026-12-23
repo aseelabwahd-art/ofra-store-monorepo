@@ -75,6 +75,7 @@ class AuthState {
 final authRepositoryProvider = Provider<AuthRepository>(
   (ref) => AuthRepositoryImpl(AuthRemoteDataSource(DioClient.create())),
 );
+final authRecoveryCallbackProvider = Provider<bool>((ref) => false);
 
 String? suggestedEmail(String input) {
   final address = input.trim();
@@ -84,17 +85,23 @@ String? suggestedEmail(String input) {
 
 class AuthViewModel extends Notifier<AuthState> {
   Timer? _timer;
+  bool _recoveryCallbackHandled = false;
   AuthRepository get _repo => ref.read(authRepositoryProvider);
 
   @override
   AuthState build() {
     final repo = ref.watch(authRepositoryProvider);
+    final recoveryCallback = ref.watch(authRecoveryCallbackProvider);
     var active = true;
     final changes = repo.sessionChanges.listen(
       (user) {
         if (!ref.mounted) return;
         if (user != null) {
-          _authenticated(user);
+          if (recoveryCallback && !_recoveryCallbackHandled) {
+            _showPasswordRecovery(user);
+          } else {
+            _authenticated(user);
+          }
         } else if (state.step == AuthStep.authenticated) {
           state = const AuthState();
         }
@@ -113,11 +120,18 @@ class AuthViewModel extends Notifier<AuthState> {
       if (!active) return;
       try {
         final saved = await repo.getSavedSession();
-        if (!active || !ref.mounted || state.step == AuthStep.authenticated) {
+        if (!active ||
+            !ref.mounted ||
+            state.step == AuthStep.authenticated ||
+            state.step == AuthStep.newPassword) {
           return;
         }
         if (saved != null && !saved.isGuest) {
-          _authenticated(saved);
+          if (recoveryCallback && !_recoveryCallbackHandled) {
+            _showPasswordRecovery(saved);
+          } else {
+            _authenticated(saved);
+          }
         } else {
           state = state.change(busy: false);
         }
@@ -129,9 +143,20 @@ class AuthViewModel extends Notifier<AuthState> {
   }
 
   void _authenticated(AuthUser user) {
+    _recoveryCallbackHandled = true;
     _timer?.cancel();
     _repo.cancelRecovery();
     state = AuthState(step: AuthStep.authenticated, user: user);
+  }
+
+  void _showPasswordRecovery(AuthUser user) {
+    _recoveryCallbackHandled = true;
+    _timer?.cancel();
+    state = AuthState(
+      step: AuthStep.newPassword,
+      email: user.email ?? '',
+      notice: 'تم التحقق من رابط الاستعادة. اختر كلمة مرور جديدة.',
+    );
   }
 
   void _failure(Object error) {
@@ -152,6 +177,7 @@ class AuthViewModel extends Notifier<AuthState> {
 
   void switchMode(bool phone) {
     if (state.busy) return;
+    _recoveryCallbackHandled = true;
     _repo.cancelRecovery();
     state = state.change(step: AuthStep.idle, phoneMode: phone);
   }
@@ -289,6 +315,7 @@ class AuthViewModel extends Notifier<AuthState> {
         }
         await _repo.updatePassword(password);
         if (!ref.mounted) return;
+        _recoveryCallbackHandled = true;
         _timer?.cancel();
         state = const AuthState(
           notice: 'تم تغيير كلمة المرور. سجّل الدخول بكلمة المرور الجديدة.',
