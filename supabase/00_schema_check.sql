@@ -33,7 +33,7 @@ expected(tbl, col) as (
   -- categories / brands
   ('categories','name_en'),('categories','icon_url'),('categories','banner_url'),
   ('categories','sort_order'),('categories','is_featured'),('categories','is_active'),
-  ('brands','name_en'),('brands','logo_url'),('brands','banner_url'),
+  ('brands','name_en'),('brands','logo_url'),('brands','logo_bg_color'),('brands','banner_url'),
   ('brands','sort_order'),('brands','is_featured'),('brands','is_active'),
   -- products
   ('products','name_ar'),('products','name_en'),('products','slug'),('products','sku'),

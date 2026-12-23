@@ -79,3 +79,41 @@ test('search debounces input, encodes delimiters and ignores a late result', asy
     await first;
     assert.equal(vm.runInContext('productsCacheById.has("new")',ctx),true);
 });
+
+test('mobile admin menu opens, closes after tab selection and handles Escape', () => {
+    const listeners = {};
+    const classes = new Set();
+    const attributes = {};
+    let scrolled = false;
+    const navButton = {dataset:{tab:'products'},classList:{contains:name=>name==='active'}};
+    const menuButton = {setAttribute:(name,value)=>{attributes[name]=value;}};
+    const ctx = {
+        MutationObserver: class { observe() {} },
+        setInterval:()=>0,
+        window:{matchMedia:()=>({matches:true})},
+        document: {
+            body:{classList:{
+                add:name=>classes.add(name),
+                remove:name=>classes.delete(name),
+                contains:name=>classes.has(name),
+            }},
+            readyState:'loading',
+            addEventListener:(name,callback)=>{listeners[name]=callback;},
+            querySelector:selector=>selector==='.mobile-menu-toggle'?menuButton:null,
+            getElementById:id=>id==='tab-products'?{scrollIntoView:()=>{scrolled=true;}}:null,
+        },
+    };
+    load(ctx,'ui.js');
+
+    ctx.toggleAdminMenu();
+    assert.equal(classes.has('admin-nav-open'),true);
+    assert.equal(attributes['aria-expanded'],'true');
+    listeners.click({target:{closest:()=>navButton}});
+    assert.equal(classes.has('admin-nav-open'),false);
+    assert.equal(attributes['aria-expanded'],'false');
+    assert.equal(scrolled,true);
+
+    ctx.toggleAdminMenu();
+    listeners.keydown({key:'Escape'});
+    assert.equal(classes.has('admin-nav-open'),false);
+});

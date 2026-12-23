@@ -472,12 +472,17 @@ function handleBannerClick(b) {
 function renderBannerElement(b) {
     const wrap = document.createElement('div');
     wrap.className = 'banner-box';
+    wrap.dataset.position = String(b.position || b.placement || 'hero').toLowerCase();
     if (b.bg_color && storeSync.isSafeHexColor(b.bg_color)) {
         wrap.style.backgroundColor = b.bg_color;
     }
 
     const slides = [];
-    const mainImg = storeSync.safeUrl(b.desktop_image_url || b.mobile_image_url || b.image_url || '');
+    const mobileView = window.matchMedia && window.matchMedia('(max-width: 700px)').matches;
+    const preferredImg = mobileView
+        ? (b.mobile_image_url || b.desktop_image_url || b.image_url)
+        : (b.desktop_image_url || b.mobile_image_url || b.image_url);
+    const mainImg = storeSync.safeUrl(preferredImg || '');
     if (mainImg) slides.push(mainImg);
     if (Array.isArray(b.gallery_images)) {
         b.gallery_images.forEach(u => {
@@ -492,10 +497,19 @@ function renderBannerElement(b) {
         });
     }
 
-    if (slides.length) {
+    const videoUrl = b.media_type === 'video' ? storeSync.safeUrl(b.video_url || '') : '';
+    if (videoUrl) {
+        const video = document.createElement('video');
+        video.src = videoUrl;
+        video.controls = true;
+        video.playsInline = true;
+        video.preload = 'metadata';
+        video.addEventListener('click', event => event.stopPropagation());
+        wrap.appendChild(video);
+    } else if (slides.length) {
         const img = document.createElement('img');
         img.src = slides[0];
-        img.alt = storeSync.escapeHtml(b.title_ar || b.title_en || 'Banner');
+        img.alt = b.title_ar || b.title_en || 'Banner';
         img.loading = 'lazy';
         wrap.appendChild(img);
 
@@ -535,8 +549,9 @@ function renderBannerElement(b) {
     const titleText = currentLang === 'en' ? (b.title_en || b.title_ar || '') : (b.title_ar || b.title_en || '');
     const subText = currentLang === 'en' ? (b.subtitle_en || b.subtitle_ar || '') : (b.subtitle_ar || b.subtitle_en || '');
     const ctaText = currentLang === 'en' ? (b.cta_text_en || b.cta_text_ar || '') : (b.cta_text_ar || b.cta_text_en || '');
+    const hasTarget = Boolean(b.target_type || b.target_value || b.link_url);
 
-    if (titleText || subText || (ctaText && b.show_cta !== false)) {
+    if (titleText || subText || (ctaText && b.show_cta !== false) || (videoUrl && hasTarget)) {
         const overlay = document.createElement('div');
         const pos = ['top', 'center', 'bottom'].includes(String(b.text_position || '').toLowerCase())
             ? String(b.text_position).toLowerCase()
@@ -560,14 +575,14 @@ function renderBannerElement(b) {
             p.textContent = subText;
             overlay.appendChild(p);
         }
-        if (ctaText && b.show_cta !== false) {
+        if ((ctaText && b.show_cta !== false) || (videoUrl && hasTarget)) {
             const btn = document.createElement('button');
             btn.type = 'button';
             btn.className = 'banner-cta-btn';
             if (b.cta_bg_color && storeSync.isSafeHexColor(b.cta_bg_color)) btn.style.backgroundColor = b.cta_bg_color;
             if (b.cta_text_color && storeSync.isSafeHexColor(b.cta_text_color)) btn.style.color = b.cta_text_color;
             if (b.font_family) btn.style.fontFamily = `'${b.font_family}', sans-serif`;
-            btn.textContent = ctaText;
+            btn.textContent = ctaText || (currentLang === 'en' ? 'View details' : 'عرض التفاصيل');
             btn.onclick = e => {
                 e.stopPropagation();
                 handleBannerClick(b);
@@ -577,8 +592,62 @@ function renderBannerElement(b) {
         wrap.appendChild(overlay);
     }
 
-    wrap.onclick = () => handleBannerClick(b);
+    if (!videoUrl) wrap.onclick = () => handleBannerClick(b);
     return wrap;
+}
+
+function showBannerPopup(banner) {
+    if (!banner || !document.body) return;
+    if (!window.__ofraShownBannerPopups) window.__ofraShownBannerPopups = new Set();
+    const shown = window.__ofraShownBannerPopups;
+    const key = String(banner.id || banner.video_url || banner.desktop_image_url || banner.title_ar || '');
+    if (!key || shown.has(key)) return;
+    shown.add(key);
+
+    window.setTimeout(() => {
+        const backdrop = document.createElement('div');
+        backdrop.setAttribute('role', 'presentation');
+        backdrop.style.cssText = 'position:fixed;inset:0;z-index:10000;display:grid;place-items:center;padding:16px;background:rgba(0,0,0,.65)';
+        const dialog = document.createElement('div');
+        dialog.setAttribute('role', 'dialog');
+        dialog.setAttribute('aria-modal', 'true');
+        dialog.setAttribute('aria-label', banner.title_ar || banner.title_en || 'Store promotion');
+        dialog.style.cssText = 'position:relative;width:min(760px,100%);max-height:90vh;overflow:auto;background:#fff;border-radius:14px;padding:12px';
+        const close = document.createElement('button');
+        close.type = 'button';
+        close.textContent = '×';
+        close.setAttribute('aria-label', currentLang === 'en' ? 'Close' : 'إغلاق');
+        close.style.cssText = 'position:absolute;top:8px;inset-inline-end:8px;z-index:1;width:36px;height:36px;border:0;border-radius:50%;background:#fff;font-size:26px;cursor:pointer';
+        const bannerElement = renderBannerElement(banner);
+        dialog.append(close, bannerElement);
+        backdrop.appendChild(dialog);
+
+        const previousOverflow = document.body.style.overflow;
+        const dismiss = () => {
+            backdrop.remove();
+            document.body.style.overflow = previousOverflow;
+            document.removeEventListener('keydown', onKeyDown);
+        };
+        const onKeyDown = event => {
+            if (event.key === 'Escape') dismiss();
+        };
+        close.addEventListener('click', dismiss);
+        backdrop.addEventListener('click', event => {
+            if (event.target === backdrop) dismiss();
+        });
+        const originalClick = bannerElement.onclick;
+        if (originalClick) {
+            bannerElement.onclick = event => {
+                originalClick.call(bannerElement, event);
+                dismiss();
+            };
+        }
+        bannerElement.querySelector('.banner-cta-btn')?.addEventListener('click', dismiss);
+        document.addEventListener('keydown', onKeyDown);
+        document.body.style.overflow = 'hidden';
+        document.body.appendChild(backdrop);
+        close.focus();
+    }, 500);
 }
 
 function getProductTagStrings(p) {
@@ -808,12 +877,15 @@ function renderBrandCircleCard(br) {
     const safeLogo = storeSync.safeUrl(br.logo_url || br.image_url || '');
     const label = currentLang === 'en' ? (br.name_en || br.name_ar || '') : (br.name_ar || br.name_en || '');
     const labelElStyle = [];
+    const logoBgColor = br.logo_bg_color || br.bg_color;
+    const logoStyle = [`object-fit:${br.logo_fit === 'cover' ? 'cover' : 'contain'}`];
+    if (logoBgColor && storeSync.isSafeHexColor(logoBgColor)) logoStyle.push(`background-color:${logoBgColor}`);
     if (br.title_color && storeSync.isSafeHexColor(br.title_color)) labelElStyle.push(`color:${br.title_color}`);
     else if (br.text_color && storeSync.isSafeHexColor(br.text_color)) labelElStyle.push(`color:${br.text_color}`);
     if (br.font_family) labelElStyle.push(`font-family:'${br.font_family}', sans-serif`);
     item.innerHTML = `
         ${safeLogo
-            ? `<img src="${safeLogo}" alt="${storeSync.escapeHtml(label)}" loading="lazy" />`
+            ? `<img src="${safeLogo}" alt="${storeSync.escapeHtml(label)}" loading="lazy" style="${logoStyle.join(';')}" />`
             : '<div class="brand-fallback-badge">★</div>'}
         <span${labelElStyle.length ? ` style="${labelElStyle.join(';')}"` : ''}>${storeSync.escapeHtml(label)}</span>
     `;
@@ -1074,7 +1146,15 @@ async function renderAllStorefront(opts = {}) {
                 if (gEl) allSecEl.insertBefore(buildCategoryChainBars(activeFilter.categoryId), gEl);
                 const catIds = new Set(getDescendantCategoryIds(activeFilter.categoryId));
                 const rawProds = await storeSync.fetchProducts({ page: 1, limit: 300, search: activeFilter.search });
-                filteredList = rawProds.filter(p => catIds.has(String(p.category_id || '')));
+                const categoryRows = (storeData.categories || []).filter(cat => catIds.has(String(cat.id)));
+                const filterTags = new Set(categoryRows
+                    .flatMap(cat => String(cat.filter_tag || '').split(/[,،]+/))
+                    .map(tag => tag.trim().toLowerCase())
+                    .filter(Boolean));
+                filteredList = rawProds.filter(p =>
+                    catIds.has(String(p.category_id || '')) ||
+                    getProductTagStrings(p).some(tag => filterTags.has(tag))
+                );
             } else if (activeFilter.mode === 'section' && activeFilter.sectionObj) {
                 const targetSec = activeFilter.subSectionObj || activeFilter.sectionObj;
                 const rw = document.createElement('div');
@@ -1125,11 +1205,25 @@ async function renderAllStorefront(opts = {}) {
 
     if (heroBox) {
         heroBox.innerHTML = '';
-        const unlinkedBanners = sortEntitiesByOrder((storeData.banners || []).filter(b => b && b.is_active !== false && !b.section_id));
+        const unlinkedBanners = sortEntitiesByOrder((storeData.banners || []).filter(b => {
+            if (!b || b.is_active === false || b.section_id || b.home_section_id) return false;
+            const position = String(b.position || b.placement || 'hero').toLowerCase();
+            return !['mid', 'bottom', 'popup'].includes(position);
+        }));
         unlinkedBanners.forEach(b => heroBox.appendChild(renderBannerElement(b)));
     }
 
+    const activeBanners = sortEntitiesByOrder((storeData.banners || []).filter(b => b && b.is_active !== false));
+    const positionOf = banner => String(banner.position || banner.placement || 'hero').toLowerCase();
+    const sectionIdOf = banner => String(banner.section_id || banner.home_section_id || '');
+    const sectionBanners = activeBanners.filter(b => sectionIdOf(b) && positionOf(b) !== 'popup');
+    const middleBanners = activeBanners.filter(b => !sectionIdOf(b) && positionOf(b) === 'mid');
+    const bottomBanners = activeBanners.filter(b => !sectionIdOf(b) && positionOf(b) === 'bottom');
+    const popupBanner = activeBanners.find(b => positionOf(b) === 'popup');
+    if (popupBanner) showBannerPopup(popupBanner);
+
     if (!secBox) {
+        [...middleBanners, ...bottomBanners].forEach(b => heroBox?.appendChild(renderBannerElement(b)));
         renderFooter();
         return;
     }
@@ -1139,7 +1233,6 @@ async function renderAllStorefront(opts = {}) {
     const topSections = sortEntitiesByOrder(
         (storeData.sections || []).filter(s => s && s.is_active !== false && !getSectionParentId(s))
     );
-
     const hasExplicitBrandSection = topSections.some(s => String(s.section_type || '').toLowerCase() === 'brands');
     if (allActiveBrands.length && !hasExplicitBrandSection) {
         const brandsBlock = document.createElement('section');
@@ -1156,6 +1249,7 @@ async function renderAllStorefront(opts = {}) {
         secBox.appendChild(brandsBlock);
     }
 
+    let renderedFirstSection = false;
     for (const sec of topSections) {
         const secEl = document.createElement('section');
         secEl.className = 'section-block';
@@ -1273,12 +1367,12 @@ async function renderAllStorefront(opts = {}) {
             });
 
             if (subSections.length) secEl.appendChild(subBar);
-            const secBanners = sortEntitiesByOrder((storeData.banners || []).filter(b => b && b.is_active !== false && String(b.section_id) === String(sec.id)));
+            const secBanners = sectionBanners.filter(b => sectionIdOf(b) === String(sec.id));
             secBanners.forEach(b => secEl.appendChild(renderBannerElement(b)));
             renderBodyForTarget(sec);
         } else {
             const limitVal = Math.max(1, Number(sec.items_limit || 8));
-            const secBanners = sortEntitiesByOrder((storeData.banners || []).filter(b => b && b.is_active !== false && String(b.section_id) === String(sec.id)));
+            const secBanners = sectionBanners.filter(b => sectionIdOf(b) === String(sec.id));
             secBanners.forEach(b => secEl.appendChild(renderBannerElement(b)));
 
             if (secType === 'brands') {
@@ -1315,7 +1409,13 @@ async function renderAllStorefront(opts = {}) {
         }
 
         secBox.appendChild(secEl);
+        if (!renderedFirstSection) {
+            middleBanners.forEach(b => secBox.appendChild(renderBannerElement(b)));
+            renderedFirstSection = true;
+        }
     }
+    if (!renderedFirstSection) middleBanners.forEach(b => secBox.appendChild(renderBannerElement(b)));
+    bottomBanners.forEach(b => secBox.appendChild(renderBannerElement(b)));
 
     if (window.OfraCustomizationPatch && typeof window.OfraCustomizationPatch.applyStorefrontTypographyToTitles === 'function') {
         window.OfraCustomizationPatch.applyStorefrontTypographyToTitles();

@@ -25,6 +25,34 @@ function switchTab(tabName, btnEl) {
     if (btnEl) btnEl.classList.add('active');
 }
 
+function toggleAdminMenu() {
+    if (document.body.classList.contains('admin-nav-open')) {
+        closeAdminMenu();
+    } else {
+        document.body.classList.add('admin-nav-open');
+        document.querySelector('.mobile-menu-toggle')?.setAttribute('aria-expanded', 'true');
+    }
+}
+
+function closeAdminMenu() {
+    document.body.classList.remove('admin-nav-open');
+    document.querySelector('.mobile-menu-toggle')?.setAttribute('aria-expanded', 'false');
+}
+
+document.addEventListener('click', (event) => {
+    const navButton = event.target.closest?.('.sidebar .nav-btn');
+    if (navButton?.classList.contains('active')) {
+        closeAdminMenu();
+        if (window.matchMedia?.('(max-width: 850px)').matches) {
+            document.getElementById(`tab-${navButton.dataset.tab}`)?.scrollIntoView({ block: 'start' });
+        }
+    }
+});
+
+document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape') closeAdminMenu();
+});
+
 function showToast(msg) {
     const el = document.getElementById('toast');
     if (!el) return;

@@ -29,6 +29,8 @@
         <button class="btn btn-outline" type="button" onclick="OfraAdminAuth.logout()">تسجيل الخروج</button>
     </section>
     <header class="topbar">
+        <button type="button" class="mobile-menu-toggle" aria-controls="adminSidebar" aria-expanded="false"
+            onclick="toggleAdminMenu()">☰ الأقسام</button>
         <div class="brand-title">OFRA STORE — لوحة التحكم المنفصلة</div>
         <div class="conn-bar">
             <input id="sbUrl" type="text" placeholder="SUPABASE_URL (https://xxx.supabase.co)" />
@@ -38,8 +40,11 @@
         </div>
     </header>
 
+    <button type="button" id="mobileNavBackdrop" class="mobile-nav-backdrop" aria-label="إغلاق قائمة الأقسام"
+        onclick="closeAdminMenu()"></button>
     <div class="layout">
-        <aside class="sidebar">
+        <aside class="sidebar" id="adminSidebar" aria-label="أقسام لوحة التحكم">
+            <button type="button" class="mobile-menu-close" onclick="closeAdminMenu()">إغلاق القائمة ✕</button>
             <button type="button" class="nav-btn active" data-tab="settings"
                 onclick="handleTabSelect('settings', this)">الهوية والتذييل والسياسات</button>
             <button type="button" class="nav-btn" data-tab="banners" onclick="handleTabSelect('banners', this)">البانرات
@@ -377,9 +382,9 @@
                     <h3>التذييل: 2- حقول السياسات (إضافة / تعديل / حذف)</h3>
                     <input type="hidden" id="pol_id" />
                     <div class="grid-3">
-                        <div><label>عنوان السياسة (عربي) *</label><input id="pol_title_ar"
+                        <div><label for="pol_title_ar">عنوان السياسة (عربي) *</label><input id="pol_title_ar" required
                                 placeholder="سياسة الخصوصية" /></div>
-                        <div><label>الرابط المختصر (Slug) *</label><input id="pol_slug" placeholder="privacy-policy" />
+                        <div><label for="pol_slug">الرابط المختصر (Slug) *</label><input id="pol_slug" required placeholder="privacy-policy" />
                         </div>
                         <div><label>الترتيب (sort_order)</label><input id="pol_sort_order" type="number" value="1" />
                         </div>
@@ -752,9 +757,9 @@
                     <h3>إضافة / تعديل فئة (رئيسية أو فرعية أو متفرعة)</h3>
                     <input type="hidden" id="c_id" />
                     <div class="grid-3">
-                        <div><label>الاسم (عربي) *</label><input id="c_name_ar" /></div>
+                        <div><label for="c_name_ar">الاسم (عربي) *</label><input id="c_name_ar" required /></div>
                         <div><label>الاسم (إنجليزي)</label><input id="c_name_en" /></div>
-                        <div><label>Slug *</label><input id="c_slug" /></div>
+                        <div><label for="c_slug">Slug *</label><input id="c_slug" required /></div>
                         <div>
                             <label>ربط بفئة أب (اتركه فارغاً لتكون رئيسية)</label>
                             <select id="c_parent_id">
@@ -762,12 +767,12 @@
                             </select>
                         </div>
                         <div>
-                            <label>ربط الفئة بقسم واجهة المتجر (اتركه فارغاً إذا لم تريد الربط)</label>
-                            <label>وسم التصفية داخل القسم (اختياري)</label><input id="c_filter_tag">
+                            <label for="c_home_section_id">ربط الفئة بقسم واجهة المتجر (اتركه فارغاً إذا لم تريد الربط)</label>
                             <select id="c_home_section_id">
                                 <option value="">-- بدون ربط بقسم --</option>
                             </select>
                         </div>
+                        <div><label for="c_filter_tag">وسم التصفية داخل القسم (اختياري)</label><input id="c_filter_tag"></div>
                         <div>
                             <label>أيقونة الفئة (رابط أو ملف)</label>
                             <div class="media-input-row">
@@ -847,7 +852,7 @@
                     <h3>إضافة / تعديل براند (يظهر كدوائر أفقية تحت بانر الأقسام المختارة)</h3>
                     <input type="hidden" id="br_id" />
                     <div class="grid-3">
-                        <div><label>الاسم (عربي) *</label><input id="br_name_ar" /></div>
+                        <div><label for="br_name_ar">الاسم (عربي) *</label><input id="br_name_ar" required /></div>
                         <div><label>الاسم (إنجليزي)</label><input id="br_name_en" /></div>
                         <div><label>Slug *</label><input id="br_slug" /></div>
                         <div>
@@ -871,7 +876,7 @@
                             </div>
                         </div>
                         <div><label>الترتيب</label><input id="br_sort_order" type="number" value="1" /></div>
-                        <div><label>لون خلفية الدائرة (للشعار الشفاف)</label><input id="br_bg_color"
+                        <div><label for="br_bg_color">لون خلفية الدائرة (للشعار الشفاف)</label><input id="br_bg_color"
                                 placeholder="#FFFFFF" /></div>
                         <div><label>لون نص البراند</label><input id="br_title_color" placeholder="#111111" /></div>
                         <div><label>خط عنوان البراند</label><input id="br_font_family" placeholder="Cairo" /></div>
@@ -944,11 +949,11 @@
 
                     <input type="hidden" id="p_id" />
                     <div class="grid-3">
-                        <div><label>اسم المنتج (عربي) *</label><input id="p_name_ar" /></div>
+                        <div><label for="p_name_ar">اسم المنتج (عربي) *</label><input id="p_name_ar" required /></div>
                         <div><label>اسم المنتج (إنجليزي)</label><input id="p_name_en" /></div>
-                        <div><label>Slug *</label><input id="p_slug" /></div>
+                        <div><label for="p_slug">Slug *</label><input id="p_slug" required /></div>
                         <div><label>SKU</label><input id="p_sku" /></div>
-                        <div><label>السعر الافتراضي (ر.ي) *</label><input id="p_base_price" type="number" step="0.01" />
+                        <div><label for="p_base_price">السعر الافتراضي (ر.ي) *</label><input id="p_base_price" type="number" min="0" step="0.01" required />
                         </div>
                         <div><label>سعر التخفيض (ر.ي)</label><input id="p_sale_price" type="number" step="0.01" /></div>
                         <div><label>وسم المنتج (مثال: جديد / عرض خاص)</label><input id="p_badge_text"
@@ -961,10 +966,14 @@
                                 <option value="">-- اختر البراند --</option>
                             </select></div>
                         <div>
-                            <label>ربط بأقسام الواجهة الرئيسية</label>
-                            <label>وسوم المنتج مفصولة بفواصل</label><input id="p_tags" placeholder="دهنية، حساسة، جافة">
+                            <label for="p_home_sections">ربط بأقسام الواجهة الرئيسية</label>
                             <select id="p_home_sections" multiple style="min-height:66px"></select>
                         </div>
+                        <div><label for="p_tags">وسوم المنتج مفصولة بفواصل</label><input id="p_tags" placeholder="دهنية، حساسة، جافة"></div>
+                        <div><label for="p_is_active">حالة المنتج</label><select id="p_is_active">
+                            <option value="true">نشط</option>
+                            <option value="false">غير نشط</option>
+                        </select></div>
                         <div>
                             <label>مميز</label>
                             <select id="p_is_featured">

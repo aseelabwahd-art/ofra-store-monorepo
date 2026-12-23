@@ -433,7 +433,6 @@
             desktop_image_url: desktopUrl,
             mobile_image_url: mobileUrl || desktopUrl,
             position: posVal,
-            placement: posVal,
             target_type: (document.getElementById('b_target_type')?.value || '').trim() || null,
             target_value: (document.getElementById('b_target_value')?.value || '').trim() || null,
             link_url: (document.getElementById('b_link_url')?.value || '').trim() || null,
@@ -441,8 +440,6 @@
             is_active: document.getElementById('b_is_active')?.value !== 'false',
             section_id: secVal,
             gallery_images: galleryList,
-            images: galleryList,
-            extra_images: galleryList,
             slide_mode: document.getElementById('b_slide_mode').value,
             slide_interval_sec: slideSec,
             slide_interval_ms: slideSec * 1000,
@@ -474,6 +471,12 @@
         try {
             const payload = buildBannerPayload();
             if (!Number.isSafeInteger(payload.slide_interval_sec) || payload.slide_interval_sec < 1 || payload.slide_interval_sec > 86400) throw new Error('مدة العرض يجب أن تكون عدداً صحيحاً');
+            if (payload.media_type === 'video') {
+                if (!payload.video_url) throw new Error('أدخل رابط الفيديو');
+                const videoUrl = new URL(payload.video_url);
+                if (!['https:', 'http:'].includes(videoUrl.protocol)) throw new Error('رابط الفيديو غير صالح');
+            }
+            if (payload.media_type !== 'video' && !payload.desktop_image_url && !payload.mobile_image_url && !getBannerGalleryList().length) throw new Error('أدخل صورة واحدة على الأقل للبانر');
             if (payload.target_type && payload.target_type !== 'url' && !payload.target_value) throw new Error('حدّد قيمة الهدف');
             if (payload.target_type === 'url' || (!payload.target_type && payload.link_url)) {
                 const url = new URL(payload.target_type ? payload.target_value || payload.link_url : payload.link_url);
@@ -656,7 +659,6 @@
             home_section_ids: selectedSecs,
             ...(existingItem?.logo_fit || document.getElementById('br_fit').value === 'cover'
                 ? { logo_fit: document.getElementById('br_fit').value } : {}),
-            bg_color: safeBgColor,
             logo_bg_color: safeBgColor,
             text_color: safeColor,
             title_color: safeColor,
@@ -672,6 +674,7 @@
         const payload = buildBrandPayload();
 
         try {
+            if (!payload.name_ar) throw new Error('أدخل اسم البراند');
             if (id) {
                 await sbFetchSafe(`brands?id=eq.${encodeURIComponent(String(id))}`, { method: 'PATCH', body: JSON.stringify(payload) });
             } else {

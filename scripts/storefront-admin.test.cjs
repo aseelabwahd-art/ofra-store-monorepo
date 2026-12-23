@@ -16,6 +16,7 @@ function bannerForm(values, window = {}) {
 
 const form = {
     b_target_type: 'section', b_target_value: 'destination',
+    b_desktop_image_url: 'https://example.org/banner.png',
     b_slide_interval_sec: '3', b_slide_mode: 'swipe',
     b_title_color: '#ccaa33', b_section_id: 'location'
 };
@@ -28,8 +29,24 @@ test('Banner location and click target are independent', () => {
     assert.equal(p.section_id, 'location');
     assert.equal(p.target_type, 'section');
     assert.equal(p.target_value, 'destination');
-    assert.equal(p.images.length, 2);
+    assert.equal(Array.from(p.gallery_images).length, 2);
+    assert.equal(p.position, 'hero');
+    assert.ok(!('placement' in p));
+    assert.ok(!('images' in p));
+    assert.ok(!('extra_images' in p));
     assert.ok(!('show_cta' in p));
+});
+
+test('A video banner requires a video URL before saving', async () => {
+    const values = {...form, b_media_type: 'video', b_video_url: ''};
+    const ui = bannerForm(values, {showToast() {}, toast() {}});
+    await assert.rejects(ui.saveBanner(), /أدخل رابط الفيديو/);
+});
+
+test('Video banners reject non-web URLs', async () => {
+    const values = {...form, b_media_type: 'video', b_video_url: 'javascript:alert(1)'};
+    const ui = bannerForm(values, {showToast() {}, toast() {}});
+    await assert.rejects(ui.saveBanner(), /رابط الفيديو غير صالح/);
 });
 
 test('A write returning zero rows must not report success', async () => {

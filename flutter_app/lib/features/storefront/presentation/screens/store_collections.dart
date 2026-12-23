@@ -392,7 +392,11 @@ extension _Collections on _StorefrontHomeScreenState {
         children: [
           if (current['show_banner'] != false)
             for (final b in bundle.banners.where(
-              (b) => id.isNotEmpty && _section(b) == rowId(current),
+              (b) =>
+                  id.isNotEmpty &&
+                  _section(b) == rowId(current) &&
+                  b['is_active'] != false &&
+                  _bannerPosition(b) != 'popup',
             ))
               banner(b),
           Row(

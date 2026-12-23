@@ -3,7 +3,50 @@ part of 'storefront_home_screen.dart';
 String _section(_Row b) =>
     (b['section_id'] ?? b['home_section_id'] ?? '').toString().trim();
 
+String _bannerPosition(_Row b) =>
+    (b['position'] ?? b['placement'] ?? 'hero').toString().trim().toLowerCase();
+
 extension _Banners on _StorefrontHomeScreenState {
+  void _schedulePopupBanner(
+    _Row? banner,
+    StorefrontBundle bundle,
+    String font,
+  ) {
+    if (banner == null || _popupBannerScheduled) return;
+    _popupBannerScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      showDialog<void>(
+        context: context,
+        builder: (dialogContext) => Dialog(
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              maxHeight: MediaQuery.sizeOf(dialogContext).height * .9,
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Align(
+                  alignment: AlignmentDirectional.centerEnd,
+                  child: IconButton(
+                    tooltip: english ? 'Close' : 'إغلاق',
+                    onPressed: () => Navigator.pop(dialogContext),
+                    icon: const Icon(Icons.close),
+                  ),
+                ),
+                Flexible(
+                  child: SingleChildScrollView(
+                    child: _banner(banner, bundle, font),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    });
+  }
+
   Widget _banner(_Row b, StorefrontBundle bundle, String font) => LayoutBuilder(
     builder: (_, bounds) => _responsiveBanner(bounds.maxWidth, b, bundle, font),
   );
@@ -34,7 +77,10 @@ extension _Banners on _StorefrontHomeScreenState {
       }
     }
     final title = _text(b, ['title_ar', 'title_en', 'title', 'name_ar']);
-    if (urls.isEmpty && title.isEmpty) return const SizedBox.shrink();
+    final videoUrl = b['media_type'] == 'video' ? _text(b, ['video_url']) : '';
+    if (urls.isEmpty && title.isEmpty && videoUrl.isEmpty) {
+      return const SizedBox.shrink();
+    }
     final target = _text(b, ['target_type']);
     final value = _text(b, ['target_value', if (target == 'url') 'link_url']);
     final link = _text(b, ['link_url']);
@@ -54,12 +100,32 @@ extension _Banners on _StorefrontHomeScreenState {
       child: ClipRRect(
         borderRadius: general ? BorderRadius.zero : BorderRadius.circular(14),
         child: GestureDetector(
-          onTap: target.isNotEmpty
+          onTap: videoUrl.isNotEmpty
+              ? null
+              : target.isNotEmpty
               ? () => _navigate(bundle, target, value)
               : link.isEmpty
               ? null
               : () => _external(link),
-          child: urls.isEmpty
+          child: videoUrl.isNotEmpty
+              ? Stack(
+                  children: [
+                    _BannerVideo(url: videoUrl),
+                    if (target.isNotEmpty || link.isNotEmpty)
+                      PositionedDirectional(
+                        end: 8,
+                        bottom: 40,
+                        child: IconButton.filled(
+                          tooltip: english ? 'View details' : 'عرض التفاصيل',
+                          onPressed: target.isNotEmpty
+                              ? () => _navigate(bundle, target, value)
+                              : () => _external(link),
+                          icon: const Icon(Icons.open_in_new),
+                        ),
+                      ),
+                  ],
+                )
+              : urls.isEmpty
               ? Text(title, textAlign: TextAlign.center)
               : SizedBox(
                   width: double.infinity,
@@ -116,6 +182,85 @@ extension _Banners on _StorefrontHomeScreenState {
                   ),
                 ),
         ),
+      ),
+    );
+  }
+}
+
+class _BannerVideo extends StatefulWidget {
+  final String url;
+  const _BannerVideo({required this.url});
+
+  @override
+  State<_BannerVideo> createState() => _BannerVideoState();
+}
+
+class _BannerVideoState extends State<_BannerVideo> {
+  late final VideoPlayerController controller;
+  Object? error;
+
+  @override
+  void initState() {
+    super.initState();
+    controller = VideoPlayerController.networkUrl(Uri.parse(widget.url));
+    controller.addListener(_controllerChanged);
+    controller
+        .initialize()
+        .then((_) {
+          if (mounted) setState(() {});
+        })
+        .catchError((Object value) {
+          if (mounted) setState(() => error = value);
+        });
+  }
+
+  void _controllerChanged() {
+    if (mounted) setState(() {});
+  }
+
+  @override
+  void dispose() {
+    controller.removeListener(_controllerChanged);
+    controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (error != null) {
+      return const AspectRatio(
+        aspectRatio: 16 / 9,
+        child: Center(child: Text('تعذّر تحميل فيديو البانر')),
+      );
+    }
+    if (!controller.value.isInitialized) {
+      return const AspectRatio(
+        aspectRatio: 16 / 9,
+        child: Center(child: CircularProgressIndicator()),
+      );
+    }
+    return AspectRatio(
+      aspectRatio: controller.value.aspectRatio,
+      child: Stack(
+        alignment: Alignment.bottomCenter,
+        children: [
+          VideoPlayer(controller),
+          VideoProgressIndicator(controller, allowScrubbing: true),
+          Positioned(
+            right: 8,
+            bottom: 12,
+            child: IconButton.filled(
+              onPressed: () => setState(() {
+                controller.value.isPlaying
+                    ? controller.pause()
+                    : controller.play();
+              }),
+              icon: Icon(
+                controller.value.isPlaying ? Icons.pause : Icons.play_arrow,
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }

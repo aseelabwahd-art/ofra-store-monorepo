@@ -30,6 +30,7 @@ import '../../../auth/presentation/viewmodels/auth_viewmodel.dart';
 
 import 'package:dio/dio.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:video_player/video_player.dart';
 
 import '../../data/storefront_repository.dart';
 
@@ -67,6 +68,7 @@ class _StorefrontHomeScreenState extends ConsumerState<StorefrontHomeScreen> {
   StoreSignals? _signals;
   Timer? _pendingChange;
   bool _signalsStarted = false;
+  bool _popupBannerScheduled = false;
   Future<void>? _refreshTask;
   bool get _refreshing => _refreshTask != null;
   StorefrontBundle? get _bundle => _session.bundle.value;
@@ -345,6 +347,27 @@ class _StorefrontHomeScreenState extends ConsumerState<StorefrontHomeScreen> {
           final banners = bundle.banners
               .where((b) => b['is_active'] != false)
               .toList();
+          final homeBanners = banners.where((b) => _section(b).isEmpty);
+          final heroBanners = homeBanners.where(
+            (b) => !['mid', 'bottom', 'popup'].contains(_bannerPosition(b)),
+          );
+          final middleBanners = homeBanners
+              .where((b) => _bannerPosition(b) == 'mid')
+              .toList();
+          final bottomBanners = homeBanners.where(
+            (b) => _bannerPosition(b) == 'bottom',
+          );
+          _Row? popupBanner;
+          for (final b in banners) {
+            if (_bannerPosition(b) == 'popup') {
+              popupBanner = b;
+              break;
+            }
+          }
+          _schedulePopupBanner(popupBanner, bundle, fontFamily);
+          final topSections = bundle.sections
+              .where((s) => parentOf(s).isEmpty)
+              .toList();
           final sectionIds = bundle.sections
               .map((s) => _text(s, ['id']))
               .toSet();
@@ -397,10 +420,7 @@ class _StorefrontHomeScreenState extends ConsumerState<StorefrontHomeScreen> {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
-                            for (final b in banners.where(
-                              (b) => _section(b).isEmpty,
-                            ))
-                              banner(b),
+                            for (final b in heroBanners) banner(b),
                             if (bundle.brands.isNotEmpty &&
                                 appearance['brand_visible'] != false)
                               _group(
@@ -417,9 +437,18 @@ class _StorefrontHomeScreenState extends ConsumerState<StorefrontHomeScreen> {
                                 appearance,
                                 'category',
                               ),
-                            for (final sec in bundle.sections)
-                              if (parentOf(sec).isEmpty)
-                                _sectionCard(bundle, sec, banner),
+                            for (
+                              var index = 0;
+                              index < topSections.length;
+                              index++
+                            ) ...[
+                              _sectionCard(bundle, topSections[index], banner),
+                              if (index == 0)
+                                for (final b in middleBanners) banner(b),
+                            ],
+                            if (topSections.isEmpty)
+                              for (final b in middleBanners) banner(b),
+                            for (final b in bottomBanners) banner(b),
                             const SizedBox(height: 12),
                             ElevatedButton.icon(
                               onPressed: _openCatalog,

@@ -574,6 +574,7 @@ function editProduct(p) {
     document.getElementById('p_brand_id').value = p.brand_id || '';
     document.getElementById('p_description_ar').value = p.description_ar || '';
     document.getElementById('p_is_featured').value = String(Boolean(p.is_featured));
+    document.getElementById('p_is_active').value = String(p.is_active !== false);
 
     const secSet = new Set((Array.isArray(p.home_section_ids) ? p.home_section_ids : []).map(String));
     const hsSel = document.getElementById('p_home_sections');
@@ -602,6 +603,7 @@ function resetProductForm() {
     document.getElementById('p_category_id').value = '';
     document.getElementById('p_brand_id').value = '';
     document.getElementById('p_is_featured').value = 'false';
+    document.getElementById('p_is_active').value = 'true';
     const hsSel = document.getElementById('p_home_sections');
     if (hsSel) {
         Array.from(hsSel.options).forEach(opt => { opt.selected = false; });
@@ -616,16 +618,25 @@ function resetProductForm() {
 
 async function saveProduct() {
     const id = document.getElementById('p_id').value.trim();
+    const nameAr = document.getElementById('p_name_ar').value.trim();
+    const slug = document.getElementById('p_slug').value.trim();
+    const basePriceText = document.getElementById('p_base_price').value.trim();
+    const basePrice = Number(basePriceText);
+    if (!nameAr) { showToast('أدخل اسم المنتج بالعربية'); return; }
+    if (!slug) { showToast('أدخل الرابط المختصر للمنتج'); return; }
+    if (!basePriceText || !Number.isFinite(basePrice) || basePrice < 0) {
+        showToast('أدخل سعراً أساسياً صالحاً وغير سالب'); return;
+    }
     const saleVal = document.getElementById('p_sale_price').value.trim();
     const hsSel = document.getElementById('p_home_sections');
     const selectedSectionIds = hsSel ? Array.from(hsSel.selectedOptions).map(o => o.value) : [];
     const resolvedMainImg = prodGalleryImages[0] || 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
     const payload = {
-        name_ar: document.getElementById('p_name_ar').value.trim(),
+        name_ar: nameAr,
         name_en: document.getElementById('p_name_en').value.trim() || null,
-        slug: document.getElementById('p_slug').value.trim(),
+        slug,
         sku: document.getElementById('p_sku').value.trim() || null,
-        base_price: parseFloat(document.getElementById('p_base_price').value || '0'),
+        base_price: basePrice,
         sale_price: saleVal ? parseFloat(saleVal) : null,
         badge_text: document.getElementById('p_badge_text').value.trim() || null,
         description_ar: document.getElementById('p_description_ar').value.trim() || null,
@@ -641,7 +652,7 @@ async function saveProduct() {
         variants: prodVariants,
         has_variants: prodVariants.length > 0,
         is_featured: document.getElementById('p_is_featured').value === 'true',
-        is_active: true,
+        is_active: document.getElementById('p_is_active').value === 'true',
     };
     if (id) await sbReq(`products?id=eq.${encodeURIComponent(id)}`, 'PATCH', payload);
     else await sbReq('products', 'POST', payload);

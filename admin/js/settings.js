@@ -524,9 +524,13 @@ function resetPolicyForm() {
 
 async function savePolicy() {
     const id = document.getElementById('pol_id').value.trim();
+    const titleAr = document.getElementById('pol_title_ar').value.trim();
+    const slug = document.getElementById('pol_slug').value.trim();
+    if (!titleAr) { showToast('أدخل عنوان السياسة'); return; }
+    if (!slug) { showToast('أدخل الرابط المختصر للسياسة'); return; }
     const payload = {
-        title_ar: document.getElementById('pol_title_ar').value.trim(),
-        slug: document.getElementById('pol_slug').value.trim(),
+        title_ar: titleAr,
+        slug,
         content_ar: document.getElementById('pol_content_ar').value.trim(),
         sort_order: parseInt(document.getElementById('pol_sort_order').value || '1', 10),
         show_in_footer: document.getElementById('pol_show_in_footer').value === 'true',
