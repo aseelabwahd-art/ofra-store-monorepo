@@ -44,17 +44,68 @@ await db.exec(`
   create policy old_member_read on ofra_staff.members for select to authenticated using (true);
 `);
 await db.exec('grant insert on public.orders, public.order_items to service_role,anon,authenticated');
+await db.exec('alter table public.order_items drop column product_name');
+await db.exec(sql('22_order_items_product_name_compat.sql'));
 await db.exec(sql('19_worker_checkout.sql'));
 await db.exec(sql('19_worker_checkout.sql'));
+await db.exec(sql('23_shipping_zones_checkout.sql'));
+await db.exec(sql('23_shipping_zones_checkout.sql'));
+await db.exec('alter table public.order_items alter column product_id type text using product_id::text');
+const legacyOrder = (await db.query(`
+  insert into public.orders(order_number,customer_name,customer_phone)
+  values('LEGACY-PRODUCT-ID-MIGRATION','Migration test','777000000')
+  returning id
+`)).rows[0].id;
+await db.query(`
+  insert into public.order_items(order_id,product_id,product_name)
+  values ($1,$2,'legacy UUID'),($1,'','legacy empty')
+`, [legacyOrder,'00000000-0000-4000-8000-000000000009']);
+await db.exec(sql('24_order_items_product_id_uuid.sql'));
+await db.exec(sql('24_order_items_product_id_uuid.sql'));
+assert.equal(await value("(select udt_name from information_schema.columns where table_schema='public' and table_name='order_items' and column_name='product_id')"),'uuid');
+const migratedProductIds = (await db.query(
+  'select product_name,product_id::text as product_id from public.order_items where order_id=$1 order by product_name',
+  [legacyOrder]
+)).rows;
+assert.equal(migratedProductIds.find(row=>row.product_name==='legacy UUID').product_id,
+  '00000000-0000-4000-8000-000000000009');
+assert.equal(migratedProductIds.find(row=>row.product_name==='legacy empty').product_id,null);
+await db.query('delete from public.orders where id=$1',[legacyOrder]);
+const invalidProductIdDb = new PGlite();
+await invalidProductIdDb.exec(`
+  create table public.order_items(product_id text);
+  insert into public.order_items values ('not-a-uuid');
+`);
+await assert.rejects(
+  invalidProductIdDb.exec(sql('24_order_items_product_id_uuid.sql')),
+  /non-empty value\(s\) are not UUIDs/
+);
+await invalidProductIdDb.exec('rollback');
+assert.equal(
+  (await invalidProductIdDb.query(`select product_id from public.order_items`)).rows[0].product_id,
+  'not-a-uuid'
+);
+await invalidProductIdDb.close();
 const product = '00000000-0000-4000-8000-000000000002';
 const variant = '00000000-0000-4000-8000-000000000003';
 const receipt = 'receipts/abcdefghijklmnopqrstuvwx.jpg';
+const areaReceipt = 'receipts/abcdefghijklmnopqrstuvwx-area.jpg';
+const governorateReceipt = 'receipts/abcdefghijklmnopqrstuvwx-gov.jpg';
+const missingAreaReceipt = 'receipts/abcdefghijklmnopqrstuvwx-missing.jpg';
+const tamperReceipt = 'receipts/abcdefghijklmnopqrstuvwx-tamper.jpg';
+const disabledZoneReceipt = 'receipts/abcdefghijklmnopqrstuvwx-disabled.jpg';
 await db.exec(`
   insert into public.products(id,name_ar,base_price,sale_price,stock_quantity)
     values ('${product}','Catalog',100,80,5);
   insert into public.products(id,base_price,has_variants,variants)
     values ('${variant}',100,true,'[{"id":"red","price":85,"stock_quantity":4,"name":"Red"}]');
-  insert into storage.objects values('payment-receipts','${receipt}','{"size":5242880,"mimetype":"image/jpeg"}');
+  insert into storage.objects values
+    ('payment-receipts','${receipt}','{"size":5242880,"mimetype":"image/jpeg"}'),
+    ('payment-receipts','${areaReceipt}','{"size":5242880,"mimetype":"image/jpeg"}'),
+    ('payment-receipts','${governorateReceipt}','{"size":5242880,"mimetype":"image/jpeg"}'),
+    ('payment-receipts','${missingAreaReceipt}','{"size":5242880,"mimetype":"image/jpeg"}'),
+    ('payment-receipts','${tamperReceipt}','{"size":5242880,"mimetype":"image/jpeg"}'),
+    ('payment-receipts','${disabledZoneReceipt}','{"size":5242880,"mimetype":"image/jpeg"}');
   insert into public.coupons(code,discount_type,discount_value,usage_limit) values('SAVE','percent',10,1);
 `);
 for (const role of ['anon','authenticated','service_role']) {
@@ -73,6 +124,73 @@ const payload = {customer_name:'Buyer',customer_phone:'777000000',payment_method
     shipping_address:addr,items:[line],subtotal_yer:160,shipping_yer:1500,total_yer:1660};
 const send = async (changes={},buyer=null) => (await db.query(
     'select public.ofra_submit_order($1::jsonb,$2::uuid) as result',[JSON.stringify({...payload,...changes}),buyer])).rows[0].result;
+await db.exec(`reset role; update public.store_settings set shipping_zones='[
+  {"governorate":"عدن","fee_yer":3200,"is_active":true,"areas":[
+    {"id":"aden-mansoura","name":"المنصورة","fee_yer":2100,"is_active":true},
+    {"id":"aden-disabled","name":"منطقة معطّلة","fee_yer":1900,"is_active":false}
+  ]},
+  {"governorate":"تعز","fee_yer":4100,"is_active":true,"areas":[]}
+]'::jsonb; set role service_role`);
+await db.exec('begin; set local role service_role');
+const areaOrder = await send({
+  payment_method:'transfer_wallet',
+  shipping_address:{governorate:'عدن',full_address:'Street',shipping_zone_id:'aden-mansoura',shipping_zone_name:'المنصورة'},
+  payment_receipt_url:areaReceipt,
+  items:[{...line,quantity:1,total_price_yer:80}],
+  subtotal_yer:80,
+  shipping_yer:2100,
+  total_yer:2180,
+});
+assert.equal(areaOrder.shipping_yer,2100);
+const governorateOrder = await send({
+  payment_method:'transfer_wallet',
+  shipping_address:{governorate:'تعز',full_address:'Street'},
+  payment_receipt_url:governorateReceipt,
+  items:[{...line,quantity:1,total_price_yer:80}],
+  subtotal_yer:80,
+  shipping_yer:4100,
+  total_yer:4180,
+});
+assert.equal(governorateOrder.shipping_yer,4100);
+const socotraOrder = await send({
+  payment_method:'transfer_wallet',
+  shipping_address:{governorate:'سقطرى',full_address:'Street'},
+  payment_receipt_url:receipt,
+  items:[{...line,quantity:1,total_price_yer:80}],
+  subtotal_yer:80,
+  shipping_yer:3500,
+  total_yer:3580,
+});
+assert.equal(socotraOrder.shipping_yer,3500);
+let shippingCase = 0;
+const rejectsShipping = async (changes, error) => {
+  const savepoint = `shipping_case_${++shippingCase}`;
+  await db.exec(`savepoint ${savepoint}`);
+  await assert.rejects(send(changes),error);
+  await db.exec(`rollback to savepoint ${savepoint}; release savepoint ${savepoint}`);
+};
+await rejectsShipping({
+  payment_method:'transfer_wallet',
+  shipping_address:{governorate:'عدن',full_address:'Street'},
+  payment_receipt_url:missingAreaReceipt,
+  shipping_yer:3200,
+  total_yer:3360,
+},/shipping_zone_required/);
+await rejectsShipping({
+  payment_method:'transfer_wallet',
+  shipping_address:{governorate:'عدن',full_address:'Street',shipping_zone_id:'aden-mansoura'},
+  payment_receipt_url:tamperReceipt,
+  shipping_yer:9999,
+  total_yer:10159,
+},/total_changed/);
+await rejectsShipping({
+  payment_method:'transfer_wallet',
+  shipping_address:{governorate:'عدن',full_address:'Street',shipping_zone_id:'aden-disabled'},
+  payment_receipt_url:disabledZoneReceipt,
+  shipping_yer:1900,
+  total_yer:2060,
+},/invalid_shipping_zone/);
+await db.exec('rollback; set role service_role');
 for (const changes of [{quantity:0},{quantity:1.5},{quantity:-1},{quantity:'2'},{quantity:1000}]) {
   await assert.rejects(send({items:[{...line,...changes}]}), /invalid_quantity/);
 }

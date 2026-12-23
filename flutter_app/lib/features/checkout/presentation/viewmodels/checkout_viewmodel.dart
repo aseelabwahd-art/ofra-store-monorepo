@@ -12,6 +12,7 @@ import '../../../auth/presentation/viewmodels/auth_viewmodel.dart';
 import '../../../products/presentation/viewmodels/products_viewmodel.dart';
 import '../../data/order_model.dart';
 import '../../data/order_repository.dart';
+import '../../data/shipping_config.dart';
 
 import '../../../storefront/data/store_read.dart';
 
@@ -33,6 +34,10 @@ class CheckoutState {
   final String customerName;
   final String phone;
   final String governorate;
+  final String? shippingZoneId;
+  final List<ShippingGovernorate> shippingGovernorates;
+  final bool shippingSettingsLoaded;
+  final String? shippingSettingsError;
   final String addressDetails;
   final String paymentMethod;
   final String receiptUrl;
@@ -46,6 +51,10 @@ class CheckoutState {
     this.customerName = '',
     this.phone = '',
     this.governorate = 'أمانة العاصمة',
+    this.shippingZoneId,
+    this.shippingGovernorates = const [],
+    this.shippingSettingsLoaded = false,
+    this.shippingSettingsError,
     this.addressDetails = '',
     this.paymentMethod = 'cod',
     this.receiptUrl = '',
@@ -58,9 +67,45 @@ class CheckoutState {
 
   bool get isCodAllowed => ApiConstants.isSanaaOrCapital(governorate);
 
-  double get shippingYer => isCodAllowed
-      ? ApiConstants.sanaaShippingYer
-      : ApiConstants.governoratesShippingYer;
+  List<ShippingGovernorate> get availableGovernorates => shippingSettingsLoaded
+      ? shippingGovernorates.where((row) => row.isActive).toList()
+      : ApiConstants.governorates
+            .map(
+              (name) => ShippingGovernorate(
+                name: name,
+                feeYer: ApiConstants.isSanaaOrCapital(name)
+                    ? ApiConstants.sanaaShippingYer
+                    : ApiConstants.governoratesShippingYer,
+              ),
+            )
+            .toList();
+
+  ShippingGovernorate? get selectedShippingGovernorate {
+    for (final option in availableGovernorates) {
+      if (option.name == governorate) return option;
+    }
+    return null;
+  }
+
+  List<ShippingArea> get availableShippingAreas =>
+      selectedShippingGovernorate?.areas
+          .where((area) => area.isActive)
+          .toList() ??
+      const [];
+
+  ShippingArea? get selectedShippingArea {
+    for (final area in availableShippingAreas) {
+      if (area.id == shippingZoneId) return area;
+    }
+    return null;
+  }
+
+  double get shippingYer =>
+      selectedShippingArea?.feeYer ??
+      selectedShippingGovernorate?.feeYer ??
+      (isCodAllowed
+          ? ApiConstants.sanaaShippingYer
+          : ApiConstants.governoratesShippingYer);
 
   bool get hasReceipt =>
       (receiptBytes != null && receiptBytes!.isNotEmpty) ||
@@ -70,6 +115,10 @@ class CheckoutState {
     String? customerName,
     String? phone,
     String? governorate,
+    String? shippingZoneId,
+    List<ShippingGovernorate>? shippingGovernorates,
+    bool? shippingSettingsLoaded,
+    String? shippingSettingsError,
     String? addressDetails,
     String? paymentMethod,
     String? receiptUrl,
@@ -81,11 +130,22 @@ class CheckoutState {
     OrderResponseModel? submittedOrder,
     bool clearError = false,
     bool clearSubmitted = false,
+    bool clearShippingArea = false,
+    bool clearShippingSettingsError = false,
   }) {
     return CheckoutState(
       customerName: customerName ?? this.customerName,
       phone: phone ?? this.phone,
       governorate: governorate ?? this.governorate,
+      shippingZoneId: clearShippingArea
+          ? null
+          : (shippingZoneId ?? this.shippingZoneId),
+      shippingGovernorates: shippingGovernorates ?? this.shippingGovernorates,
+      shippingSettingsLoaded:
+          shippingSettingsLoaded ?? this.shippingSettingsLoaded,
+      shippingSettingsError: clearShippingSettingsError
+          ? null
+          : (shippingSettingsError ?? this.shippingSettingsError),
       addressDetails: addressDetails ?? this.addressDetails,
       paymentMethod: paymentMethod ?? this.paymentMethod,
       receiptUrl: clearReceipt ? '' : (receiptUrl ?? this.receiptUrl),
@@ -107,6 +167,7 @@ class CheckoutViewModel extends Notifier<CheckoutState> {
 
   final _edited = <String>{};
   int _revision = 0;
+  Future<void>? _shippingLoad;
 
   CheckoutState _prefill(CheckoutState draft, AuthUser? user) {
     final revision = ++_revision;
@@ -237,12 +298,69 @@ class CheckoutViewModel extends Notifier<CheckoutState> {
     _applyGovernorate(gov);
   }
 
+  Future<void> loadShippingSettings() {
+    return _shippingLoad ??= _loadShippingSettings();
+  }
+
+  Future<void> _loadShippingSettings() async {
+    try {
+      final options = await _repository.loadShippingSettings();
+      if (!ref.mounted) return;
+      final current = state.governorate;
+      final stillAvailable = options.any(
+        (option) => option.name == current && option.isActive,
+      );
+      final activeOptions = options.where((option) => option.isActive).toList();
+      if (activeOptions.isEmpty) {
+        throw StateError('No active shipping governorates');
+      }
+      final nextGovernorate = stillAvailable
+          ? current
+          : activeOptions.first.name;
+      final codAllowed = ApiConstants.isSanaaOrCapital(nextGovernorate);
+      state = state.copyWith(
+        shippingGovernorates: options,
+        shippingSettingsLoaded: true,
+        governorate: nextGovernorate,
+        paymentMethod: codAllowed ? state.paymentMethod : 'transfer_wallet',
+        clearShippingArea: true,
+        clearShippingSettingsError: true,
+        clearError: true,
+      );
+    } catch (error) {
+      if (!ref.mounted) return;
+      state = state.copyWith(
+        shippingSettingsError:
+            'تعذر تحميل أسعار الشحن. تحقق من الاتصال ثم أعد المحاولة.',
+      );
+    } finally {
+      _shippingLoad = null;
+    }
+  }
+
+  void setShippingArea(String? zoneId) {
+    if (zoneId == null) {
+      state = state.copyWith(clearShippingArea: true, clearError: true);
+      return;
+    }
+    final match = state.availableShippingAreas.where(
+      (area) => area.id == zoneId,
+    );
+    if (match.isEmpty) {
+      state = state.copyWith(errorMessage: 'اختر منطقة مفعّلة تابعة للمحافظة.');
+      return;
+    }
+    state = state.copyWith(shippingZoneId: zoneId, clearError: true);
+  }
+
   void _applyGovernorate(String gov) {
     final codAllowed = ApiConstants.isSanaaOrCapital(gov);
     final nextPayment = codAllowed ? state.paymentMethod : 'transfer_wallet';
+    final changed = gov != state.governorate;
     state = state.copyWith(
       governorate: gov,
       paymentMethod: nextPayment,
+      clearShippingArea: changed,
       errorMessage: (!codAllowed && state.paymentMethod == 'cod')
           ? 'تم تحويل طريقة الدفع إلى التحويل/المحفظة لأن الدفع عند الاستلام متاح فقط في صنعاء وأمانة العاصمة.'
           : null,
@@ -297,6 +415,24 @@ class CheckoutViewModel extends Notifier<CheckoutState> {
 
     if (!ApiConstants.governorates.contains(state.governorate.trim())) {
       state = state.copyWith(errorMessage: 'اختر محافظة صحيحة من القائمة.');
+      return false;
+    }
+    if (state.shippingSettingsError != null) {
+      state = state.copyWith(
+        errorMessage:
+            'تعذر التحقق من أسعار الشحن. أعد تحميل الإعدادات قبل إرسال الطلب.',
+      );
+      return false;
+    }
+    if (state.shippingSettingsLoaded &&
+        (state.selectedShippingGovernorate == null ||
+            (state.availableShippingAreas.isNotEmpty &&
+                state.selectedShippingArea == null))) {
+      state = state.copyWith(
+        errorMessage: state.availableShippingAreas.isNotEmpty
+            ? 'اختر المنطقة التابعة للمحافظة لإتمام الطلب.'
+            : 'المحافظة المختارة غير متاحة للشحن.',
+      );
       return false;
     }
 
@@ -392,6 +528,8 @@ class CheckoutViewModel extends Notifier<CheckoutState> {
         customerName: draft.customerName,
         phone: draft.phone,
         governorate: draft.governorate,
+        shippingZoneId: draft.selectedShippingArea?.id,
+        shippingZoneName: draft.selectedShippingArea?.name,
         addressDetails: draft.addressDetails,
         currency: currency.code,
         paymentMethod: draft.paymentMethod,

@@ -1,3 +1,5 @@
+import { flattenShippingAreas, normalizeShipping, resolveShipping } from './shipping.mjs';
+
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
@@ -164,8 +166,15 @@ export default {
       const settings = rows[0] || {};
       const sarRate = Number(settings.sar_rate || env.SAR_RATE || 140) || 140;
       const usdRate = Number(settings.usd_rate || env.USD_RATE || 530) || 530;
-      const shippingSanaaYer = Number(settings.shipping_sanaa_yer ?? 1500);
-      const shippingOtherYer = Number(settings.shipping_other_yer ?? 3500);
+      const shippingSanaaYer = Number(
+        settings.shipping_sanaa_yer ?? settings.sanaa_shipping_yer ?? 1500
+      );
+      const shippingOtherYer = Number(
+        settings.shipping_other_yer ?? settings.governorates_shipping_yer ?? 3500
+      );
+      const shippingGovernorates = normalizeShipping(settings);
+      const shippingZones = flattenShippingAreas(shippingGovernorates);
+      settings.shipping_zones = shippingGovernorates;
 
       const convertFromYer = (yerAmount, currency) => {
         const amt = Number(yerAmount || 0);
@@ -180,6 +189,8 @@ export default {
         usdRate,
         shippingSanaaYer,
         shippingOtherYer,
+        shippingGovernorates,
+        shippingZones,
         convertFromYer,
       };
     };
@@ -344,6 +355,8 @@ export default {
           settings: config.settings,
           rates: { sar: config.sarRate, usd: config.usdRate },
           shipping: { sanaa_yer: config.shippingSanaaYer, other_yer: config.shippingOtherYer },
+          governorates: config.shippingGovernorates,
+          shipping_zones: config.shippingZones,
           banners,
           categories,
           brands,
@@ -357,10 +370,9 @@ export default {
     // 0.1) إعدادات المتجر والهوية والفوتر والسياسات والدفع والشحن
     if (url.pathname === '/api/settings' && request.method === 'GET') {
       return withCache(60, async () => {
-        const [config, paymentMethods, shippingZones, policies] = await Promise.all([
+        const [config, paymentMethods, policies] = await Promise.all([
           getStoreConfig(),
           safeFetchTable('payment_methods', { select: '*' }),
-          safeFetchTable('shipping_zones', { select: '*' }),
           safeFetchTable('policies', { select: '*', is_active: 'eq.true', order: 'sort_order.asc.nullslast' }),
         ]);
 
@@ -369,8 +381,9 @@ export default {
           settings: config.settings,
           rates: { sar: config.sarRate, usd: config.usdRate },
           shipping: { sanaa_yer: config.shippingSanaaYer, other_yer: config.shippingOtherYer },
+          governorates: config.shippingGovernorates,
           payment_methods: paymentMethods,
-          shipping_zones: shippingZones,
+          shipping_zones: config.shippingZones,
           policies,
         });
       });
@@ -548,6 +561,9 @@ export default {
 
       const governorate = String(body.governorate || shippingObj.governorate || '').trim();
       const city = String(body.city || shippingObj.city || '').trim();
+      const requestedZoneId = shippingObj.shipping_zone_id == null
+        ? null
+        : String(shippingObj.shipping_zone_id).trim();
       const fullAddress = String(
         body.address_details ||
         body.full_address ||
@@ -557,8 +573,7 @@ export default {
       ).trim();
 
       const paymentMethod = String(body.payment_method || '').trim();
-      const isSanaaOrCapital =
-        governorate.includes('صنعاء') || governorate.includes('أمانة العاصمة');
+      const isSanaaOrCapital = governorate === 'صنعاء' || governorate === 'أمانة العاصمة';
 
       // منع الدفع عند الاستلام لغير صنعاء وأمانة العاصمة على مستوى الـ Worker
       if (paymentMethod === 'cod' && !isSanaaOrCapital) {
@@ -617,6 +632,13 @@ export default {
       }
 
       const config = await getStoreConfig();
+      let shipping;
+      try {
+        shipping = resolveShipping(config.settings, governorate, requestedZoneId);
+      } catch (error) {
+        const code = error instanceof Error ? error.message : 'invalid_governorate';
+        return jsonResponse({ ok: false, persisted: false, error: code }, 400);
+      }
       const items = Array.isArray(body.items) ? body.items : [];
       const rpcItems = items.map((i) => {
         const qty = Math.max(1, parseInt(i.quantity || '1', 10));
@@ -631,7 +653,7 @@ export default {
         };
       });
 
-      const shippingYer = isSanaaOrCapital ? config.shippingSanaaYer : config.shippingOtherYer;
+      const shippingYer = shipping.feeYer;
       const subtotalYer = Number(
         body.subtotal_yer ??
         rpcItems.reduce((sum, it) => sum + Number(it.total_price_yer || 0), 0).toFixed(2)
@@ -647,8 +669,14 @@ export default {
         customer_email: String(body.customer_email || body.email || '').trim() || null,
         shipping_address: {
           governorate,
-          city,
+          city: shipping.area ? [shipping.area.name, city].filter(Boolean).join(' - ') : city,
           full_address: fullAddress,
+          ...(shipping.area
+            ? {
+                shipping_zone_id: shipping.area.id,
+                shipping_zone_name: shipping.area.name,
+              }
+            : {}),
           ...(shippingObj.account_ticket ? { account_ticket: shippingObj.account_ticket } : {}),
         },
         payment_method: String(body.payment_method || '').trim(),

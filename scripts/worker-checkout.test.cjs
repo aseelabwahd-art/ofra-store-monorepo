@@ -99,6 +99,52 @@ test('COD is rejected outside Sanaa and the capital with a specific reason', asy
     assert.equal(calls,0);
 });
 
+test('shipping prices use an active area price or the governorate base when it has no active areas', async () => {
+    const {resolveShipping, normalizeShipping} = await import('../workers/ofra-store-api/shipping.mjs');
+    const settings = {
+        shipping_sanaa_yer: 1500,
+        shipping_other_yer: 3500,
+        shipping_zones: [
+            {
+                governorate:'عدن', fee_yer:3200, is_active:true,
+                areas:[{id:'aden-mansoura',name:'المنصورة',fee_yer:2100,is_active:true}],
+            },
+            {governorate:'تعز',fee_yer:4100,is_active:true,areas:[]},
+        ],
+    };
+    assert.equal(resolveShipping(settings,'عدن','aden-mansoura').feeYer,2100);
+    assert.equal(resolveShipping(settings,'تعز').feeYer,4100);
+    assert.equal(resolveShipping(settings,'حجة').feeYer,3500);
+    assert.ok(normalizeShipping(settings).some(row=>row.governorate==='البيضاء'));
+    assert.ok(normalizeShipping(settings).some(row=>row.governorate==='سقطرى'));
+    const legacy = normalizeShipping({
+        shipping_sanaa_yer:1800,
+        shipping_other_yer:3900,
+        social_links:{__shipping_zones:[{governorate:'تعز',fee_yer:4500}]},
+    });
+    assert.equal(legacy.find(row=>row.governorate==='صنعاء').fee_yer,1800);
+    assert.equal(legacy.find(row=>row.governorate==='تعز').fee_yer,4500);
+    assert.throws(()=>resolveShipping(settings,'عدن'),/shipping_zone_required/);
+    assert.throws(()=>resolveShipping(settings,'عدن','disabled-zone'),/invalid_shipping_zone/);
+});
+
+test('invalid variants reach clients with instructions limited to the affected item', async () => {
+    let calls = 0;
+    const response = await submit({
+        rpc:async () => {
+            calls++;
+            return {error:{code:'P0001',message:'invalid_variant'}};
+        },
+    },payload);
+    assert.equal(response.status,422);
+    assert.deepEqual(await response.json(),{
+        ok:false,
+        error:'invalid_variant',
+        message:'تغيّر أحد خيارات منتج في السلة. أزل هذا العنصر وحده، ثم أعد اختيار الخيار المتاح من صفحة المنتج وأضفه مجدداً؛ اترك بقية السلة كما هي.',
+    });
+    assert.equal(calls,1);
+});
+
 test('receipt URLs and keys normalize same-project private Unicode receipt paths', async () => {
     const path = 'receipts/abcdefghijklmnopqrstuvwx.png';
     const prefix = 'https://db.test/storage/v1/object/authenticated/payment-receipts/';

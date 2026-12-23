@@ -27,6 +27,7 @@ class ApiConstants {
   static final String baseUrl = _apiOrigin(_configuredBaseUrl);
   static const String productsEndpoint = '/api/products';
   static const String ordersEndpoint = '/api/orders';
+  static const String settingsEndpoint = '/api/settings';
 
   static String _apiOrigin(String value) {
     final uri = Uri.tryParse(value.trim());
@@ -52,13 +53,22 @@ class ApiConstants {
   static double governoratesShippingYer = 3500.0;
 
   static void updateShipping(Map settings) {
-    double fee(String key, double fallback) {
-      final value = double.tryParse(settings[key].toString());
-      return value != null && value.isFinite && value >= 0 ? value : fallback;
+    final sanaa =
+        settings['sanaa_shipping_yer'] ??
+        settings['shipping_sanaa_yer'] ??
+        settings['sanaa_yer'];
+    final other =
+        settings['governorates_shipping_yer'] ??
+        settings['shipping_other_yer'] ??
+        settings['other_yer'];
+    sanaaShippingYer = double.tryParse('$sanaa') ?? 1500;
+    governoratesShippingYer = double.tryParse('$other') ?? 3500;
+    if (!sanaaShippingYer.isFinite || sanaaShippingYer < 0) {
+      sanaaShippingYer = 1500;
     }
-
-    sanaaShippingYer = fee('sanaa_shipping_yer', 1500);
-    governoratesShippingYer = fee('governorates_shipping_yer', 3500);
+    if (!governoratesShippingYer.isFinite || governoratesShippingYer < 0) {
+      governoratesShippingYer = 3500;
+    }
   }
 
   // أسعار صرف ديناميكية يتم تحديثها من /api/storefront أو /api/settings
@@ -110,6 +120,8 @@ class ApiConstants {
     'ريمة',
     'المحويت',
     'حجة',
+    'البيضاء',
+    'سقطرى',
   ];
 
   static bool isSanaaOrCapital(String governorate) {

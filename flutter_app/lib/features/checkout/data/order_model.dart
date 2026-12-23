@@ -32,6 +32,8 @@ class CreateOrderRequest {
   final String customerName;
   final String phone;
   final String governorate;
+  final String? shippingZoneId;
+  final String? shippingZoneName;
   final String addressDetails;
   final String currency;
   final String paymentMethod; // 'cod' | 'transfer_wallet'
@@ -49,6 +51,8 @@ class CreateOrderRequest {
     required this.customerName,
     required this.phone,
     required this.governorate,
+    this.shippingZoneId,
+    this.shippingZoneName,
     required this.addressDetails,
     required this.currency,
     required this.paymentMethod,
@@ -68,6 +72,10 @@ class CreateOrderRequest {
     'shipping_address': {
       if (accountTicket != null) 'account_ticket': accountTicket,
       'governorate': governorate.trim(),
+      if (shippingZoneId?.trim().isNotEmpty == true)
+        'shipping_zone_id': shippingZoneId!.trim(),
+      if (shippingZoneName?.trim().isNotEmpty == true)
+        'shipping_zone_name': shippingZoneName!.trim(),
       'full_address': addressDetails.trim(),
     },
     'currency_code': currency,

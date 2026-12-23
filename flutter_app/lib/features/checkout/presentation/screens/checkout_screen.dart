@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -27,6 +29,9 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
   @override
   void initState() {
     super.initState();
+    unawaited(
+      ref.read(checkoutViewModelProvider.notifier).loadShippingSettings(),
+    );
     ref.listenManual(checkoutViewModelProvider, (_, draft) {
       void sync(TextEditingController controller, String value) {
         if (controller.text != value) controller.text = value;
@@ -315,16 +320,49 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
                     labelText: 'المحافظة *',
                     prefixIcon: Icon(Icons.location_on_outlined),
                   ),
-                  items: ApiConstants.governorates
+                  items: checkoutState.availableGovernorates
                       .map(
-                        (g) =>
-                            DropdownMenuItem<String>(value: g, child: Text(g)),
+                        (row) => DropdownMenuItem<String>(
+                          value: row.name,
+                          child: Text(row.name),
+                        ),
                       )
                       .toList(),
                   onChanged: (val) {
                     if (val != null) vm.setGovernorate(val);
                   },
                 ),
+                if (checkoutState.availableShippingAreas.isNotEmpty) ...[
+                  const SizedBox(height: 10),
+                  DropdownButtonFormField<String>(
+                    key: ValueKey('shipping-area-${checkoutState.governorate}'),
+                    initialValue: checkoutState.selectedShippingArea?.id,
+                    decoration: const InputDecoration(
+                      labelText: 'المنطقة / المديرية / الحي *',
+                      prefixIcon: Icon(Icons.map_outlined),
+                    ),
+                    items: checkoutState.availableShippingAreas
+                        .map(
+                          (area) => DropdownMenuItem<String>(
+                            value: area.id,
+                            child: Text(
+                              '${area.name} — ${ApiConstants.formatPriceFromYer(area.feeYer, currency)}',
+                            ),
+                          ),
+                        )
+                        .toList(),
+                    onChanged: vm.setShippingArea,
+                  ),
+                ],
+                if (checkoutState.shippingSettingsError != null)
+                  Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: TextButton.icon(
+                      onPressed: () => unawaited(vm.loadShippingSettings()),
+                      icon: const Icon(Icons.refresh),
+                      label: const Text('إعادة تحميل أسعار الشحن'),
+                    ),
+                  ),
                 const SizedBox(height: 10),
                 TextField(
                   controller: _addressController,

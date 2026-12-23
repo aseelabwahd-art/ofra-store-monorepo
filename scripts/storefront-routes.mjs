@@ -129,7 +129,11 @@ function receiptKey(reference, supabaseUrl) {
 
 // db is a server-only service client. Never set its session from request headers.
 async function submitOrder(request, db, supabaseUrl, json) {
-  const fail = (error, status = 422) => json({ok:false, error}, status);
+  const fail = (error, status = 422, message) => json({
+    ok:false,
+    error,
+    ...(message ? {message} : {}),
+  }, status);
   if (!/^application\/json(?:;|$)/i.test(request.headers.get('content-type') || '')) return fail('content_type',415);
   const body = await request.json().catch(() => null);
   const address = body?.shipping_address;
@@ -137,7 +141,8 @@ async function submitOrder(request, db, supabaseUrl, json) {
       !Array.isArray(body.items) || !body.items.length || body.items.length > 100) return fail('invalid_order');
   if (typeof body.customer_name !== 'string' || typeof body.customer_phone !== 'string' ||
       typeof address.full_address !== 'string' || typeof address.governorate !== 'string' ||
-      Object.keys(address).some(k => !['governorate','city','full_address','account_ticket'].includes(k)) ||
+      Object.keys(address).some(k => !['governorate','city','full_address','account_ticket',
+        'shipping_zone_id','shipping_zone_name'].includes(k)) ||
       body.items.some(item => !item || typeof item !== 'object' ||
         Object.keys(item).some(k => !['product_id','variant_id','variant_name','quantity',
           'name_ar','unit_price_yer','total_price_yer'].includes(k)))) return fail('invalid_order');
@@ -191,7 +196,12 @@ async function submitOrder(request, db, supabaseUrl, json) {
   if (error) {
     const known = ['invalid_ticket','invalid_order','invalid_receipt','cod_unavailable','invalid_quantity','invalid_coupon',
       'invalid_variant','invalid_product','insufficient_stock','price_changed','total_changed'];
-    if (known.includes(error.message)) return fail(error.message, error.message === 'invalid_ticket' ? 401 : 422);
+    if (known.includes(error.message)) {
+      const message = error.message === 'invalid_variant'
+        ? 'تغيّر أحد خيارات منتج في السلة. أزل هذا العنصر وحده، ثم أعد اختيار الخيار المتاح من صفحة المنتج وأضفه مجدداً؛ اترك بقية السلة كما هي.'
+        : undefined;
+      return fail(error.message, error.message === 'invalid_ticket' ? 401 : 422, message);
+    }
     return fail('checkout_unavailable',503);
   }
   if (typeof data?.order_number !== 'string' || !data.order_number) {

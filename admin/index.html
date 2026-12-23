@@ -60,6 +60,8 @@
                 والصلاحيات</button>
             <button type="button" class="nav-btn" data-tab="customers"
                 onclick="handleTabSelect('customers', this)">العملاء والعناوين</button>
+            <button type="button" class="nav-btn" data-tab="shipping"
+                onclick="handleTabSelect('shipping', this)">مناطق الشحن وأسعار الشحن</button>
         </aside>
 
         <main class="content">
@@ -1246,6 +1248,55 @@
                     </div>
                 </div>
             </section>
+            <section id="tab-shipping" class="tab-panel hidden">
+                <div class="card">
+                    <h3>أسعار الشحن العامة حسب المحافظة</h3>
+                    <p>عدّل سعر المحافظة وحالتها، ثم احفظ التغييرات. الأسعار بالريال اليمني (YER).</p>
+                    <div class="grid-3">
+                        <div>
+                            <label for="shippingGovernorate">المحافظة</label>
+                            <select id="shippingGovernorate" onchange="selectShippingGovernorate(this.value)"></select>
+                        </div>
+                        <div>
+                            <label for="shippingGovernorateFee">سعر الشحن العام (YER)</label>
+                            <input id="shippingGovernorateFee" type="number" min="0" step="1" />
+                        </div>
+                        <div>
+                            <label for="shippingGovernorateActive">الحالة</label>
+                            <select id="shippingGovernorateActive">
+                                <option value="true">مفعّلة</option>
+                                <option value="false">معطّلة</option>
+                            </select>
+                        </div>
+                    </div>
+                    <button type="button" class="btn btn-gold" onclick="saveShippingGovernorate()">حفظ سعر المحافظة</button>
+                </div>
+                <div class="card">
+                    <h3>المناطق / المديريات / الأحياء داخل المحافظة</h3>
+                    <div class="grid-3">
+                        <div><label for="shippingAreaName">اسم المنطقة</label><input id="shippingAreaName" maxlength="120" /></div>
+                        <div><label for="shippingAreaFee">سعر الشحن الخاص (YER)</label><input id="shippingAreaFee" type="number" min="0" step="1" /></div>
+                        <div>
+                            <label for="shippingAreaActive">الحالة</label>
+                            <select id="shippingAreaActive">
+                                <option value="true">مفعّلة</option>
+                                <option value="false">معطّلة</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div class="row-actions">
+                        <button id="saveShippingAreaButton" type="button" class="btn btn-outline" onclick="saveShippingArea()">إضافة المنطقة</button>
+                        <button type="button" class="btn btn-outline" onclick="cancelShippingAreaEdit()">إلغاء التعديل</button>
+                    </div>
+                    <div class="table-wrap">
+                        <table>
+                            <thead><tr><th>المنطقة</th><th>السعر (YER)</th><th>الحالة</th><th>الإجراءات</th></tr></thead>
+                            <tbody id="shippingAreasTable"></tbody>
+                        </table>
+                    </div>
+                    <button type="button" class="btn btn-gold" onclick="persistShippingSettings()">حفظ جميع تغييرات الشحن</button>
+                </div>
+            </section>
         </main>
     </div>
 
@@ -1287,6 +1338,7 @@
     <script src="js/users-permissions.js"></script>
     <script src="js/orders.js"></script>
     <script src="js/customers.js"></script>
+    <script src="js/shipping.js"></script>
     <script>
         function syncCategoryHomeSectionOptions() {
             const sel = document.getElementById('c_home_section_id');

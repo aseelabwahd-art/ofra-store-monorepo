@@ -158,6 +158,8 @@ void main() {
       customerName: 'Buyer',
       phone: '777000000',
       governorate: 'عدن',
+      shippingZoneId: 'aden-mansoura',
+      shippingZoneName: 'المنصورة',
       addressDetails: 'شارع السوق',
       currency: 'SAR',
       paymentMethod: 'transfer_wallet',
@@ -168,6 +170,8 @@ void main() {
     expect(transfer['shipping_address'], {
       'account_ticket': 'ticket',
       'governorate': 'عدن',
+      'shipping_zone_id': 'aden-mansoura',
+      'shipping_zone_name': 'المنصورة',
       'full_address': 'شارع السوق',
     });
     expect(transfer['receipt_url'], receipt);
@@ -224,13 +228,28 @@ void main() {
 
     expect(
       orderError({'error': 'invalid_variant'}, 400),
-      contains('تغيّر أحد خيارات المنتج'),
+      contains('أزل هذا العنصر وحده'),
+    );
+    expect(
+      orderError({
+        'error': 'invalid_variant',
+        'message': 'تغيّر أحد خيارات منتج في السلة. أزل هذا العنصر وحده، ثم أعد اختيار الخيار المتاح من صفحة المنتج وأضفه مجدداً؛ اترك بقية السلة كما هي.',
+      }, 400),
+      contains('اترك بقية السلة كما هي'),
     );
     expect(orderError({'error': 'total_changed'}, 400), contains('رسوم الشحن'));
     expect(orderError({'error': 'invalid_coupon'}, 422), contains('كود الخصم'));
     expect(
       orderError({'error': 'cod_unavailable'}, 422),
       contains('صنعاء وأمانة العاصمة'),
+    );
+    expect(
+      orderError({'error': 'shipping_zone_required'}, 400),
+      contains('اختر منطقة مفعّلة'),
+    );
+    expect(
+      orderError({'error': 'invalid_shipping_zone'}, 400),
+      contains('المنطقة المختارة غير صالحة'),
     );
     expect(
       orderError({
@@ -269,6 +288,65 @@ void main() {
     vm.setPaymentMethod('cod');
     expect(scope.read(checkoutViewModelProvider).paymentMethod, 'cod');
   });
+
+  test(
+    'shipping area price applies and changing governorate clears the area',
+    () async {
+      final scope = ProviderContainer(
+        overrides: [
+          dioProvider.overrideWithValue(
+            client((request) {
+              expect(request.uri.path, ApiConstants.settingsEndpoint);
+              return {
+                'ok': true,
+                'governorates': [
+                  {
+                    'governorate': 'عدن',
+                    'fee_yer': 3200,
+                    'is_active': true,
+                    'areas': [
+                      {
+                        'id': 'aden-mansoura',
+                        'name': 'المنصورة',
+                        'fee_yer': 2100,
+                        'is_active': true,
+                      },
+                    ],
+                  },
+                  {
+                    'governorate': 'تعز',
+                    'fee_yer': 4100,
+                    'is_active': true,
+                    'areas': [],
+                  },
+                ],
+              };
+            }),
+          ),
+        ],
+      );
+      addTearDown(scope.dispose);
+      final vm = scope.read(checkoutViewModelProvider.notifier);
+      await vm.loadShippingSettings();
+      vm.setGovernorate('عدن');
+      expect(
+        scope.read(checkoutViewModelProvider).availableShippingAreas,
+        hasLength(1),
+      );
+      vm.setShippingArea('aden-mansoura');
+      expect(scope.read(checkoutViewModelProvider).shippingYer, 2100);
+      expect(
+        scope.read(checkoutViewModelProvider).shippingZoneId,
+        'aden-mansoura',
+      );
+
+      vm.setGovernorate('تعز');
+      final state = scope.read(checkoutViewModelProvider);
+      expect(state.shippingZoneId, isNull);
+      expect(state.availableShippingAreas, isEmpty);
+      expect(state.shippingYer, 4100);
+    },
+  );
 
   test(
     'checkout rejects Worker field limits before making a request',
@@ -419,6 +497,23 @@ void main() {
       Map? submitted;
       String? authorization;
       final dio = client((r) {
+        if (r.uri.path == ApiConstants.settingsEndpoint) {
+          return {
+            'ok': true,
+            'governorates': ApiConstants.governorates
+                .map(
+                  (name) => {
+                    'governorate': name,
+                    'fee_yer': ApiConstants.isSanaaOrCapital(name)
+                        ? 1500
+                        : 3500,
+                    'is_active': true,
+                    'areas': [],
+                  },
+                )
+                .toList(),
+          };
+        }
         if (r.uri.path == '/api/orders') {
           authorization = r.headers['Authorization'];
           submitted = r.data;

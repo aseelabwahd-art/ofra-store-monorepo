@@ -179,6 +179,8 @@ async function refreshTabData(tabName) {
             if (typeof loadOrders === 'function') await loadOrders();
         } else if (tabName === 'customers') {
             if (typeof loadCustomers === 'function') await loadCustomers();
+        } else if (tabName === 'shipping') {
+            if (typeof loadShippingSettings === 'function') await loadShippingSettings();
         }
     } catch (error) { console.error(error); showToast(error.message,true); }
 }

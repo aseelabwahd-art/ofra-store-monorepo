@@ -22,7 +22,7 @@
         if (!can('orders.read')) return false;
         if (tab === 'orders') return true;
         if (tab === 'users') return can('users.manage');
-        if (tab === 'settings') return identity.role === 'owner';
+        if (tab === 'settings' || tab === 'shipping') return identity.role === 'owner';
         return manages() && ['products','categories','brands','banners','sections','coupons','customers'].includes(tab);
     }
 
