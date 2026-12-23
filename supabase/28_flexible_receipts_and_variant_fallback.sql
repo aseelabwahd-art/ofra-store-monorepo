@@ -27,6 +27,7 @@ $oldmatch$;
           end;
 $newmatch$;
   old_receipt_path text := $oldpath$receipt is null or receipt !~* '^receipts/[^/[:cntrl:]]{1,128}[.](jpe?g|png|webp)$'$oldpath$;
+  legacy_receipt_path text := $legacypath$receipt is null or receipt !~ '^receipts/[A-Za-z0-9_-]{24}[.](jpe?g|png|webp)$'$legacypath$;
   new_receipt_path text := $newpath$receipt is null or receipt !~* '^receipts/[^/[:cntrl:]]{1,128}[.](jpe?g|png|webp|gif|bmp|avif|heic|heif|tiff?|ico)$'$newpath$;
   old_receipt_mime text := $oldmime$metadata->>'mimetype' = case lower(substring(receipt from '[.]([^.]+)$'))
           when 'png' then 'image/png'
@@ -65,11 +66,20 @@ begin
   if position(new_receipt_path in patched)=0 then
     occurrences := (length(patched)-length(replace(patched,old_receipt_path,'')))
       / length(old_receipt_path);
-    if occurrences <> 1 then
-      raise exception 'Expected one receipt path validation in ofra_submit_order; found %',
+    if occurrences = 1 then
+      patched := replace(patched,old_receipt_path,new_receipt_path);
+    elsif occurrences = 0 then
+      occurrences := (length(patched)-length(replace(patched,legacy_receipt_path,'')))
+        / length(legacy_receipt_path);
+      if occurrences <> 1 then
+        raise exception 'Expected one receipt path validation in ofra_submit_order; found %',
+          occurrences;
+      end if;
+      patched := replace(patched,legacy_receipt_path,new_receipt_path);
+    else
+      raise exception 'Expected at most one receipt path validation in ofra_submit_order; found %',
         occurrences;
     end if;
-    patched := replace(patched,old_receipt_path,new_receipt_path);
   end if;
 
   if position(new_receipt_mime in patched)=0 then

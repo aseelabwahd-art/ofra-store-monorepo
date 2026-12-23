@@ -26,10 +26,25 @@ $newmatch$;
   old_variant_id text := $oldid$coalesce(nullif(v->>'id',''),nullif(v->>'variant_id','')) as vid$oldid$;
   new_variant_id text := $newid$coalesce(nullif(btrim(v->>'id'),''),nullif(btrim(v->>'variant_id'),'')) as vid$newid$;
   old_receipt_size text := $oldsize$and (metadata->>'size')::bigint between 1 and 5242880$oldsize$;
+  old_receipt_object_check text := $oldobject$
+    perform 1 from storage.objects where bucket_id='payment-receipts' and name=receipt for update;
+$oldobject$;
   new_receipt_size text := $newsize$
         and case when metadata->>'size' ~ '^[0-9]{1,10}$'
           then (metadata->>'size')::bigint else 0 end between 1 and 5242880
 $newsize$;
+  new_receipt_object_check text := $newobject$
+    perform 1 from storage.objects
+      where bucket_id='payment-receipts' and name=receipt
+        and case when metadata->>'size' ~ '^[0-9]{1,10}$'
+          then (metadata->>'size')::bigint else 0 end between 1 and 5242880
+        and metadata->>'mimetype' = case lower(substring(receipt from '[.]([^.]+)$'))
+          when 'png' then 'image/png'
+          when 'webp' then 'image/webp'
+          else 'image/jpeg' end
+      for update;
+$newobject$;
+  safe_receipt_size_marker text := $safesize$and case when metadata->>'size' ~ '^[0-9]{1,10}$'$safesize$;
   old_area_guard text := $oldarea$
     if length(coalesce(address->>'custom_area_name','')) > 120
 $oldarea$;
@@ -74,13 +89,25 @@ begin
   end if;
   patched := replace(patched, old_variant_match, new_variant_match);
 
-  occurrences := (length(patched) - length(replace(patched, old_receipt_size, '')))
-    / length(old_receipt_size);
-  if occurrences <> 1 then
-    raise exception 'Expected one receipt size validation in ofra_submit_order; found %',
-      occurrences;
+  if position(new_receipt_size in patched) = 0
+      and position(safe_receipt_size_marker in patched) = 0 then
+    occurrences := (length(patched) - length(replace(patched, old_receipt_size, '')))
+      / length(old_receipt_size);
+    if occurrences = 1 then
+      patched := replace(patched, old_receipt_size, new_receipt_size);
+    elsif occurrences = 0 then
+      occurrences := (length(patched) - length(replace(patched, old_receipt_object_check, '')))
+        / length(old_receipt_object_check);
+      if occurrences <> 1 then
+        raise exception 'Expected one receipt storage check in ofra_submit_order; found %',
+          occurrences;
+      end if;
+      patched := replace(patched, old_receipt_object_check, new_receipt_object_check);
+    else
+      raise exception 'Expected at most one receipt size validation in ofra_submit_order; found %',
+        occurrences;
+    end if;
   end if;
-  patched := replace(patched, old_receipt_size, new_receipt_size);
 
   occurrences := (length(patched) - length(replace(patched, old_area_guard, '')))
     / length(old_area_guard);

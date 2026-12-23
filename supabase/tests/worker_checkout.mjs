@@ -66,6 +66,33 @@ await db.exec(sql('25_shipping_other_area_checkout.sql'));
 await db.exec(sql('25_shipping_other_area_checkout.sql'));
 await db.exec(sql('26_order_items_product_name_ar.sql'));
 await db.exec(sql('26_order_items_product_name_ar.sql'));
+await db.exec(`
+  do $test$
+  declare
+    definition text;
+    patched text;
+    old_path text := $oldpath$receipt is null or receipt !~* '^receipts/[^/[:cntrl:]]{1,128}[.](jpe?g|png|webp)$'$oldpath$;
+    legacy_path text := $legacypath$receipt is null or receipt !~ '^receipts/[A-Za-z0-9_-]{24}[.](jpe?g|png|webp)$'$legacypath$;
+    check_start integer;
+    for_update_start integer;
+    legacy_object_check text := 'perform 1 from storage.objects where bucket_id=''payment-receipts'' and name=receipt for update;';
+  begin
+    select pg_get_functiondef('public.ofra_submit_order(jsonb,uuid)'::regprocedure)
+      into definition;
+    patched := replace(definition,old_path,legacy_path);
+    if patched=definition then raise exception 'Test receipt path patch did not match'; end if;
+    check_start := strpos(patched,'perform 1 from storage.objects');
+    for_update_start := strpos(substring(patched from check_start),'for update;');
+    if check_start=0 or for_update_start=0 then
+      raise exception 'Test receipt object check did not match';
+    end if;
+    patched := substring(patched from 1 for check_start-1)
+      || legacy_object_check
+      || substring(patched from check_start+for_update_start+length('for update;')-1);
+    execute patched;
+  end
+  $test$;
+`);
 await db.exec(sql('27_checkout_validation_compat.sql'));
 await db.exec(sql('27_checkout_validation_compat.sql'));
 await db.exec(sql('28_flexible_receipts_and_variant_fallback.sql'));
