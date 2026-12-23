@@ -1,4 +1,4 @@
--- Read-only checks after migrations 19, 20, 22, 23, and 24. Expect true in each column.
+-- Read-only checks after migrations 19, 20, 22, 23, 24, and 25. Expect true in each column.
 select
   exists (
     select from information_schema.columns
@@ -35,5 +35,8 @@ select
   position('as t(product_id uuid,' in pg_get_functiondef(
     'public.ofra_submit_order(jsonb,uuid)'::regprocedure
   )) > 0 as checkout_product_id_uuid,
+  position('custom_area_name' in pg_get_functiondef(
+    'public.ofra_submit_order(jsonb,uuid)'::regprocedure
+  )) > 0 as custom_area_checkout,
   (select count(*)=2 from pg_trigger where tgrelid='public.orders'::regclass
     and tgname in ('ofra_bind_buyer','ofra_order_changed') and tgenabled in ('O','A')) as account_triggers;

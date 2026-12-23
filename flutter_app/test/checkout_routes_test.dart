@@ -216,6 +216,15 @@ void main() {
       orderError({'error': 'Payment receipt is required'}, 400),
       contains('إيصال'),
     );
+    expect(
+      orderError({
+        'error':
+            'Missing SUPABASE_URL or SUPABASE_ANON_KEY in Worker variables',
+      }, 500),
+      contains('SUPABASE_URL وSUPABASE_ANON_KEY'),
+    );
+    expect(orderError(null, null, timeout: true), contains('انتهت مهلة'));
+    expect(orderError({'error': 'upstream_timeout'}, 504), contains('504'));
   });
 
   test('Worker validation errors explain the field requirements', () {
@@ -250,6 +259,10 @@ void main() {
     expect(
       orderError({'error': 'invalid_shipping_zone'}, 400),
       contains('المنطقة المختارة غير صالحة'),
+    );
+    expect(
+      orderError({'error': 'invalid_shipping_area'}, 400),
+      contains('120 حرفاً'),
     );
     expect(
       orderError({
@@ -345,6 +358,208 @@ void main() {
       expect(state.shippingZoneId, isNull);
       expect(state.availableShippingAreas, isEmpty);
       expect(state.shippingYer, 4100);
+
+      vm
+        ..setGovernorate('عدن')
+        ..setShippingArea(CheckoutState.otherShippingAreaOption)
+        ..setCustomAreaName('الميدان');
+      final otherAreaState = scope.read(checkoutViewModelProvider);
+      expect(otherAreaState.isOtherShippingArea, isTrue);
+      expect(otherAreaState.shippingZoneId, isNull);
+      expect(otherAreaState.shippingYer, 3200);
+      expect(otherAreaState.customAreaName, 'الميدان');
+      final otherAreaPayload = CreateOrderRequest(
+        customerName: 'Buyer',
+        phone: '777000000',
+        governorate: 'عدن',
+        customAreaName: otherAreaState.customAreaName,
+        addressDetails: 'Street',
+        currency: 'YER',
+        paymentMethod: 'cod',
+        shippingYer: otherAreaState.shippingYer,
+        items: const [
+          OrderItemInput(
+            productId: '00000000-0000-4000-8000-000000000001',
+            nameAr: 'منتج',
+            quantity: 1,
+            unitPriceYer: 100,
+          ),
+        ],
+      ).toJson();
+      expect(
+        otherAreaPayload['shipping_address']['custom_area_name'],
+        'الميدان',
+      );
+      expect(
+        otherAreaPayload['shipping_address'].containsKey('shipping_zone_id'),
+        isFalse,
+      );
+
+      vm.setGovernorate('تعز');
+      final changedGovernorate = scope.read(checkoutViewModelProvider);
+      expect(changedGovernorate.isOtherShippingArea, isFalse);
+      expect(changedGovernorate.customAreaName, isEmpty);
+      expect(changedGovernorate.shippingZoneId, isNull);
+      expect(changedGovernorate.shippingYer, 4100);
+    },
+  );
+
+  testWidgets('checkout region menu lists active areas and Other last', (
+    t,
+  ) async {
+    final scope = ProviderContainer(
+      overrides: [
+        dioProvider.overrideWithValue(
+          client((request) {
+            if (request.uri.path != ApiConstants.settingsEndpoint) return [];
+            return {
+              'ok': true,
+              'governorates': ApiConstants.governorates
+                  .map(
+                    (name) => {
+                      'governorate': name,
+                      'fee_yer': name == 'عدن' ? 3200 : 1500,
+                      'is_active': true,
+                      'areas': name == 'عدن'
+                          ? [
+                              {
+                                'id': 'aden-mansoura',
+                                'name': 'المنصورة',
+                                'fee_yer': 2100,
+                                'is_active': true,
+                              },
+                            ]
+                          : [],
+                    },
+                  )
+                  .toList(),
+            };
+          }),
+        ),
+      ],
+    );
+    addTearDown(scope.dispose);
+    scope
+        .read(cartProvider.notifier)
+        .addItem(
+          ProductModel.fromJson({
+            'id': '00000000-0000-4000-8000-000000000001',
+            'name_ar': 'منتج',
+            'stock_quantity': 1,
+            'base_price': 100,
+          }),
+        );
+    await t.pumpWidget(
+      UncontrolledProviderScope(
+        container: scope,
+        child: const MaterialApp(home: CheckoutScreen()),
+      ),
+    );
+    await t.pumpAndSettle();
+    final governorateDropdown = find
+        .byType(DropdownButtonFormField<String>)
+        .first;
+    await t.tap(governorateDropdown);
+    await t.pumpAndSettle();
+    await t.tap(find.text('عدن').last);
+    await t.pumpAndSettle();
+
+    final regionDropdown = find.byType(DropdownButtonFormField<String>).last;
+    await t.ensureVisible(regionDropdown);
+    await t.tap(regionDropdown);
+    await t.pumpAndSettle();
+    expect(find.textContaining('المنصورة'), findsOneWidget);
+    expect(find.text('أخرى'), findsOneWidget);
+    await t.tap(find.text('أخرى').last);
+    await t.pumpAndSettle();
+    expect(find.byKey(const ValueKey('custom-area-عدن')), findsOneWidget);
+  });
+
+  test(
+    'order HTTP and timeout failures always release the submit state',
+    () async {
+      ProviderContainer scopeFor(OrderRepository repository) {
+        final scope = ProviderContainer(
+          overrides: [orderRepositoryProvider.overrideWithValue(repository)],
+        );
+        scope
+            .read(cartProvider.notifier)
+            .addItem(
+              ProductModel.fromJson({
+                'id': '00000000-0000-4000-8000-000000000001',
+                'name_ar': 'منتج',
+                'stock_quantity': 1,
+                'base_price': 100,
+              }),
+            );
+        final vm = scope.read(checkoutViewModelProvider.notifier);
+        vm
+          ..setCustomerName('Buyer')
+          ..setPhone('777000000')
+          ..setAddressDetails('Street');
+        return scope;
+      }
+
+      final failedOptions = DioException(
+        requestOptions: RequestOptions(path: ApiConstants.ordersEndpoint),
+        response: Response(
+          requestOptions: RequestOptions(path: ApiConstants.ordersEndpoint),
+          statusCode: 500,
+          data: {'error': 'internal_error'},
+        ),
+      );
+      final failedScope = scopeFor(
+        OrderRepository(
+          client((_) => failedOptions),
+          requestTimeout: const Duration(milliseconds: 100),
+        ),
+      );
+      addTearDown(failedScope.dispose);
+      final failedVm = failedScope.read(checkoutViewModelProvider.notifier);
+      final failedRequest = failedVm.submitOrder();
+      expect(failedScope.read(checkoutViewModelProvider).isSubmitting, isTrue);
+      expect(await failedRequest, isFalse);
+      expect(failedScope.read(checkoutViewModelProvider).isSubmitting, isFalse);
+      expect(
+        failedScope.read(checkoutViewModelProvider).errorMessage,
+        contains('500'),
+      );
+
+      final delayedDio = Dio(BaseOptions(baseUrl: ApiConstants.baseUrl));
+      delayedDio.interceptors.add(
+        InterceptorsWrapper(
+          onRequest: (options, handler) {
+            Timer(const Duration(milliseconds: 40), () {
+              handler.resolve(
+                Response(
+                  requestOptions: options,
+                  statusCode: 201,
+                  data: {'ok': true, 'persisted': true, 'order_number': 'late'},
+                ),
+              );
+            });
+          },
+        ),
+      );
+      final timeoutScope = scopeFor(
+        OrderRepository(
+          delayedDio,
+          requestTimeout: const Duration(milliseconds: 5),
+        ),
+      );
+      addTearDown(timeoutScope.dispose);
+      final timeoutVm = timeoutScope.read(checkoutViewModelProvider.notifier);
+      expect(await timeoutVm.submitOrder(), isFalse);
+      expect(
+        timeoutScope.read(checkoutViewModelProvider).isSubmitting,
+        isFalse,
+      );
+      expect(
+        timeoutScope.read(checkoutViewModelProvider).errorMessage,
+        contains('انتهت مهلة'),
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      expect(timeoutScope.read(cartProvider), isNotEmpty);
     },
   );
 

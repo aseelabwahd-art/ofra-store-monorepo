@@ -1,5 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const vm = require('node:vm');
 
 const payload = {
     customer_name:'Test',customer_phone:'777000000',phone:'777000000',
@@ -115,6 +117,15 @@ test('shipping prices use an active area price or the governorate base when it h
     assert.equal(resolveShipping(settings,'عدن','aden-mansoura').feeYer,2100);
     assert.equal(resolveShipping(settings,'تعز').feeYer,4100);
     assert.equal(resolveShipping(settings,'حجة').feeYer,3500);
+    assert.deepEqual(resolveShipping(settings,'عدن',null,'الميدان'),{
+        feeYer:3200,
+        governorate:normalizeShipping(settings).find(row=>row.governorate==='عدن'),
+        area:null,
+        customAreaName:'الميدان',
+    });
+    assert.throws(()=>resolveShipping(settings,'عدن',null,''),/shipping_zone_required/);
+    assert.throws(()=>resolveShipping(settings,'عدن',null,'x'.repeat(121)),/invalid_shipping_area/);
+    assert.throws(()=>resolveShipping(settings,'عدن','aden-mansoura','الميدان'),/invalid_shipping_area/);
     assert.ok(normalizeShipping(settings).some(row=>row.governorate==='البيضاء'));
     assert.ok(normalizeShipping(settings).some(row=>row.governorate==='سقطرى'));
     const legacy = normalizeShipping({
@@ -126,6 +137,199 @@ test('shipping prices use an active area price or the governorate base when it h
     assert.equal(legacy.find(row=>row.governorate==='تعز').fee_yer,4500);
     assert.throws(()=>resolveShipping(settings,'عدن'),/shipping_zone_required/);
     assert.throws(()=>resolveShipping(settings,'عدن','disabled-zone'),/invalid_shipping_zone/);
+});
+
+test('admin shipping areas add, edit, toggle, survive governorate changes and reload',async () => {
+    const saved = {
+        id:1,
+        updated_at:'2026-01-01T00:00:00Z',
+        shipping_zones:[{governorate:'عدن',fee_yer:3200,is_active:true,areas:[]}],
+    };
+    const elements = new Map();
+    for (const id of [
+        'shippingGovernorate','shippingGovernorateFee','shippingGovernorateActive',
+        'shippingAreasTable','shippingAreaName','shippingAreaFee','shippingAreaActive',
+        'saveShippingAreaButton','shippingStatus',
+    ]) elements.set(id,{value:'',innerHTML:'',textContent:'',style:{},hidden:false});
+    let id = 0;
+    let failPatch = false;
+    const errors = [];
+    const sandbox = {
+        window:{crypto:{randomUUID:()=>`area-${++id}`}},
+        document:{getElementById:name=>elements.get(name)},
+        sessionStorage:{value:'عدن',getItem(){return this.value;},setItem(_,value){this.value=value;}},
+        escapeHtml:value=>String(value),
+        showToast:()=>{},
+        console:{info:()=>{},error:(...args)=>errors.push(args)},
+        sbReq:async (path,method='GET',body) => {
+            if (method==='PATCH') {
+                if (failPatch) throw Object.assign(new Error('تعذر الحفظ'),{details:{message:'RLS denied'}});
+                saved.shipping_zones=body.shipping_zones;
+                saved.updated_at='2026-01-01T00:00:01Z';
+            }
+            return {data:[saved]};
+        },
+    };
+    vm.runInNewContext(fs.readFileSync(require.resolve('../admin/js/shipping.js'),'utf8'),sandbox);
+    await sandbox.window.loadShippingSettings();
+    assert.equal(elements.get('shippingGovernorate').value,'عدن');
+
+    elements.get('shippingAreaName').value='المنصورة';
+    elements.get('shippingAreaFee').value='2100';
+    elements.get('shippingAreaActive').value='true';
+    await sandbox.window.saveShippingArea();
+    assert.match(elements.get('shippingAreasTable').innerHTML,/المنصورة/);
+    const storedArea=saved.shipping_zones.find(row=>row.governorate==='عدن').areas[0];
+    assert.equal(storedArea.fee_yer,2100);
+
+    sandbox.window.editShippingArea(storedArea.id);
+    elements.get('shippingAreaName').value='المنصورة الجديدة';
+    elements.get('shippingAreaFee').value='2300';
+    await sandbox.window.saveShippingArea();
+    assert.equal(saved.shipping_zones.find(row=>row.governorate==='عدن').areas[0].name,'المنصورة الجديدة');
+
+    await sandbox.window.toggleShippingArea(storedArea.id);
+    assert.equal(saved.shipping_zones.find(row=>row.governorate==='عدن').areas[0].is_active,false);
+    sandbox.window.selectShippingGovernorate('تعز');
+    sandbox.window.selectShippingGovernorate('عدن');
+    await sandbox.window.loadShippingSettings();
+    assert.equal(elements.get('shippingGovernorate').value,'عدن');
+    assert.match(elements.get('shippingAreasTable').innerHTML,/المنصورة الجديدة/);
+
+    failPatch=true;
+    elements.get('shippingAreaName').value='لم تحفظ';
+    elements.get('shippingAreaFee').value='100';
+    await sandbox.window.saveShippingArea();
+    assert.match(elements.get('shippingStatus').textContent,/RLS denied/);
+    assert.ok(errors.length>0);
+});
+
+test('Worker reports missing Supabase configuration as a readable CORS error',async () => {
+    const {default:worker}=await import('../workers/ofra-store-api/index.js');
+    const response=await worker.fetch(new Request('https://api.test/api/settings'),{});
+    assert.equal(response.status,500);
+    assert.equal(response.headers.get('Access-Control-Allow-Origin'),'*');
+    const body=await response.json();
+    assert.equal(body.error,'Missing SUPABASE_URL or SUPABASE_ANON_KEY in Worker variables');
+    assert.match(body.message,/SUPABASE_URL وSUPABASE_ANON_KEY/);
+});
+
+test('Worker forwards custom areas at the governorate rate without an empty zone id',async () => {
+    const {default:worker}=await import('../workers/ofra-store-api/index.js');
+    const originalFetch=global.fetch;
+    let rpcPayload;
+    global.fetch=async (input,init) => {
+        const url=new URL(input);
+        if (url.pathname==='/rest/v1/store_settings') {
+            return Response.json([{
+                shipping_sanaa_yer:1500,
+                shipping_other_yer:3500,
+                shipping_zones:[{
+                    governorate:'عدن',fee_yer:3200,is_active:true,
+                    areas:[{id:'aden-mansoura',name:'المنصورة',fee_yer:2100,is_active:true}],
+                }],
+            }]);
+        }
+        if (url.pathname==='/rest/v1/rpc/ofra_submit_order') {
+            rpcPayload=JSON.parse(init.body).payload;
+            return Response.json({order_number:'OFRA-custom'});
+        }
+        throw new Error('unexpected upstream request');
+    };
+    try {
+        const response=await worker.fetch(new Request('https://api.test/api/orders',{
+            method:'POST',
+            headers:{'Content-Type':'application/json'},
+            body:JSON.stringify({
+                customer_name:'Buyer',phone:'777000000',payment_method:'transfer_wallet',
+                currency:'YER',payment_receipt_url:'receipts/abcdefghijklmnopqrstuvwx.png',
+                shipping_yer:9999,total_yer:3300,
+                shipping_address:{
+                    governorate:'عدن',full_address:'شارع السوق',custom_area_name:'الميدان',
+                    shipping_zone_id:'',
+                },
+                items:[{product_id:'00000000-0000-4000-8000-000000000001',quantity:1,unit_price_yer:100}],
+            }),
+        }),{
+            SUPABASE_URL:'https://db.test',
+            SUPABASE_ANON_KEY:'test-anon',
+            SUPABASE_SERVICE_ROLE_KEY:'test-service',
+        });
+        assert.equal(response.status,201);
+        assert.equal(rpcPayload.shipping_yer,3200);
+        assert.equal(rpcPayload.shipping_address.custom_area_name,'الميدان');
+        assert.equal('shipping_zone_id' in rpcPayload.shipping_address,false);
+        assert.equal(rpcPayload.items[0].product_id,'00000000-0000-4000-8000-000000000001');
+        assert.equal(rpcPayload.total_yer,3300);
+    } finally {
+        global.fetch=originalFetch;
+    }
+});
+
+test('Worker fails checkout when shipping settings cannot be read',async () => {
+    const {default:worker}=await import('../workers/ofra-store-api/index.js');
+    const originalFetch=global.fetch;
+    let rpcCalled=false;
+    global.fetch=async (input) => {
+        if (new URL(input).pathname==='/rest/v1/rpc/ofra_submit_order') {
+            rpcCalled=true;
+            return Response.json({order_number:'unexpected'});
+        }
+        throw new TypeError('network unavailable');
+    };
+    try {
+        const response=await worker.fetch(new Request('https://api.test/api/orders',{
+            method:'POST',headers:{'Content-Type':'application/json'},
+            body:JSON.stringify({
+                customer_name:'Buyer',phone:'777000000',payment_method:'cod',
+                currency:'YER',shipping_address:{governorate:'صنعاء',full_address:'Street'},
+                items:[{product_id:'00000000-0000-4000-8000-000000000001',quantity:1,unit_price_yer:100}],
+            }),
+        }),{
+            SUPABASE_URL:'https://db.test',
+            SUPABASE_ANON_KEY:'test-anon',
+            SUPABASE_SERVICE_ROLE_KEY:'test-service',
+        });
+        assert.equal(response.status,502);
+        assert.equal(response.headers.get('Access-Control-Allow-Origin'),'*');
+        assert.equal((await response.json()).error,'upstream_unavailable');
+        assert.equal(rpcCalled,false);
+    } finally {
+        global.fetch=originalFetch;
+    }
+});
+
+test('Worker converts upstream network errors into readable JSON with CORS',async () => {
+    const {default:worker}=await import('../workers/ofra-store-api/index.js');
+    const originalFetch=global.fetch;
+    global.fetch=async (input) => {
+        const url=new URL(input);
+        if (url.pathname==='/rest/v1/store_settings') {
+            return Response.json([{shipping_zones:[]}]);
+        }
+        throw new TypeError('network unavailable');
+    };
+    try {
+        const response=await worker.fetch(new Request('https://api.test/api/orders',{
+            method:'POST',headers:{'Content-Type':'application/json'},
+            body:JSON.stringify({
+                customer_name:'Buyer',phone:'777000000',payment_method:'cod',
+                currency:'YER',shipping_address:{governorate:'صنعاء',full_address:'Street'},
+                items:[{product_id:'00000000-0000-4000-8000-000000000001',quantity:1,unit_price_yer:100}],
+            }),
+        }),{
+            SUPABASE_URL:'https://db.test',
+            SUPABASE_ANON_KEY:'test-anon',
+            SUPABASE_SERVICE_ROLE_KEY:'test-service',
+        });
+        assert.equal(response.status,502);
+        assert.equal(response.headers.get('Access-Control-Allow-Origin'),'*');
+        const body=await response.json();
+        assert.equal(body.error,'upstream_unavailable');
+        assert.match(body.message,/تعذر الاتصال/);
+    } finally {
+        global.fetch=originalFetch;
+    }
 });
 
 test('invalid variants reach clients with instructions limited to the affected item', async () => {

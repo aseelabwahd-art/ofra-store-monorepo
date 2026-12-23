@@ -62,6 +62,8 @@ await db.query(`
 `, [legacyOrder,'00000000-0000-4000-8000-000000000009']);
 await db.exec(sql('24_order_items_product_id_uuid.sql'));
 await db.exec(sql('24_order_items_product_id_uuid.sql'));
+await db.exec(sql('25_shipping_other_area_checkout.sql'));
+await db.exec(sql('25_shipping_other_area_checkout.sql'));
 assert.equal(await value("(select udt_name from information_schema.columns where table_schema='public' and table_name='order_items' and column_name='product_id')"),'uuid');
 const migratedProductIds = (await db.query(
   'select product_name,product_id::text as product_id from public.order_items where order_id=$1 order by product_name',
@@ -94,6 +96,7 @@ const governorateReceipt = 'receipts/abcdefghijklmnopqrstuvwx-gov.jpg';
 const missingAreaReceipt = 'receipts/abcdefghijklmnopqrstuvwx-missing.jpg';
 const tamperReceipt = 'receipts/abcdefghijklmnopqrstuvwx-tamper.jpg';
 const disabledZoneReceipt = 'receipts/abcdefghijklmnopqrstuvwx-disabled.jpg';
+const otherAreaReceipt = 'receipts/abcdefghijklmnopqrstuvwx-other.jpg';
 await db.exec(`
   insert into public.products(id,name_ar,base_price,sale_price,stock_quantity)
     values ('${product}','Catalog',100,80,5);
@@ -105,7 +108,8 @@ await db.exec(`
     ('payment-receipts','${governorateReceipt}','{"size":5242880,"mimetype":"image/jpeg"}'),
     ('payment-receipts','${missingAreaReceipt}','{"size":5242880,"mimetype":"image/jpeg"}'),
     ('payment-receipts','${tamperReceipt}','{"size":5242880,"mimetype":"image/jpeg"}'),
-    ('payment-receipts','${disabledZoneReceipt}','{"size":5242880,"mimetype":"image/jpeg"}');
+    ('payment-receipts','${disabledZoneReceipt}','{"size":5242880,"mimetype":"image/jpeg"}'),
+    ('payment-receipts','${otherAreaReceipt}','{"size":5242880,"mimetype":"image/jpeg"}');
   insert into public.coupons(code,discount_type,discount_value,usage_limit) values('SAVE','percent',10,1);
 `);
 for (const role of ['anon','authenticated','service_role']) {
@@ -142,6 +146,27 @@ const areaOrder = await send({
   total_yer:2180,
 });
 assert.equal(areaOrder.shipping_yer,2100);
+await db.exec('savepoint other_area_success');
+const otherAreaOrder = await send({
+  payment_method:'transfer_wallet',
+  shipping_address:{governorate:'عدن',full_address:'Street',custom_area_name:'الميدان'},
+  payment_receipt_url:otherAreaReceipt,
+  items:[{...line,quantity:1,total_price_yer:80}],
+  subtotal_yer:80,
+  shipping_yer:3200,
+  total_yer:3280,
+});
+assert.equal(otherAreaOrder.shipping_yer,3200);
+await db.exec('reset role');
+assert.equal(
+  (await db.query(
+    "select shipping_address->>'custom_area_name' as area from public.orders where order_number=$1",
+    [otherAreaOrder.order_number]
+  )).rows[0].area,
+  'الميدان'
+);
+await db.exec('rollback to savepoint other_area_success; release savepoint other_area_success');
+await db.exec('set local role service_role');
 const governorateOrder = await send({
   payment_method:'transfer_wallet',
   shipping_address:{governorate:'تعز',full_address:'Street'},
@@ -176,6 +201,13 @@ await rejectsShipping({
   shipping_yer:3200,
   total_yer:3360,
 },/shipping_zone_required/);
+await rejectsShipping({
+  payment_method:'transfer_wallet',
+  shipping_address:{governorate:'عدن',full_address:'Street',custom_area_name:'x'.repeat(121)},
+  payment_receipt_url:tamperReceipt,
+  shipping_yer:3200,
+  total_yer:3360,
+},/invalid_shipping_area/);
 await rejectsShipping({
   payment_method:'transfer_wallet',
   shipping_address:{governorate:'عدن',full_address:'Street',shipping_zone_id:'aden-mansoura'},

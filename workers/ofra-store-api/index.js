@@ -27,6 +27,7 @@ export default {
         {
           ok: false,
           error: 'Missing SUPABASE_URL or SUPABASE_ANON_KEY in Worker variables',
+          message: 'خدمة المتجر غير مهيأة. على الإدارة ضبط SUPABASE_URL وSUPABASE_ANON_KEY في متغيرات Worker.',
         },
         500
       );
@@ -45,6 +46,33 @@ export default {
       Accept: 'application/json',
     };
 
+    const fetchUpstream = async (input, init, timeoutMs = 15000) => {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), timeoutMs);
+      try {
+        return await fetch(input, { ...init, signal: controller.signal });
+      } catch (error) {
+        throw new Error(controller.signal.aborted ? 'upstream_timeout' : 'upstream_unavailable');
+      } finally {
+        clearTimeout(timer);
+      }
+    };
+
+    const upstreamFailure = (error) => {
+      const timedOut = error instanceof Error && error.message === 'upstream_timeout';
+      return jsonResponse(
+        {
+          ok: false,
+          persisted: false,
+          error: timedOut ? 'upstream_timeout' : 'upstream_unavailable',
+          message: timedOut
+            ? 'انتهت مهلة الاتصال بخدمة قاعدة البيانات. تحقق من حالة الطلب قبل إعادة المحاولة.'
+            : 'تعذر الاتصال بخدمة قاعدة البيانات. تحقق من حالة الطلب قبل إعادة المحاولة.',
+        },
+        timedOut ? 504 : 502
+      );
+    };
+
     const normalizeCurrency = (code) => {
       const upper = String(code || 'YER').trim().toUpperCase();
       return ['YER', 'SAR', 'USD'].includes(upper) ? upper : 'YER';
@@ -54,7 +82,7 @@ export default {
       try {
         const u = new URL(`/rest/v1/${table}`, cleanBaseUrl);
         Object.entries(queryParams).forEach(([k, v]) => u.searchParams.set(k, v));
-        const r = await fetch(u.toString(), { headers: supaHeaders });
+        const r = await fetchUpstream(u.toString(), { headers: supaHeaders });
         if (!r.ok) return [];
         const d = await r.json();
         return Array.isArray(d) ? d : [];
@@ -157,12 +185,26 @@ export default {
       });
     };
 
-    const getStoreConfig = async () => {
-      const rows = await safeFetchTable('store_settings', {
+    const getStoreConfig = async ({ strict = false } = {}) => {
+      const queryParams = {
         select: '*',
         order: 'updated_at.desc.nullslast',
         limit: '1',
-      });
+      };
+      let rows;
+      if (strict) {
+        const settingsUrl = new URL('/rest/v1/store_settings', cleanBaseUrl);
+        Object.entries(queryParams).forEach(([key, value]) => settingsUrl.searchParams.set(key, value));
+        const response = await fetchUpstream(settingsUrl.toString(), { headers: supaHeaders });
+        if (!response.ok) throw new Error(`settings_http_${response.status}`);
+        const data = await response.json();
+        if (!Array.isArray(data) || data.length === 0) {
+          throw new Error('store_settings_missing');
+        }
+        rows = data;
+      } else {
+        rows = await safeFetchTable('store_settings', queryParams);
+      }
       const settings = rows[0] || {};
       const sarRate = Number(settings.sar_rate || env.SAR_RATE || 140) || 140;
       const usdRate = Number(settings.usd_rate || env.USD_RATE || 530) || 530;
@@ -564,6 +606,14 @@ export default {
       const requestedZoneId = shippingObj.shipping_zone_id == null
         ? null
         : String(shippingObj.shipping_zone_id).trim();
+      const rawCustomAreaName = shippingObj.custom_area_name ?? body.custom_area_name;
+      if (rawCustomAreaName != null && typeof rawCustomAreaName !== 'string') {
+        return jsonResponse(
+          { ok: false, persisted: false, error: 'invalid_shipping_area' },
+          400
+        );
+      }
+      const customAreaName = String(rawCustomAreaName || '').trim();
       const fullAddress = String(
         body.address_details ||
         body.full_address ||
@@ -617,24 +667,47 @@ export default {
       if (bearerMatch) {
         const token = bearerMatch[1].trim();
         if (token && token !== apiKey) {
-          const userRes = await fetch(`${cleanBaseUrl}/auth/v1/user`, {
-            headers: {
-              apikey: apiKey,
-              Authorization: `Bearer ${token}`,
-            },
-          });
+          let userRes;
+          try {
+            userRes = await fetchUpstream(`${cleanBaseUrl}/auth/v1/user`, {
+              headers: {
+                apikey: apiKey,
+                Authorization: `Bearer ${token}`,
+              },
+            });
+          } catch (error) {
+            return upstreamFailure(error);
+          }
           if (!userRes.ok) {
             return jsonResponse({ ok: false, error: 'invalid_ticket' }, 401);
           }
-          const userJson = await userRes.json();
+          let userJson;
+          try {
+            userJson = await userRes.json();
+          } catch {
+            return jsonResponse(
+              { ok: false, persisted: false, error: 'invalid_upstream_response' },
+              502
+            );
+          }
           verifiedBuyer = userJson?.id || null;
         }
       }
 
-      const config = await getStoreConfig();
+      let config;
+      try {
+        config = await getStoreConfig({ strict: true });
+      } catch (error) {
+        return upstreamFailure(error);
+      }
       let shipping;
       try {
-        shipping = resolveShipping(config.settings, governorate, requestedZoneId);
+        shipping = resolveShipping(
+          config.settings,
+          governorate,
+          requestedZoneId,
+          customAreaName
+        );
       } catch (error) {
         const code = error instanceof Error ? error.message : 'invalid_governorate';
         return jsonResponse({ ok: false, persisted: false, error: code }, 400);
@@ -677,6 +750,9 @@ export default {
                 shipping_zone_name: shipping.area.name,
               }
             : {}),
+          ...(!shipping.area && shipping.customAreaName
+            ? { custom_area_name: shipping.customAreaName }
+            : {}),
           ...(shippingObj.account_ticket ? { account_ticket: shippingObj.account_ticket } : {}),
         },
         payment_method: String(body.payment_method || '').trim(),
@@ -699,16 +775,34 @@ export default {
         Accept: 'application/json',
       };
 
-      const rpcRes = await fetch(`${cleanBaseUrl}/rest/v1/rpc/ofra_submit_order`, {
-        method: 'POST',
-        headers: serviceHeaders,
-        body: JSON.stringify({
-          payload: rpcPayload,
-          verified_buyer: verifiedBuyer,
-        }),
-      });
+      let rpcRes;
+      try {
+        rpcRes = await fetchUpstream(`${cleanBaseUrl}/rest/v1/rpc/ofra_submit_order`, {
+          method: 'POST',
+          headers: serviceHeaders,
+          body: JSON.stringify({
+            payload: rpcPayload,
+            verified_buyer: verifiedBuyer,
+          }),
+        }, 25000);
+      } catch (error) {
+        return upstreamFailure(error);
+      }
 
-      const rpcData = await rpcRes.json().catch(() => ({}));
+      let rpcData;
+      try {
+        rpcData = await rpcRes.json();
+      } catch {
+        return jsonResponse(
+          {
+            ok: false,
+            persisted: false,
+            error: 'invalid_upstream_response',
+            message: 'أعادت خدمة الطلبات استجابة غير مفهومة. تحقق من حالة الطلب قبل إعادة المحاولة.',
+          },
+          502
+        );
+      }
       if (!rpcRes.ok) {
         const rawError = String(rpcData?.message || rpcData?.error || '');
         const isInvalidVariant =

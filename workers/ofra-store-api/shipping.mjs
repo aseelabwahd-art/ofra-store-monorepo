@@ -83,13 +83,24 @@ export function normalizeShipping(settings = {}) {
   });
 }
 
-export function resolveShipping(settings, governorate, zoneId = null) {
+export function resolveShipping(
+  settings,
+  governorate,
+  zoneId = null,
+  customAreaName = null
+) {
   const row = normalizeShipping(settings).find(
     (item) => item.governorate === String(governorate || '').trim()
   );
   if (!row || !row.is_active) throw new Error('invalid_governorate');
 
+  const customName = String(customAreaName ?? '').trim();
+  if (customName.length > 120 || /[\u0000-\u001f\u007f]/.test(customName)) {
+    throw new Error('invalid_shipping_area');
+  }
+
   if (zoneId !== null && String(zoneId).trim()) {
+    if (customName) throw new Error('invalid_shipping_area');
     const area = row.areas.find(
       (item) => item.id === String(zoneId).trim() && item.is_active
     );
@@ -97,10 +108,15 @@ export function resolveShipping(settings, governorate, zoneId = null) {
     return { feeYer: area.fee_yer, governorate: row, area };
   }
 
-  if (row.areas.some((area) => area.is_active)) {
+  if (row.areas.some((area) => area.is_active) && !customName) {
     throw new Error('shipping_zone_required');
   }
-  return { feeYer: row.fee_yer, governorate: row, area: null };
+  return {
+    feeYer: row.fee_yer,
+    governorate: row,
+    area: null,
+    customAreaName: customName || null,
+  };
 }
 
 export function flattenShippingAreas(governorates) {

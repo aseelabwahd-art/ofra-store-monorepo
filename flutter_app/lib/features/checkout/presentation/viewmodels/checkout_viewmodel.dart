@@ -31,10 +31,14 @@ final orderSubmitServiceProvider = Provider<OfraOrderSubmitService?>((ref) {
 });
 
 class CheckoutState {
+  static const otherShippingAreaOption = '__ofra_other_shipping_area__';
+
   final String customerName;
   final String phone;
   final String governorate;
   final String? shippingZoneId;
+  final bool isOtherShippingArea;
+  final String customAreaName;
   final List<ShippingGovernorate> shippingGovernorates;
   final bool shippingSettingsLoaded;
   final String? shippingSettingsError;
@@ -52,6 +56,8 @@ class CheckoutState {
     this.phone = '',
     this.governorate = 'أمانة العاصمة',
     this.shippingZoneId,
+    this.isOtherShippingArea = false,
+    this.customAreaName = '',
     this.shippingGovernorates = const [],
     this.shippingSettingsLoaded = false,
     this.shippingSettingsError,
@@ -101,7 +107,7 @@ class CheckoutState {
   }
 
   double get shippingYer =>
-      selectedShippingArea?.feeYer ??
+      (isOtherShippingArea ? null : selectedShippingArea?.feeYer) ??
       selectedShippingGovernorate?.feeYer ??
       (isCodAllowed
           ? ApiConstants.sanaaShippingYer
@@ -116,6 +122,8 @@ class CheckoutState {
     String? phone,
     String? governorate,
     String? shippingZoneId,
+    bool? isOtherShippingArea,
+    String? customAreaName,
     List<ShippingGovernorate>? shippingGovernorates,
     bool? shippingSettingsLoaded,
     String? shippingSettingsError,
@@ -131,6 +139,7 @@ class CheckoutState {
     bool clearError = false,
     bool clearSubmitted = false,
     bool clearShippingArea = false,
+    bool clearCustomArea = false,
     bool clearShippingSettingsError = false,
   }) {
     return CheckoutState(
@@ -140,6 +149,12 @@ class CheckoutState {
       shippingZoneId: clearShippingArea
           ? null
           : (shippingZoneId ?? this.shippingZoneId),
+      isOtherShippingArea:
+          isOtherShippingArea ??
+          (clearShippingArea ? false : this.isOtherShippingArea),
+      customAreaName: clearCustomArea
+          ? ''
+          : (customAreaName ?? this.customAreaName),
       shippingGovernorates: shippingGovernorates ?? this.shippingGovernorates,
       shippingSettingsLoaded:
           shippingSettingsLoaded ?? this.shippingSettingsLoaded,
@@ -324,14 +339,24 @@ class CheckoutViewModel extends Notifier<CheckoutState> {
         governorate: nextGovernorate,
         paymentMethod: codAllowed ? state.paymentMethod : 'transfer_wallet',
         clearShippingArea: true,
+        clearCustomArea: true,
         clearShippingSettingsError: true,
         clearError: true,
       );
     } catch (error) {
       if (!ref.mounted) return;
       state = state.copyWith(
-        shippingSettingsError:
-            'تعذر تحميل أسعار الشحن. تحقق من الاتصال ثم أعد المحاولة.',
+        shippingSettingsError: error is DioException
+            ? orderError(
+                error.response?.data,
+                error.response?.statusCode,
+                noResponse: error.response == null,
+                timeout:
+                    error.type == DioExceptionType.connectionTimeout ||
+                    error.type == DioExceptionType.sendTimeout ||
+                    error.type == DioExceptionType.receiveTimeout,
+              )
+            : 'تعذر تحميل أسعار الشحن. تحقق من الاتصال ثم أعد المحاولة.',
       );
     } finally {
       _shippingLoad = null;
@@ -340,7 +365,20 @@ class CheckoutViewModel extends Notifier<CheckoutState> {
 
   void setShippingArea(String? zoneId) {
     if (zoneId == null) {
-      state = state.copyWith(clearShippingArea: true, clearError: true);
+      state = state.copyWith(
+        clearShippingArea: true,
+        clearCustomArea: true,
+        clearError: true,
+      );
+      return;
+    }
+    if (zoneId == CheckoutState.otherShippingAreaOption) {
+      state = state.copyWith(
+        clearShippingArea: true,
+        isOtherShippingArea: true,
+        clearCustomArea: true,
+        clearError: true,
+      );
       return;
     }
     final match = state.availableShippingAreas.where(
@@ -350,7 +388,16 @@ class CheckoutViewModel extends Notifier<CheckoutState> {
       state = state.copyWith(errorMessage: 'اختر منطقة مفعّلة تابعة للمحافظة.');
       return;
     }
-    state = state.copyWith(shippingZoneId: zoneId, clearError: true);
+    state = state.copyWith(
+      shippingZoneId: zoneId,
+      isOtherShippingArea: false,
+      clearCustomArea: true,
+      clearError: true,
+    );
+  }
+
+  void setCustomAreaName(String name) {
+    state = state.copyWith(customAreaName: name, clearError: true);
   }
 
   void _applyGovernorate(String gov) {
@@ -361,6 +408,7 @@ class CheckoutViewModel extends Notifier<CheckoutState> {
       governorate: gov,
       paymentMethod: nextPayment,
       clearShippingArea: changed,
+      clearCustomArea: changed,
       errorMessage: (!codAllowed && state.paymentMethod == 'cod')
           ? 'تم تحويل طريقة الدفع إلى التحويل/المحفظة لأن الدفع عند الاستلام متاح فقط في صنعاء وأمانة العاصمة.'
           : null,
@@ -425,14 +473,22 @@ class CheckoutViewModel extends Notifier<CheckoutState> {
       return false;
     }
     if (state.shippingSettingsLoaded &&
-        (state.selectedShippingGovernorate == null ||
-            (state.availableShippingAreas.isNotEmpty &&
-                state.selectedShippingArea == null))) {
+        state.selectedShippingGovernorate == null) {
       state = state.copyWith(
-        errorMessage: state.availableShippingAreas.isNotEmpty
-            ? 'اختر المنطقة التابعة للمحافظة لإتمام الطلب.'
-            : 'المحافظة المختارة غير متاحة للشحن.',
+        errorMessage: 'المحافظة المختارة غير متاحة للشحن.',
       );
+      return false;
+    }
+    if (state.availableShippingAreas.isNotEmpty &&
+        !state.isOtherShippingArea &&
+        state.selectedShippingArea == null) {
+      state = state.copyWith(
+        errorMessage: 'اختر منطقة مسجّلة أو «أخرى» لإتمام الطلب.',
+      );
+      return false;
+    }
+    if (state.isOtherShippingArea && state.customAreaName.trim().isEmpty) {
+      state = state.copyWith(errorMessage: 'اكتب اسم المنطقة في حقل «أخرى».');
       return false;
     }
 
@@ -491,7 +547,6 @@ class CheckoutViewModel extends Notifier<CheckoutState> {
           }
           if (uploader?.isReceiptReference(uploadedReceiptUrl) != true) {
             state = state.copyWith(
-              isSubmitting: false,
               errorMessage: 'تعذّر رفع صورة الإيصال. لم يُرسل الطلب، يرجى إعادة المحاولة.',
             );
             return false;
@@ -499,7 +554,6 @@ class CheckoutViewModel extends Notifier<CheckoutState> {
           if (state.receiptBytes != draft.receiptBytes ||
               state.paymentMethod != draft.paymentMethod) {
             state = state.copyWith(
-              isSubmitting: false,
               errorMessage: 'تغيّرت بيانات الدفع، راجعها وأعد التأكيد.',
             );
             return false;
@@ -530,6 +584,7 @@ class CheckoutViewModel extends Notifier<CheckoutState> {
         governorate: draft.governorate,
         shippingZoneId: draft.selectedShippingArea?.id,
         shippingZoneName: draft.selectedShippingArea?.name,
+        customAreaName: draft.isOtherShippingArea ? draft.customAreaName : null,
         addressDetails: draft.addressDetails,
         currency: currency.code,
         paymentMethod: draft.paymentMethod,
@@ -550,31 +605,45 @@ class CheckoutViewModel extends Notifier<CheckoutState> {
       );
 
       orderSubmissionStarted = true;
-      final created = await _repository.createOrder(req, accessToken: token);
+      final created = await _repository
+          .createOrder(req, accessToken: token)
+          .timeout(const Duration(seconds: 45));
       if (!ref.mounted || !state.isSubmitting) return false;
       ref.read(cartProvider.notifier).clear();
-      state = state.copyWith(isSubmitting: false, submittedOrder: created);
+      state = state.copyWith(submittedOrder: created);
       return true;
     } on DioException catch (e) {
       if (!ref.mounted || !state.isSubmitting) return false;
       state = state.copyWith(
-        isSubmitting: false,
         errorMessage: orderError(
           e.response?.data,
           e.response?.statusCode,
           noResponse: orderSubmissionStarted && e.response == null,
+          timeout:
+              e.type == DioExceptionType.connectionTimeout ||
+              e.type == DioExceptionType.sendTimeout ||
+              e.type == DioExceptionType.receiveTimeout,
         ),
+      );
+      return false;
+    } on TimeoutException {
+      if (!ref.mounted) return false;
+      state = state.copyWith(
+        errorMessage: orderError(null, null, timeout: true),
       );
       return false;
     } catch (e) {
       if (!ref.mounted || !state.isSubmitting) return false;
       state = state.copyWith(
-        isSubmitting: false,
         errorMessage: e is OrderFailure
             ? e.message
             : 'تعذر تأكيد الطلب، تحقق من حالة الطلب قبل إعادة المحاولة.',
       );
       return false;
+    } finally {
+      if (ref.mounted) {
+        state = state.copyWith(isSubmitting: false);
+      }
     }
   }
 

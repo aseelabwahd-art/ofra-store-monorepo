@@ -332,26 +332,46 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
                     if (val != null) vm.setGovernorate(val);
                   },
                 ),
-                if (checkoutState.availableShippingAreas.isNotEmpty) ...[
-                  const SizedBox(height: 10),
-                  DropdownButtonFormField<String>(
-                    key: ValueKey('shipping-area-${checkoutState.governorate}'),
-                    initialValue: checkoutState.selectedShippingArea?.id,
-                    decoration: const InputDecoration(
-                      labelText: 'المنطقة / المديرية / الحي *',
-                      prefixIcon: Icon(Icons.map_outlined),
+                const SizedBox(height: 10),
+                DropdownButtonFormField<String>(
+                  key: ValueKey(
+                    'shipping-area-${checkoutState.governorate}-${checkoutState.shippingZoneId}-${checkoutState.isOtherShippingArea}',
+                  ),
+                  initialValue: checkoutState.isOtherShippingArea
+                      ? CheckoutState.otherShippingAreaOption
+                      : checkoutState.selectedShippingArea?.id,
+                  decoration: InputDecoration(
+                    labelText: checkoutState.availableShippingAreas.isEmpty
+                        ? 'المنطقة / المديرية / الحي (اختياري)'
+                        : 'المنطقة / المديرية / الحي *',
+                    prefixIcon: const Icon(Icons.map_outlined),
+                  ),
+                  items: [
+                    ...checkoutState.availableShippingAreas.map(
+                      (area) => DropdownMenuItem<String>(
+                        value: area.id,
+                        child: Text(
+                          '${area.name} — ${ApiConstants.formatPriceFromYer(area.feeYer, currency)}',
+                        ),
+                      ),
                     ),
-                    items: checkoutState.availableShippingAreas
-                        .map(
-                          (area) => DropdownMenuItem<String>(
-                            value: area.id,
-                            child: Text(
-                              '${area.name} — ${ApiConstants.formatPriceFromYer(area.feeYer, currency)}',
-                            ),
-                          ),
-                        )
-                        .toList(),
-                    onChanged: vm.setShippingArea,
+                    const DropdownMenuItem<String>(
+                      value: CheckoutState.otherShippingAreaOption,
+                      child: Text('أخرى'),
+                    ),
+                  ],
+                  onChanged: vm.setShippingArea,
+                ),
+                if (checkoutState.isOtherShippingArea) ...[
+                  const SizedBox(height: 10),
+                  TextField(
+                    key: ValueKey('custom-area-${checkoutState.governorate}'),
+                    onChanged: vm.setCustomAreaName,
+                    decoration: const InputDecoration(
+                      labelText: 'اكتب اسم المنطقة *',
+                      hintText: 'اسم المنطقة / المديرية / الحي',
+                      prefixIcon: Icon(Icons.edit_location_alt_outlined),
+                    ),
                   ),
                 ],
                 if (checkoutState.shippingSettingsError != null)

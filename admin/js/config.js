@@ -130,7 +130,11 @@ async function sbReq(path, method = 'GET', body = null, extraHeaders = {}) {
                 404: 'المورد المطلوب غير موجود (404)',
             })[res.status] || data?.message || res.statusText || 'خطأ في الاتصال بقاعدة البيانات';
         showToast(errMsg);
-        throw Object.assign(new Error(errMsg), {status: res.status, code: data?.code});
+        throw Object.assign(new Error(errMsg), {
+            status: res.status,
+            code: data?.code,
+            details: data,
+        });
     }
     if (verifyWrite && !data?.length) {
         const message = 'لم يتم حفظ التغيير، تحقق من الصلاحيات ومعرّف السجل';

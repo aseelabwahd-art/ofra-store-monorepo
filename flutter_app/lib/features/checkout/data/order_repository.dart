@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:dio/dio.dart';
 
 import '../../../core/constants/api_constants.dart';
@@ -6,8 +8,12 @@ import 'shipping_config.dart';
 
 class OrderRepository {
   final Dio _dio;
+  final Duration requestTimeout;
 
-  OrderRepository(this._dio);
+  OrderRepository(
+    this._dio, {
+    this.requestTimeout = const Duration(seconds: 35),
+  });
 
   Future<List<ShippingGovernorate>> loadShippingSettings() async {
     final response = await _dio.get(ApiConstants.settingsEndpoint);
@@ -43,16 +49,21 @@ class OrderRepository {
         (request.receiptUrl ?? '').trim().isEmpty) {
       throw const OrderFailure('يرجى رفع إيصال الدفع أولاً.');
     }
-    final response = await _dio.post(
-      ApiConstants.ordersEndpoint,
-      data: request.toJson(),
-      options: Options(
-        followRedirects: false,
-        headers: {
-          if (accessToken != null) 'Authorization': 'Bearer $accessToken',
-        },
-      ),
-    );
+    final response = await _dio
+        .post(
+          ApiConstants.ordersEndpoint,
+          data: request.toJson(),
+          options: Options(
+            followRedirects: false,
+            connectTimeout: const Duration(seconds: 15),
+            sendTimeout: const Duration(seconds: 20),
+            receiveTimeout: const Duration(seconds: 25),
+            headers: {
+              if (accessToken != null) 'Authorization': 'Bearer $accessToken',
+            },
+          ),
+        )
+        .timeout(requestTimeout);
 
     final rawData = response.data;
     if (rawData is! Map<String, dynamic>) {
@@ -77,7 +88,20 @@ class OrderFailure implements Exception {
   const OrderFailure(this.message);
 }
 
-String orderError(dynamic data, int? status, {bool noResponse = false}) {
+String orderError(
+  dynamic data,
+  int? status, {
+  bool noResponse = false,
+  bool timeout = false,
+}) {
+  if (timeout) {
+    return 'انتهت مهلة إرسال الطلب. قد يكون الطلب وصل دون تأكيد؛ تحقق من حالة الطلب قبل إعادة المحاولة.';
+  }
+  final preflight = data is Map ? data['error']?.toString() ?? '' : '';
+  if (preflight.toLowerCase().contains('missing supabase_url') ||
+      preflight.toLowerCase().contains('missing supabase_anon_key')) {
+    return 'خدمة المتجر غير مهيأة: تحقق الإدارة من إعداد SUPABASE_URL وSUPABASE_ANON_KEY في Worker.';
+  }
   if (noResponse) {
     return 'تعذّر الاتصال بخدمة الطلبات. قد يكون الطلب وصل دون تأكيد؛ تحقق من حالة الطلب قبل إعادة المحاولة.';
   }
@@ -107,6 +131,9 @@ String orderError(dynamic data, int? status, {bool noResponse = false}) {
   }
   if (message.contains('invalid_shipping_zone')) {
     return 'المنطقة المختارة غير صالحة أو لم تعد متاحة. اختر منطقة أخرى.';
+  }
+  if (message.contains('invalid_shipping_area')) {
+    return 'اسم المنطقة اليدوي غير صالح. أدخل اسماً لا يتجاوز 120 حرفاً.';
   }
   if (message.contains('invalid_governorate')) {
     return 'المحافظة المختارة غير متاحة للشحن. اختر محافظة أخرى.';
@@ -147,6 +174,12 @@ String orderError(dynamic data, int? status, {bool noResponse = false}) {
   }
   if (message.contains('phone')) return 'تحقق من رقم هاتف المستلم.';
   if (status == 429) return 'طلبات كثيرة، انتظر قليلاً قبل المحاولة مجدداً.';
+  if (status == 500) {
+    return 'واجهت خدمة الطلبات خطأ داخلياً (500). تحقق من إعدادات Worker ثم راجع حالة الطلب قبل إعادة المحاولة.';
+  }
+  if (status == 502 || status == 503 || status == 504) {
+    return 'تعذر الوصول إلى خدمة الطلبات أو انتهت مهلة الخادم ($status). تحقق من حالة الطلب قبل إعادة المحاولة.';
+  }
   if (status == 400 || status == 422) {
     if (serverMessage.isNotEmpty &&
         serverMessage.toLowerCase() != code.toLowerCase()) {
