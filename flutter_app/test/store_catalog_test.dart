@@ -4,6 +4,41 @@ import 'package:ofra_store_app/features/storefront/data/store_catalog.dart';
 import 'package:ofra_store_app/features/storefront/data/storefront_repository.dart';
 
 void main() {
+  test('removing a tag drops root and child matches despite legacy fields', () {
+    const catalog = StorefrontBundle(
+      sections: [
+        {'id': 'root', 'filter_rule': 'by_tag', 'filter_value': 'dry'},
+        {'id': 'parent'},
+        {'id': 'child', 'parent_id': 'parent', 'tag_slug': 'dry'},
+      ],
+    );
+    final product = <String, dynamic>{'id': 'p', 'tags': []};
+    void checkSections(bool visible) {
+      final index = ProductIndex();
+      for (final section in catalog.sections) {
+        final items = catalog.selectProducts(
+          [product],
+          'section',
+          section,
+          index: index,
+        );
+        expect(items.isNotEmpty, visible, reason: rowId(section));
+      }
+    }
+
+    checkSections(false);
+    product['tags'] = ['dry', 'other'];
+    product['badge_text'] = 'dry';
+    product['tag_slug'] = 'dry';
+    checkSections(true);
+    product['tags'] = ['other'];
+    checkSections(false);
+    product['tags'] = [];
+    checkSections(false);
+    product['home_section_ids'] = ['root', 'child'];
+    checkSections(true);
+  });
+
   test('bulk badge, tag and direct links work together in a branch', () {
     const catalog = StorefrontBundle(
       sections: [

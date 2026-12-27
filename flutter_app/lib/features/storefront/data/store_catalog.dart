@@ -438,6 +438,14 @@ extension StoreCatalog on StorefrontBundle {
       }
     }
     if (parentOf(row).isNotEmpty) tagKeys.retainAll(branchKeys);
+    // An explicit tags list, even when empty, supersedes legacy tag fields.
+    // Don't let the same tag match again through the branch aliases.
+    branchKeys.removeAll(tagKeys);
+    bool tagged(StoreRow p) =>
+        tagKeys.isNotEmpty &&
+        (p['tags'] == null
+            ? matches(p, tagKeys)
+            : _tokens(p['tags']).any(tagKeys.contains));
     final siblings = parentOf(row).isEmpty
         ? <String>{}
         : {
@@ -455,7 +463,7 @@ extension StoreCatalog on StorefrontBundle {
       final brand = p['brand_id']?.toString();
       final direct =
           assigned(p) ||
-          matches(p, tagKeys) ||
+          tagged(p) ||
           brands.contains(brand) ||
           matches(p, catIds);
       final match = switch (rule) {
